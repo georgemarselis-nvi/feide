@@ -1,7 +1,7 @@
 #!/bin/sh
 # orchestrator.sh
 #
-# Fill .env with the values the FEIDE proxy needs, running only the
+# Fill /etc/feide/env with the values the FEIDE proxy needs, running only the
 # lookups whose answers are still missing.
 #
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
@@ -19,7 +19,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 #
-# Sources the lookup scripts that sit next to it and consults .env for
+# Sources the lookup scripts that sit next to it and consults the env file for
 # each value in turn. A value already present is kept; a missing one is
 # looked up and written back, so every lookup runs once and the next
 # start is silent. This is what makes brreg-lookup's interactive menu
@@ -51,7 +51,7 @@
 #   AD_BASE_DN              optional, set by hand; where people are
 #                           searched in AD. Without it, the whole domain
 #
-# Anything that can neither be found in .env nor derived stops the run
+# Anything that can neither be found in the env file nor derived stops the run
 # with a message naming the variable to add. Nothing is asked for
 # interactively except brreg-lookup's own menu.
 #
@@ -64,7 +64,8 @@
 # FEIDE customer portal and is the first thing to check.
 #
 # Usable two ways:
-#   - executed directly: fills .env (first argument, default ./.env)
+#   - executed directly: fills the env file (first argument, default
+#     /etc/feide/env, where the container reads it)
 #     and prints the summary, exit 1 on failure
 #   - sourced (". orchestrator.sh"): defines the functions below and
 #     does nothing else
@@ -72,14 +73,14 @@
 set -eu
 
 ORCHESTRATOR_DIR=$(/usr/bin/dirname "$0")
-ORCHESTRATOR_ENV_FILE="${ORCHESTRATOR_ENV_FILE:-.env}"
+ORCHESTRATOR_ENV_FILE="${ORCHESTRATOR_ENV_FILE:-/etc/feide/env}"
 ORCHESTRATOR_KEYTAB="${ORCHESTRATOR_KEYTAB:-/etc/krb5.keytab}"
 ORCHESTRATOR_DEFAULT_SCHEMA_VERSION="2.0"
 ORCHESTRATOR_DEFAULT_SIKT_ADDRESSES="13.49.2.131 13.49.86.217 13.49.194.146 18.192.97.158 18.193.183.248 18.198.58.80 2a05:d016:15b:5a00::/56 2a05:d014:909:ad00::/56"
 
 orchestrator_usage() {
 	echo "usage: $0 [env-file]" >&2
-	echo "example: $0 /srv/feide/.env" >&2
+	echo "example: $0 /etc/feide/env" >&2
 	return 2
 }
 
@@ -91,12 +92,13 @@ orchestrator_load_scripts() {
 
 # Creates the env file if absent and loads what it holds.
 orchestrator_load_env() {
-	# POSIX sh looks up a bare name like ".env" in PATH, not in the
+	# POSIX sh looks up a bare name like "env" in PATH, not in the
 	# current directory, so a name without a slash gets "./" in front.
 	case "$ORCHESTRATOR_ENV_FILE" in
 		*/*) ;;
 		*) ORCHESTRATOR_ENV_FILE="./$ORCHESTRATOR_ENV_FILE" ;;
 	esac
+	/usr/bin/mkdir -p "$(/usr/bin/dirname "$ORCHESTRATOR_ENV_FILE")"
 	[ -f "$ORCHESTRATOR_ENV_FILE" ] || /usr/bin/touch "$ORCHESTRATOR_ENV_FILE"
 	. "$ORCHESTRATOR_ENV_FILE"
 }
