@@ -31,13 +31,17 @@
 # keytab, the certificate and the key are mounted in by the host.
 #
 # The container starts as root only to load the rate limit on 636
-# (ratelimit.nft, which needs NET_ADMIN: docker run --cap-add NET_ADMIN),
-# then runs itself again as the ldap user for everything else.
+# (ratelimit.nft, which needs NET_ADMIN: docker run --cap-add NET_ADMIN)
+# and to copy the host's machine keytab, mounted at /etc/krb5.keytab and
+# readable by root alone, to a copy the ldap user can read. It then runs
+# itself again as the ldap user for everything else. The host's keytab
+# is never changed.
 
 set -eu
 
 ENTRYPOINT_ENV_FILE="${ENTRYPOINT_ENV_FILE:-/etc/feide/env}"
-ENTRYPOINT_KEYTAB="${KRB5_CLIENT_KTNAME:-/etc/krb5.keytab}"
+ENTRYPOINT_KEYTAB_MOUNT=/etc/krb5.keytab
+ENTRYPOINT_KEYTAB="${KRB5_CLIENT_KTNAME:-/run/openldap/krb5.keytab}"
 ENTRYPOINT_CERT=/etc/openldap/certs/fullchain.pem
 ENTRYPOINT_KEY=/etc/openldap/certs/privkey.pem
 ENTRYPOINT_AD_CA=/etc/openldap/certs/ad-ca.pem
@@ -120,7 +124,7 @@ entrypoint_summary() {
 	for addr in $FEIDE_PEOPLE_SIKT_ADDRESSES; do
 		echo "  FEIDE_PEOPLE_SIKT_ADDRESSES  $addr"
 	done
-	echo "  keytab                  $ENTRYPOINT_KEYTAB"
+	echo "  keytab                  $ENTRYPOINT_KEYTAB_MOUNT, copied to $ENTRYPOINT_KEYTAB"
 	echo "  certificate             $ENTRYPOINT_CERT"
 	echo "  AD CA certificate       $ENTRYPOINT_AD_CA"
 	echo
@@ -139,6 +143,13 @@ entrypoint_start_people() {
 	entrypoint_fail "feide_people.py did not open $ENTRYPOINT_PEOPLE_SOCKET"
 }
 
+# As root: copies the mounted keytab to one owned by ldap, readable by
+# nobody else.
+entrypoint_copy_keytab() {
+	[ -f "$ENTRYPOINT_KEYTAB_MOUNT" ] || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB_MOUNT is not mounted; mount the host's /etc/krb5.keytab there"
+	/usr/bin/install -o ldap -g ldap -m 0400 "$ENTRYPOINT_KEYTAB_MOUNT" "$ENTRYPOINT_KEYTAB" || entrypoint_fail "could not copy $ENTRYPOINT_KEYTAB_MOUNT to $ENTRYPOINT_KEYTAB"
+}
+
 # As root: loads the rate limit on 636, then runs this script again as
 # ldap. Fails when the rule cannot be loaded, since a proxy without the
 # limit must not start quietly.
@@ -148,7 +159,10 @@ entrypoint_ratelimit() {
 }
 
 entrypoint_main() {
-	[ "$(/usr/bin/id -u)" -eq 0 ] && entrypoint_ratelimit "$@"
+	if [ "$(/usr/bin/id -u)" -eq 0 ]; then
+		entrypoint_copy_keytab
+		entrypoint_ratelimit "$@"
+	fi
 	entrypoint_load_env
 	entrypoint_derive
 	entrypoint_check_mounts

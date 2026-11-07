@@ -62,10 +62,12 @@ RUN /usr/bin/dnf install -y openldap-servers openldap-clients cyrus-sasl-gssapi 
 # first stage.
 COPY --from=python-ldap /opt/python-ldap /usr/lib64/python3.14/site-packages/
 
-# Kerberos: slapd runs as the ldap user and binds to Active Directory
-# over SASL GSSAPI. With a client keytab set, libkrb5 fetches its own
+# Kerberos: feide_people.py runs as the ldap user and binds to Active
+# Directory over SASL GSSAPI as the machine account. The host's keytab is
+# mounted at /etc/krb5.keytab; the entrypoint, as root, copies it here
+# for the ldap user. With a client keytab set, libkrb5 fetches its own
 # ticket from the keytab and renews it; no kinit, no ccache to manage.
-ENV KRB5_CLIENT_KTNAME=/etc/krb5.keytab
+ENV KRB5_CLIENT_KTNAME=/run/openldap/krb5.keytab
 
 # eduPerson and SCHAC come from REFEDS at build time, pinned to a commit
 # and checked against a SHA-256 sum, so a changed upstream file stops the
