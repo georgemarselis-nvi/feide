@@ -196,6 +196,8 @@ orchestrator_resolve_keytab() {
 }
 
 orchestrator_summary() {
+	# The same derivation the entrypoint makes at start.
+	base_dn=$(echo "$DOMAIN" | /usr/bin/sed 's/\./,dc=/g; s/^/dc=/')
 	echo
 	echo "FEIDE proxy settings ($ORCHESTRATOR_ENV_FILE):"
 	echo
@@ -203,10 +205,15 @@ orchestrator_summary() {
 	echo "  NAVN                    $NAVN"
 	echo "  NOREDUORGACRONYM        $NOREDUORGACRONYM"
 	echo "  DOMAIN                  $DOMAIN"
+	echo "  BASE_DN                 $base_dn (derived from DOMAIN)"
 	echo "  NOREDUORGSCHEMAVERSION  $NOREDUORGSCHEMAVERSION"
 	echo "  AD_SERVER               $AD_SERVER"
 	echo "  AD_OU_DN                $AD_OU_DN"
-	echo "  AD_BASE_DN              ${AD_BASE_DN:-(whole domain)}"
+	if orchestrator_has AD_BASE_DN; then
+		echo "  AD_BASE_DN              $AD_BASE_DN"
+	else
+		echo "  AD_BASE_DN              $(echo "$base_dn" | /usr/bin/tr 'a-z' 'A-Z') (derived from DOMAIN; set AD_BASE_DN to narrow it)"
+	fi
 	echo "  SIKT_BIND_DN            $SIKT_BIND_DN"
 	echo "  ORG_MAIL                $ORG_MAIL"
 	echo "  EDUPERSONAFFILIATION    $EDUPERSONAFFILIATION"
