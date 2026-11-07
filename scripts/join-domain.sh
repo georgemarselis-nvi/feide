@@ -61,7 +61,7 @@ join_domain() {
 	echo "You will be prompted for a domain join account and password."
 	echo "The password is used once, for this join, and is not stored by this script."
 
-	/usr/sbin/realm join --membership-software=sssd "$domain" || return 1
+	/usr/sbin/realm join --client-software=sssd "$domain" || return 1
 
 	if [ -f "$JOIN_DOMAIN_KEYTAB" ]; then
 		echo "Join complete. Machine keytab at $JOIN_DOMAIN_KEYTAB."

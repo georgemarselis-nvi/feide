@@ -43,7 +43,7 @@ ENTRYPOINT_KEY=/etc/openldap/certs/privkey.pem
 ENTRYPOINT_AD_CA=/etc/openldap/certs/ad-ca.pem
 ENTRYPOINT_CONF=/etc/openldap/slapd.conf
 ENTRYPOINT_PEOPLE=/usr/local/bin/feide_people.py
-ENTRYPOINT_PEOPLE_SOCKET=/var/run/openldap/feide-people.sock
+ENTRYPOINT_PEOPLE_SOCKET=/run/openldap/feide-people.sock
 ENTRYPOINT_RATELIMIT=/etc/nftables/feide-ratelimit.nft
 ENTRYPOINT_SELF=/usr/local/bin/entrypoint.sh
 

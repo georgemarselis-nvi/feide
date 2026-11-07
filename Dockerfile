@@ -94,8 +94,8 @@ COPY scripts/feide_people.py /usr/local/bin/feide_people.py
 # generated slapd.conf instead, so the default config tree is removed
 # to make sure it is never picked up by mistake.
 RUN /usr/bin/rm -rf /etc/openldap/slapd.d
-RUN /usr/bin/mkdir -p /etc/feide /etc/openldap/certs /var/run/openldap
-RUN /usr/bin/chown -R ldap:ldap /etc/openldap /var/run/openldap
+RUN /usr/bin/mkdir -p /etc/feide /etc/openldap/certs /run/openldap
+RUN /usr/bin/chown -R ldap:ldap /etc/openldap /run/openldap
 RUN /usr/bin/chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/feide_people.py
 
 VOLUME ["/etc/feide", "/etc/openldap/certs"]

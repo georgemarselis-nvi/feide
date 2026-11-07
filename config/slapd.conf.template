@@ -36,8 +36,8 @@ include		/etc/openldap/schema/eduorg.schema
 include		/etc/openldap/schema/schac.schema
 include		/etc/openldap/schema/noredu.schema
 
-pidfile		/var/run/openldap/slapd.pid
-argsfile	/var/run/openldap/slapd.args
+pidfile		/run/openldap/slapd.pid
+argsfile	/run/openldap/slapd.args
 
 modulepath	/usr/lib64/openldap
 moduleload	back_sock.la
@@ -76,7 +76,7 @@ database	sock
 suffix		"${BASE_DN}"
 rootdn		"cn=admin,${BASE_DN}"
 readonly	on
-socketpath	/var/run/openldap/feide-people.sock
+socketpath	/run/openldap/feide-people.sock
 # Every request carries the DN the connection is bound as and the
 # client address, so feide_people.py can refuse searches from anyone but
 # the system user and requests from anywhere but Sikt.
