@@ -1,0 +1,36 @@
+# Test certificate
+
+A self-signed certificate for ldap.vetinst.no, for testing the container
+before the real certificate is issued. FEIDE will not accept it; it is
+only for starting and testing the proxy locally.
+
+The certificate and key go where AlmaLinux keeps them, and the
+container expects them there:
+
+    /etc/pki/tls/private/feide.key
+    /etc/pki/tls/certs/feide.crt
+
+## Steps
+
+Create the key:
+
+    sudo certtool --generate-privkey --outfile /etc/pki/tls/private/feide.key
+
+Write the certificate template. It answers certtool's questions, so
+nothing is asked interactively. feide.template is in .gitignore:
+
+    printf 'organization = "Veterinærinstituttet"\nunit = "VI"\nlocality = "Ås"\nstate = "Akershus"\ncountry = NO\ncn = "ldap.vetinst.no"\nemail = "feide@vetinst.no"\ndns_name = "ldap.vetinst.no"\nexpiration_days = 30\ntls_www_server\nsigning_key\nencryption_key\n' > feide.template
+
+Create the certificate from the key and the template:
+
+    sudo certtool --generate-self-signed --load-privkey /etc/pki/tls/private/feide.key --outfile /etc/pki/tls/certs/feide.crt --template feide.template
+
+The certificate is valid for 30 days.
+
+## Notes
+
+- The template is a file in the current directory, not a process
+  substitution: sudo closes extra file descriptors, so certtool would not
+  see it.
+- Change the organisation details, ldap.vetinst.no (in cn and dns_name)
+  and the e-mail address for another host.
