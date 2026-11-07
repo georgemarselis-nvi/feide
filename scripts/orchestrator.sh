@@ -165,7 +165,10 @@ orchestrator_resolve_acronym() {
 	orchestrator_has NOREDUORGACRONYM && return 0
 	orchestrator_resolve_ad_server || return 1
 	orchestrator_require AD_OU_DN "OU=DFO,DC=dfo,DC=no" || return 1
-	eval "$(ad_ou_acronym "$AD_SERVER" "$AD_OU_DN")" || return 1
+	# The lookup runs on its own first: inside eval "$(...)" its failure
+	# would be lost, since eval of an empty string succeeds.
+	assignment=$(ad_ou_acronym "$AD_SERVER" "$AD_OU_DN") || return 1
+	eval "$assignment"
 	orchestrator_set NOREDUORGACRONYM "$NOREDUORGACRONYM"
 }
 

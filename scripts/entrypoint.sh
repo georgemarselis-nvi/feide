@@ -19,7 +19,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 #
-# Reads /etc/feide/.env, written on the host by orchestrator.sh, and
+# Reads /etc/feide/env, written on the host by orchestrator.sh, and
 # refuses to start if any value it needs is missing. Derives the LDAP
 # base DN from DOMAIN (dfo.no -> dc=dfo,dc=no). Fills slapd.conf from
 # its template, checks it with slaptest, prints every setting with the
@@ -36,7 +36,7 @@
 
 set -eu
 
-ENTRYPOINT_ENV_FILE="${ENTRYPOINT_ENV_FILE:-/etc/feide/.env}"
+ENTRYPOINT_ENV_FILE="${ENTRYPOINT_ENV_FILE:-/etc/feide/env}"
 ENTRYPOINT_KEYTAB="${KRB5_CLIENT_KTNAME:-/etc/krb5.keytab}"
 ENTRYPOINT_CERT=/etc/openldap/certs/fullchain.pem
 ENTRYPOINT_KEY=/etc/openldap/certs/privkey.pem

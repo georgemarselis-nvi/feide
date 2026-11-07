@@ -20,7 +20,7 @@
 #
 # Everything the container needs to know arrives at run time:
 #
-#   /etc/feide/.env            filled by scripts/orchestrator.sh on the host
+#   /etc/feide/env             filled by scripts/orchestrator.sh on the host
 #   /etc/krb5.keytab           machine keytab from scripts/join-domain.sh
 #   /etc/openldap/certs/       certificate and key from certbot on the host
 #

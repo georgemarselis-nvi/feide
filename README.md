@@ -202,7 +202,7 @@ issued fresh at every build, so the machine is rebuilt before it expires.
 The container holds no configuration of its own. At start it reads three
 things from the virtual machine, mounted into it:
 
-- /etc/feide/.env: the settings orchestrator.sh discovered and wrote on the
+- /etc/feide/env: the settings orchestrator.sh discovered and wrote on the
   virtual machine (domain, organisation number, Active Directory server, Sikt
   addresses and the rest). The entrypoint refuses to start if any value is
   missing.
