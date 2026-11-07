@@ -28,7 +28,7 @@
 # starts as root, loads the rate limit on 636 (config/ratelimit.nft, at
 # most 100 new connections a second) and then runs as the ldap user.
 #
-# The entrypoint reads .env, fills the slapd.conf template, prints the
+# The entrypoint reads the env file, fills the slapd.conf template, prints the
 # settings it is running with, starts feide_people.py (which answers the
 # organisation entry and ou=people over back-sock) and starts slapd on
 # LDAPS only.

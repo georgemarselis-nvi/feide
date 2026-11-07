@@ -1,7 +1,7 @@
 # org.ldif.template
 #
 # The one static entry in the FEIDE proxy: the organisation itself.
-# Filled by entrypoint.sh from .env and loaded into the local database
+# Filled by entrypoint.sh from the env file and loaded into the local database
 # at container start; every ${NAME} below is replaced.
 #
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>

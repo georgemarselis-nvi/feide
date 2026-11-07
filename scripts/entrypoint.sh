@@ -1,7 +1,7 @@
 #!/bin/sh
 # entrypoint.sh
 #
-# Container start for the FEIDE proxy: fill the templates from .env,
+# Container start for the FEIDE proxy: fill the templates from the env file,
 # load the organisation entry, print the settings and run slapd.
 #
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
@@ -72,7 +72,7 @@ entrypoint_base_dn() {
 
 entrypoint_derive() {
 	BASE_DN=$(entrypoint_base_dn "$DOMAIN")
-	# Where feide_people.py searches Active Directory. .env may narrow it
+	# Where feide_people.py searches Active Directory. The env file may narrow it
 	# to the OU that holds people (NVI: OU=Bruker,OU=VI,DC=vetinst,DC=no);
 	# without it the whole domain is searched.
 	AD_BASE_DN=${AD_BASE_DN:-$(echo "$BASE_DN" | /usr/bin/tr 'a-z' 'A-Z')}

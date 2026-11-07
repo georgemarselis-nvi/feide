@@ -1,6 +1,6 @@
 #!/usr/bin/python3.14
 # feide_people.py
-# Answers slapd's requests for the whole directory over the back-sock socket: the organisation entry from .env, and people read live from Active Directory with the values FEIDE expects.
+# Answers slapd's requests for the whole directory over the back-sock socket: the organisation entry from the env file, and people read live from Active Directory with the values FEIDE expects.
 #
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
 #
@@ -21,7 +21,7 @@
 # operation under the base DN it opens this program's Unix socket, writes
 # the request as plain text (slapd-sock(5)) and relays whatever comes back.
 # Nothing is stored here. The organisation entry (the base DN itself) is
-# built from .env values at start-up; every person is read from Active
+# built from env file values at start-up; every person is read from Active
 # Directory at that moment. Each request runs in its own thread with its own Active
 # Directory connection; nothing shared is changed after start-up.
 #
@@ -46,7 +46,7 @@
 # the real reason is logged on the FILTERED line.
 #
 # Only accounts whose sAMAccountName matches FEIDE_PEOPLE_ACCOUNT_PATTERN in
-# .env (whole name, case ignored; for example ab[0-9]{4}) are people. Every
+# the env file (whole name, case ignored; for example ab[0-9]{4}) are people. Every
 # other account (shared mailboxes, rooms, instruments, admin and service
 # accounts) is filtered: searches never return it, a base search on it
 # answers "no such object", a bind as it fails, and each time a FILTERED
@@ -75,7 +75,7 @@
 # Only Sikt's servers may ask at all. The firewall already blocks every
 # other address; this is the second line. slapd sends the client address
 # with every request (extensions peername). A request from an address
-# outside FEIDE_PEOPLE_SIKT_ADDRESSES in .env gets the answer an unknown
+# outside FEIDE_PEOPLE_SIKT_ADDRESSES in the env file gets the answer an unknown
 # account gets, invalid credentials on a bind and no such object on a
 # search, and an ALARM line is logged, since it means the firewall let it
 # through.
@@ -95,7 +95,7 @@
 #                            "O"), since FEIDE takes ASCII only; any other
 #                            non-ASCII character is left as it is and logged
 #                            on a NONASCII line
-#   eduPersonAffiliation     constants from EDUPERSONAFFILIATION in .env
+#   eduPersonAffiliation     constants from EDUPERSONAFFILIATION in the env file
 #   eduPersonScopedAffiliation, schacHomeOrganization, eduPersonOrgDN
 #                            derived from DOMAIN and BASE_DN
 #   norEduPersonAuthnMethod  one SMS method per mobile number, for FEIDE's

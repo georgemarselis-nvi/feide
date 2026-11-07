@@ -77,7 +77,7 @@ This list has two halves:
 - The norEdu schema is loaded as delivered by Sikt (schema/52-noredu.ldif)
 - The directory carries one organisation entry (norEduOrg) with the organisation
   number, the legal name, the acronym and the schema version. The proxy builds it
-  from .env at startup; nothing is stored.
+  from the env file at startup; nothing is stored.
 - The organisation number must match Brønnøysundregisteret exactly. A mismatch
   breaks service activation for individual units. NVI is 970955623.
 - Sikt has an LDAP crawler which reads the whole subtree under the base DN every 12
@@ -180,7 +180,7 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
   per user needs storing. Values like this are given to the container as
   environment variables and written into the configuration template at startup.
 - The norEdu schema file states no version of its own, so norEduOrgSchemaVersion
-  is set by hand in .env (NOREDUORGSCHEMAVERSION, currently 2.0) and used for the
+  is set by hand in the env file (NOREDUORGSCHEMAVERSION, currently 2.0) and used for the
   organisation entry at startup.
 - No text from a request reaches Active Directory. The proxy fetches people with
   a fixed filter and evaluates Sikt's filter itself. An account name taken from a

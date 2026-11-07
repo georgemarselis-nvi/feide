@@ -23,7 +23,7 @@
 # than one organisation. Exactly one hit on hjemmeside is taken as is.
 # Zero or several hits fall back to a name search on the first label of
 # the domain and an interactive menu; the orchestrator caches the answer
-# in .env so the menu is shown once.
+# in the env file so the menu is shown once.
 #
 # Brreg stores names in upper case. They are converted to title case,
 # then the Norwegian words that are not capitalised mid-name are put
