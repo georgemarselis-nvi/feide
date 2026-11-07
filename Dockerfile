@@ -20,9 +20,11 @@
 #
 # Everything the container needs to know arrives at run time:
 #
-#   /etc/feide/env             filled by scripts/orchestrator.sh on the host
-#   /etc/krb5.keytab           machine keytab from scripts/join-domain.sh
-#   /etc/openldap/certs/       certificate and key from certbot on the host
+#   /etc/feide/env                   filled by scripts/orchestrator.sh on the host
+#   /etc/krb5.keytab                 machine keytab from scripts/join-domain.sh
+#   /etc/pki/tls/certs/feide.crt     LDAPS certificate with its chain
+#   /etc/pki/tls/private/feide.key   its key
+#   /etc/pki/tls/certs/ad-ca.crt     CA of the Active Directory LDAPS certificate
 #
 # The container must be started with --cap-add NET_ADMIN: the entrypoint
 # starts as root, loads the rate limit on 636 (config/ratelimit.nft, at
@@ -96,11 +98,11 @@ COPY scripts/feide_people.py /usr/local/bin/feide_people.py
 # generated slapd.conf instead, so the default config tree is removed
 # to make sure it is never picked up by mistake.
 RUN /usr/bin/rm -rf /etc/openldap/slapd.d
-RUN /usr/bin/mkdir -p /etc/feide /etc/openldap/certs /run/openldap
+RUN /usr/bin/mkdir -p /etc/feide /run/openldap
 RUN /usr/bin/chown -R ldap:ldap /etc/openldap /run/openldap
 RUN /usr/bin/chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/feide_people.py
 
-VOLUME ["/etc/feide", "/etc/openldap/certs"]
+VOLUME ["/etc/feide"]
 
 EXPOSE 636
 

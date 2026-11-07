@@ -42,12 +42,13 @@ argsfile	/run/openldap/slapd.args
 modulepath	/usr/lib64/openldap
 moduleload	back_sock.la
 
-# TLS. The certificate and key come from certbot on the host and are
-# mounted read only. TLS 1.2 stays enabled because Sikt requires it;
+# TLS. The certificate and key come from the host's /etc/pki/tls and are
+# mounted read only; the entrypoint copies the key to /run/openldap for
+# the ldap user. TLS 1.2 stays enabled because Sikt requires it;
 # the suite list is the four ECDHE-GCM suites from the README, eased
 # towards FEIDE's full list of twelve only if Sikt fails to connect.
-TLSCertificateFile	/etc/openldap/certs/fullchain.pem
-TLSCertificateKeyFile	/etc/openldap/certs/privkey.pem
+TLSCertificateFile	/etc/pki/tls/certs/feide.crt
+TLSCertificateKeyFile	/run/openldap/feide.key
 TLSProtocolMin		3.3
 TLSCipherSuite		ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256
 

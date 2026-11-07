@@ -199,8 +199,8 @@ destination or level, like any other change, means rebuilding the machine from
 the repository and replacing it. Nothing is edited in place. The certificate is
 issued fresh at every build, so the machine is rebuilt before it expires.
 
-The container holds no configuration of its own. At start it reads three
-things from the virtual machine, mounted into it:
+The container holds no configuration of its own. At start it reads these
+files from the virtual machine, mounted into it one by one:
 
 - /etc/feide/env: the settings orchestrator.sh discovered and wrote on the
   virtual machine (domain, organisation number, Active Directory server, Sikt
@@ -208,7 +208,10 @@ things from the virtual machine, mounted into it:
   missing.
 - /etc/krb5.keytab: the machine keytab from join-domain.sh, used for the
   Kerberos bind to Active Directory.
-- /etc/openldap/certs/: the public certificate and key for the LDAPS name.
+- /etc/pki/tls/certs/feide.crt and /etc/pki/tls/private/feide.key: the
+  public certificate, with its chain, and the key for the LDAPS name.
+- /etc/pki/tls/certs/ad-ca.crt: the CA that signed the Active Directory
+  LDAPS certificate.
 
 On the machine that runs the scanner, /etc/feide is also where it looks for
 its exceptions file, scanner-exceptions.tsv.

@@ -32,19 +32,26 @@
 #
 # The container starts as root only to load the rate limit on 636
 # (ratelimit.nft, which needs NET_ADMIN: docker run --cap-add NET_ADMIN)
-# and to copy the host's machine keytab, mounted at /etc/krb5.keytab and
-# readable by root alone, to a copy the ldap user can read. It then runs
-# itself again as the ldap user for everything else. The host's keytab
-# is never changed.
+# and to copy the two files mounted readable by root alone, the machine
+# keytab (/etc/krb5.keytab) and the LDAPS key
+# (/etc/pki/tls/private/feide.key), to copies the ldap user can read. It
+# then runs itself again as the ldap user for everything else. The
+# host's files are never changed.
+#
+# Certificates follow the AlmaLinux layout: certificates in
+# /etc/pki/tls/certs, keys in /etc/pki/tls/private. Each file is mounted
+# on its own, so the image's CA bundle in /etc/pki/tls/certs stays
+# visible.
 
 set -eu
 
 ENTRYPOINT_ENV_FILE="${ENTRYPOINT_ENV_FILE:-/etc/feide/env}"
 ENTRYPOINT_KEYTAB_MOUNT=/etc/krb5.keytab
 ENTRYPOINT_KEYTAB="${KRB5_CLIENT_KTNAME:-/run/openldap/krb5.keytab}"
-ENTRYPOINT_CERT=/etc/openldap/certs/fullchain.pem
-ENTRYPOINT_KEY=/etc/openldap/certs/privkey.pem
-ENTRYPOINT_AD_CA=/etc/openldap/certs/ad-ca.pem
+ENTRYPOINT_CERT=/etc/pki/tls/certs/feide.crt
+ENTRYPOINT_KEY_MOUNT=/etc/pki/tls/private/feide.key
+ENTRYPOINT_KEY=/run/openldap/feide.key
+ENTRYPOINT_AD_CA=/etc/pki/tls/certs/ad-ca.crt
 ENTRYPOINT_CONF=/etc/openldap/slapd.conf
 ENTRYPOINT_PEOPLE=/usr/local/bin/feide_people.py
 ENTRYPOINT_PEOPLE_SOCKET=/run/openldap/feide-people.sock
@@ -126,6 +133,7 @@ entrypoint_summary() {
 	done
 	echo "  keytab                  $ENTRYPOINT_KEYTAB_MOUNT, copied to $ENTRYPOINT_KEYTAB"
 	echo "  certificate             $ENTRYPOINT_CERT"
+	echo "  key                     $ENTRYPOINT_KEY_MOUNT, copied to $ENTRYPOINT_KEY"
 	echo "  AD CA certificate       $ENTRYPOINT_AD_CA"
 	echo
 	echo "The organisation number must match Brønnøysundregisteret exactly."
@@ -143,11 +151,12 @@ entrypoint_start_people() {
 	entrypoint_fail "feide_people.py did not open $ENTRYPOINT_PEOPLE_SOCKET"
 }
 
-# As root: copies the mounted keytab to one owned by ldap, readable by
-# nobody else.
-entrypoint_copy_keytab() {
-	[ -f "$ENTRYPOINT_KEYTAB_MOUNT" ] || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB_MOUNT is not mounted; mount the host's /etc/krb5.keytab there"
-	/usr/bin/install -o ldap -g ldap -m 0400 "$ENTRYPOINT_KEYTAB_MOUNT" "$ENTRYPOINT_KEYTAB" || entrypoint_fail "could not copy $ENTRYPOINT_KEYTAB_MOUNT to $ENTRYPOINT_KEYTAB"
+# As root: takes what a file is, a mounted file and a destination;
+# copies the file to the destination owned by ldap, readable by nobody
+# else.
+entrypoint_copy_for_ldap() {
+	[ -f "$2" ] || entrypoint_fail "$1 $2 is not mounted"
+	/usr/bin/install -o ldap -g ldap -m 0400 "$2" "$3" || entrypoint_fail "could not copy $1 $2 to $3"
 }
 
 # As root: loads the rate limit on 636, then runs this script again as
@@ -160,7 +169,8 @@ entrypoint_ratelimit() {
 
 entrypoint_main() {
 	if [ "$(/usr/bin/id -u)" -eq 0 ]; then
-		entrypoint_copy_keytab
+		entrypoint_copy_for_ldap keytab "$ENTRYPOINT_KEYTAB_MOUNT" "$ENTRYPOINT_KEYTAB"
+		entrypoint_copy_for_ldap key "$ENTRYPOINT_KEY_MOUNT" "$ENTRYPOINT_KEY"
 		entrypoint_ratelimit "$@"
 	fi
 	entrypoint_load_env
