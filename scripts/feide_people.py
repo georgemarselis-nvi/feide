@@ -757,14 +757,19 @@ def feide_people_result(code: int, matched: str = "", info: str = "") -> str:
     block slapd expects. Raises ValueError for a code this program does not
     use, and drops line breaks from matched and info so they cannot break
     the block. slapd's str2result keeps everything after the colon of the
-    matched and info lines, a space included, so no space follows it."""
+    matched and info lines, a space included, so no space follows it.
+    Every result is logged, so what slapd was told can be read from the
+    log and not only from the client."""
     if code not in FEIDE_PEOPLE_RESULT_CODES:
         raise ValueError("unexpected result code %d" % code)
+    matched = matched.replace("\n", " ").replace("\r", " ")
+    info = info.replace("\n", " ").replace("\r", " ")
+    feide_people_log("RESULT code=%d matched=%r info=%r" % (code, matched, info))
     out = "RESULT\ncode: %d\n" % code
     if matched:
-        out += "matched:" + matched.replace("\n", " ").replace("\r", " ") + "\n"
+        out += "matched:" + matched + "\n"
     if info:
-        out += "info:" + info.replace("\n", " ").replace("\r", " ") + "\n"
+        out += "info:" + info + "\n"
     return out
 
 
