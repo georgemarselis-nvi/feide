@@ -106,35 +106,42 @@ entrypoint_render() {
 	/usr/sbin/slaptest -Q -f "$ENTRYPOINT_CONF" || entrypoint_fail "slapd.conf did not pass slaptest"
 }
 
+# Takes a name and a value. Prints one summary line, the name padded to
+# the longest name and followed by a tab, the same layout as the
+# orchestrator.
+entrypoint_show() {
+	printf '  %-30s\t%s\n' "$1" "$2"
+}
+
 entrypoint_summary() {
 	echo "FEIDE proxy starting with:"
 	echo
-	echo "  ORGANISASJONSNUMMER     $ORGANISASJONSNUMMER"
-	echo "  NAVN                    $NAVN"
-	echo "  NOREDUORGACRONYM        $NOREDUORGACRONYM"
-	echo "  DOMAIN                  $DOMAIN"
-	echo "  BASE_DN                 $BASE_DN"
-	echo "  NOREDUORGSCHEMAVERSION  $NOREDUORGSCHEMAVERSION"
-	echo "  AD_SERVER               $AD_SERVER"
-	echo "  AD_BASE_DN              $AD_BASE_DN"
-	echo "  SIKT_BIND_DN            $SIKT_BIND_DN"
-	echo "  FEIDE_PEOPLE_ACCOUNT_PATTERN  $FEIDE_PEOPLE_ACCOUNT_PATTERN"
+	entrypoint_show ORGANISASJONSNUMMER "$ORGANISASJONSNUMMER"
+	entrypoint_show NAVN "$NAVN"
+	entrypoint_show NOREDUORGACRONYM "$NOREDUORGACRONYM"
+	entrypoint_show DOMAIN "$DOMAIN"
+	entrypoint_show BASE_DN "$BASE_DN"
+	entrypoint_show NOREDUORGSCHEMAVERSION "$NOREDUORGSCHEMAVERSION"
+	entrypoint_show AD_SERVER "$AD_SERVER"
+	entrypoint_show AD_BASE_DN "$AD_BASE_DN"
+	entrypoint_show SIKT_BIND_DN "$SIKT_BIND_DN"
+	entrypoint_show FEIDE_PEOPLE_ACCOUNT_PATTERN "$FEIDE_PEOPLE_ACCOUNT_PATTERN"
 	for account in $FEIDE_PEOPLE_ACCOUNT_BLOCKLIST; do
-		echo "  FEIDE_PEOPLE_ACCOUNT_BLOCKLIST  $account"
+		entrypoint_show FEIDE_PEOPLE_ACCOUNT_BLOCKLIST "$account"
 	done
 	for affiliation in $EDUPERSONAFFILIATION; do
-		echo "  EDUPERSONAFFILIATION    $affiliation"
+		entrypoint_show EDUPERSONAFFILIATION "$affiliation"
 	done
 	for addr in $ORG_MAIL; do
-		echo "  ORG_MAIL                $addr"
+		entrypoint_show ORG_MAIL "$addr"
 	done
 	for addr in $FEIDE_PEOPLE_SIKT_ADDRESSES; do
-		echo "  FEIDE_PEOPLE_SIKT_ADDRESSES  $addr"
+		entrypoint_show FEIDE_PEOPLE_SIKT_ADDRESSES "$addr"
 	done
-	echo "  keytab                  $ENTRYPOINT_KEYTAB_MOUNT, copied to $ENTRYPOINT_KEYTAB"
-	echo "  certificate             $ENTRYPOINT_CERT"
-	echo "  key                     $ENTRYPOINT_KEY_MOUNT, copied to $ENTRYPOINT_KEY"
-	echo "  AD CA certificate       $ENTRYPOINT_AD_CA"
+	entrypoint_show keytab "$ENTRYPOINT_KEYTAB_MOUNT, copied to $ENTRYPOINT_KEYTAB"
+	entrypoint_show certificate "$ENTRYPOINT_CERT"
+	entrypoint_show key "$ENTRYPOINT_KEY_MOUNT, copied to $ENTRYPOINT_KEY"
+	entrypoint_show "AD CA certificate" "$ENTRYPOINT_AD_CA"
 	echo
 	echo "The organisation number must match Brønnøysundregisteret exactly."
 	echo
