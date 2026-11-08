@@ -742,6 +742,25 @@ def feide_people_uid_from_dn(config: Config, dn: str) -> Optional[str]:
     return parts[0][0][1]
 
 
+def feide_people_matched_dn(config: Config, dn: str) -> str:
+    """Takes the DN a search asked for; returns the matched DN for a "no
+    such object" answer: the closest entry above it that this program
+    answers, ou=people or the base DN, or nothing when there is none (the
+    base DN itself, or a DN that does not parse). RFC 4511 requires the
+    matched DN to be a superior of the DN asked for."""
+    try:
+        parts = ldap.dn.str2dn(dn)
+    except ldap.DECODING_ERROR:
+        return ""
+    for start in range(1, len(parts)):
+        superior = ldap.dn.dn2str(parts[start:]).lower()
+        if superior == config["PEOPLE_DN_NORMALIZED"]:
+            return config["PEOPLE_DN"]
+        if superior == config["BASE_DN_NORMALIZED"]:
+            return config["BASE_DN"]
+    return ""
+
+
 def feide_people_is_system_user(config: Config, binddn: str) -> bool:
     """Takes a bind DN; returns True when it is the Sikt system user."""
     if not binddn:
@@ -814,7 +833,7 @@ def feide_people_search(config: Config, request: Request, write: Callable[[str],
     else:
         uid = feide_people_uid_from_dn(config, base)
         if uid is None:
-            return FEIDE_PEOPLE_LDAP_NO_SUCH_OBJECT, config["PEOPLE_DN"], 0
+            return FEIDE_PEOPLE_LDAP_NO_SUCH_OBJECT, feide_people_matched_dn(config, base), 0
         if feide_people_clean_account(uid) is None or not feide_people_is_person(config, uid):
             feide_people_filtered("SEARCH", uid, request, "not a person")
             return FEIDE_PEOPLE_LDAP_NO_SUCH_OBJECT, config["PEOPLE_DN"], 0
@@ -973,7 +992,7 @@ class feide_people_handler(socketserver.StreamRequestHandler):
             if command == "BIND":
                 write(feide_people_result(FEIDE_PEOPLE_LDAP_INVALID_CREDENTIALS))
             elif command == "SEARCH":
-                write(feide_people_result(FEIDE_PEOPLE_LDAP_NO_SUCH_OBJECT, config["PEOPLE_DN"]))
+                write(feide_people_result(FEIDE_PEOPLE_LDAP_NO_SUCH_OBJECT, feide_people_matched_dn(config, request.get("base", ""))))
             else:
                 write(feide_people_result(FEIDE_PEOPLE_LDAP_UNWILLING_TO_PERFORM, info="read only"))
             return
