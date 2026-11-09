@@ -109,11 +109,25 @@ orchestrator_has() {
 }
 
 # Takes a variable name and a value. Sets it in the shell and in the
-# env file, replacing any earlier line for the same name.
+# env file, replacing any earlier line for the same name. The env file is
+# sourced as root, and some values come from outside (reverse DNS, the
+# Brønnøysund register), so the value is written in single quotes, with
+# each single quote inside it closed, escaped and reopened ('\''); the
+# shell expands nothing inside single quotes. A value with a line break
+# is refused: deleting the old line would leave the rest of it behind
+# as a line of its own.
 orchestrator_set() {
+	case "$2" in
+		*'
+'*)
+			echo "orchestrator: refusing a line break in the value of $1" >&2
+			return 1
+			;;
+	esac
 	eval "$1=\"\$2\""
+	quoted=$(printf '%s' "$2" | /usr/bin/sed "s/'/'\\\\''/g")
 	/usr/bin/sed -i "/^$1=/d" "$ORCHESTRATOR_ENV_FILE"
-	echo "$1=\"$2\"" >> "$ORCHESTRATOR_ENV_FILE"
+	printf "%s='%s'\n" "$1" "$quoted" >> "$ORCHESTRATOR_ENV_FILE"
 }
 
 # Takes a variable name and a hint. Stops with a message if the value
@@ -139,7 +153,7 @@ orchestrator_resolve_domain() {
 orchestrator_resolve_brreg() {
 	orchestrator_has NAVN && orchestrator_has ORGANISASJONSNUMMER && return 0
 	eval "$(brreg_lookup "$DOMAIN")" || return 1
-	orchestrator_set NAVN "$NAVN"
+	orchestrator_set NAVN "$NAVN" || return 1
 	orchestrator_set ORGANISASJONSNUMMER "$ORGANISASJONSNUMMER"
 }
 
@@ -235,8 +249,8 @@ orchestrator() {
 	orchestrator_load_env
 	orchestrator_resolve_domain || return 1
 	orchestrator_resolve_brreg || return 1
-	orchestrator_resolve_schema_version
-	orchestrator_resolve_sikt_addresses
+	orchestrator_resolve_schema_version || return 1
+	orchestrator_resolve_sikt_addresses || return 1
 	orchestrator_resolve_acronym || return 1
 	orchestrator_resolve_by_hand || return 1
 	orchestrator_resolve_sikt || return 1
