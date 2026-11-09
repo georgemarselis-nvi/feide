@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/bash
 # join-domain.sh
 #
 # One-time interactive AD domain join for the host or VM that will run
@@ -31,7 +31,7 @@
 #
 # Usable two ways:
 #   - executed directly: joins the domain, exit 1 on failure
-#   - sourced (". join-domain.sh"): defines the functions below and
+#   - sourced ("source join-domain.sh"): defines the functions below and
 #     does nothing else; the caller invokes join_domain itself
 
 set -eu
@@ -45,7 +45,7 @@ join_domain_usage() {
 }
 
 join_domain_require_root() {
-	if [ "$(/usr/bin/id -u)" -ne 0 ]; then
+	if [[ "$(/usr/bin/id -u)" -ne 0 ]]; then
 		echo "join-domain: must run as root" >&2
 		return 1
 	fi
@@ -63,7 +63,7 @@ join_domain() {
 
 	/usr/sbin/realm join --client-software=sssd "$domain" || return 1
 
-	if [ -f "$JOIN_DOMAIN_KEYTAB" ]; then
+	if [[ -f "$JOIN_DOMAIN_KEYTAB" ]]; then
 		echo "Join complete. Machine keytab at $JOIN_DOMAIN_KEYTAB."
 		echo "Mount this keytab into the container; do not run this script again unless the machine leaves and rejoins the domain."
 	else
@@ -73,12 +73,11 @@ join_domain() {
 }
 
 join_domain_main() {
-	[ $# -eq 1 ] || { join_domain_usage; exit 2; }
+	[[ $# -eq 1 ]] || { join_domain_usage; exit 2; }
 	join_domain "$1" || exit 1
 }
 
-# Run main only when executed, not when sourced. POSIX sh has no
-# BASH_SOURCE; the portable test is whether $0 names this file.
-case "$0" in
-	*join-domain.sh) join_domain_main "$@" ;;
-esac
+# Run main only when executed, not when sourced.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+	join_domain_main "$@"
+fi

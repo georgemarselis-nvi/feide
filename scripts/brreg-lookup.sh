@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/bash
 # brreg-lookup.sh
 #
 # Look up an organisation in Enhetsregisteret by its domain and print
@@ -36,7 +36,7 @@
 # The output is plain text, not shell code: a name in the register can
 # hold any character, and the caller runs as root, so nothing here is
 # ever meant to be evaluated.
-#   - sourced (". brreg-lookup.sh"): defines the functions below and
+#   - sourced ("source brreg-lookup.sh"): defines the functions below and
 #     does nothing else; the caller invokes brreg_lookup itself
 
 set -eu
@@ -102,7 +102,7 @@ brreg_lookup_fallback_by_name() {
 	}
 
 	names=$(echo "$fallback" | /usr/bin/jq -r '._embedded.enheter[] | .organisasjonsnummer + "\t" + .navn')
-	if [ -z "$names" ]; then
+	if [[ -z "$names" ]]; then
 		echo "brreg-lookup: no matches for '$keyword' either" >&2
 		return 1
 	fi
@@ -112,13 +112,15 @@ brreg_lookup_fallback_by_name() {
 
 	printf "Pick a number, or 0 to abort: " >&2
 	read -r choice
-	if ! [ "$choice" -ge 1 ] 2>/dev/null; then
+	# A pattern, not -ge: inside [[ ]] a number comparison evaluates its
+	# operands as arithmetic, which runs command substitutions in them.
+	if ! [[ "$choice" =~ ^[1-9][0-9]*$ ]]; then
 		echo "brreg-lookup: aborted" >&2
 		return 1
 	fi
 
 	picked=$(echo "$names" | /usr/bin/sed -n "${choice}p")
-	if [ -z "$picked" ]; then
+	if [[ -z "$picked" ]]; then
 		echo "brreg-lookup: no such choice" >&2
 		return 1
 	fi
@@ -141,7 +143,7 @@ brreg_lookup() {
 	}
 	count=$(brreg_lookup_hit_count "$response")
 
-	if [ "$count" -eq 1 ] 2>/dev/null; then
+	if [[ "$count" == 1 ]]; then
 		orgnr=$(brreg_lookup_field "$response" organisasjonsnummer)
 		name=$(brreg_lookup_pretty_name "$(brreg_lookup_field "$response" navn)")
 	else
@@ -158,7 +160,7 @@ brreg_lookup() {
 			return 1
 			;;
 	esac
-	if [ -z "$name" ]; then
+	if [[ -z "$name" ]]; then
 		echo "brreg-lookup: no name for $orgnr" >&2
 		return 1
 	fi
@@ -167,12 +169,11 @@ brreg_lookup() {
 }
 
 brreg_lookup_main() {
-	[ $# -eq 1 ] || { brreg_lookup_usage; exit 2; }
+	[[ $# -eq 1 ]] || { brreg_lookup_usage; exit 2; }
 	brreg_lookup "$1" || exit 1
 }
 
-# Run main only when executed, not when sourced. POSIX sh has no
-# BASH_SOURCE; the portable test is whether $0 names this file.
-case "$0" in
-	*brreg-lookup.sh) brreg_lookup_main "$@" ;;
-esac
+# Run main only when executed, not when sourced.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+	brreg_lookup_main "$@"
+fi

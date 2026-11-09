@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/bash
 # orchestrator.sh
 #
 # Fill /etc/feide/env with the values the FEIDE proxy needs, running only the
@@ -67,12 +67,12 @@
 #   - executed directly: fills the env file (first argument, default
 #     /etc/feide/env, where the container reads it)
 #     and prints the summary, exit 1 on failure
-#   - sourced (". orchestrator.sh"): defines the functions below and
+#   - sourced ("source orchestrator.sh"): defines the functions below and
 #     does nothing else
 
 set -eu
 
-ORCHESTRATOR_DIR=$(/usr/bin/dirname "$0")
+ORCHESTRATOR_DIR=$(/usr/bin/dirname "${BASH_SOURCE[0]}")
 ORCHESTRATOR_ENV_FILE="${ORCHESTRATOR_ENV_FILE:-/etc/feide/env}"
 ORCHESTRATOR_KEYTAB="${ORCHESTRATOR_KEYTAB:-/etc/krb5.keytab}"
 ORCHESTRATOR_DEFAULT_SCHEMA_VERSION="2.0"
@@ -85,27 +85,27 @@ orchestrator_usage() {
 }
 
 orchestrator_load_scripts() {
-	. "$ORCHESTRATOR_DIR/discover-domain.sh"
-	. "$ORCHESTRATOR_DIR/brreg-lookup.sh"
-	. "$ORCHESTRATOR_DIR/ad-ou-acronym.sh"
+	source "$ORCHESTRATOR_DIR/discover-domain.sh"
+	source "$ORCHESTRATOR_DIR/brreg-lookup.sh"
+	source "$ORCHESTRATOR_DIR/ad-ou-acronym.sh"
 }
 
 # Creates the env file if absent and loads what it holds.
 orchestrator_load_env() {
-	# POSIX sh looks up a bare name like "env" in PATH, not in the
+	# source looks up a bare name like "env" in PATH, not in the
 	# current directory, so a name without a slash gets "./" in front.
 	case "$ORCHESTRATOR_ENV_FILE" in
 		*/*) ;;
 		*) ORCHESTRATOR_ENV_FILE="./$ORCHESTRATOR_ENV_FILE" ;;
 	esac
 	/usr/bin/mkdir -p "$(/usr/bin/dirname "$ORCHESTRATOR_ENV_FILE")"
-	[ -f "$ORCHESTRATOR_ENV_FILE" ] || /usr/bin/touch "$ORCHESTRATOR_ENV_FILE"
-	. "$ORCHESTRATOR_ENV_FILE"
+	[[ -f "$ORCHESTRATOR_ENV_FILE" ]] || /usr/bin/touch "$ORCHESTRATOR_ENV_FILE"
+	source "$ORCHESTRATOR_ENV_FILE"
 }
 
 # Takes a variable name. Returns 0 if it is set and non-empty.
 orchestrator_has() {
-	eval "[ -n \"\${$1:-}\" ]"
+	[[ -n "${!1:-}" ]]
 }
 
 # Takes a variable name and a value. Sets it in the shell and in the
@@ -117,14 +117,11 @@ orchestrator_has() {
 # is refused: deleting the old line would leave the rest of it behind
 # as a line of its own.
 orchestrator_set() {
-	case "$2" in
-		*'
-'*)
-			echo "orchestrator: refusing a line break in the value of $1" >&2
-			return 1
-			;;
-	esac
-	eval "$1=\"\$2\""
+	if [[ "$2" == *$'\n'* ]]; then
+		echo "orchestrator: refusing a line break in the value of $1" >&2
+		return 1
+	fi
+	printf -v "$1" '%s' "$2"
 	quoted=$(printf '%s' "$2" | /usr/bin/sed "s/'/'\\\\''/g")
 	/usr/bin/sed -i "/^$1=/d" "$ORCHESTRATOR_ENV_FILE"
 	printf "%s='%s'\n" "$1" "$quoted" >> "$ORCHESTRATOR_ENV_FILE"
@@ -174,7 +171,7 @@ orchestrator_resolve_sikt_addresses() {
 orchestrator_resolve_ad_server() {
 	orchestrator_has AD_SERVER && return 0
 	dc=$(orchestrator_first_dc "$DOMAIN")
-	if [ -n "$dc" ]; then
+	if [[ -n "$dc" ]]; then
 		orchestrator_set AD_SERVER "$dc"
 		return 0
 	fi
@@ -208,7 +205,7 @@ orchestrator_resolve_sikt() {
 }
 
 orchestrator_resolve_keytab() {
-	[ -f "$ORCHESTRATOR_KEYTAB" ] && return 0
+	[[ -f "$ORCHESTRATOR_KEYTAB" ]] && return 0
 	echo "orchestrator: no keytab at $ORCHESTRATOR_KEYTAB. Run join-domain.sh $DOMAIN as root on this host first, then run again." >&2
 	return 1
 }
@@ -263,13 +260,12 @@ orchestrator() {
 }
 
 orchestrator_main() {
-	[ $# -le 1 ] || { orchestrator_usage; exit 2; }
-	[ $# -eq 1 ] && ORCHESTRATOR_ENV_FILE="$1"
+	[[ $# -le 1 ]] || { orchestrator_usage; exit 2; }
+	[[ $# -eq 1 ]] && ORCHESTRATOR_ENV_FILE="$1"
 	orchestrator || exit 1
 }
 
-# Run main only when executed, not when sourced. POSIX sh has no
-# BASH_SOURCE; the portable test is whether $0 names this file.
-case "$0" in
-	*orchestrator.sh) orchestrator_main "$@" ;;
-esac
+# Run main only when executed, not when sourced.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+	orchestrator_main "$@"
+fi

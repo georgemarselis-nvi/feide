@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/bash
 # discover-domain.sh
 #
 # Find the organisation's domain (for schacHomeOrganization and the
@@ -47,7 +47,7 @@
 #
 # Usable two ways:
 #   - executed directly: prints the domain on stdout, exit 1 on failure
-#   - sourced (". discover-domain.sh"): defines the functions below and
+#   - sourced ("source discover-domain.sh"): defines the functions below and
 #     does nothing else; the caller invokes discover_domain itself
 
 set -eu
@@ -105,17 +105,17 @@ discover_domain_resolver_ip() {
 # Prints the domain on stdout; returns 1 if it cannot be determined.
 discover_domain() {
 	ip=$(discover_domain_egress_ip)
-	[ -n "$ip" ] || return 1
+	[[ -n "$ip" ]] || return 1
 
 	ptr=$(discover_domain_ptr_of "$ip")
-	if [ -n "$ptr" ]; then
+	if [[ -n "$ptr" ]]; then
 		domain=$(discover_domain_last_two_labels "$ptr")
 	else
 		resolver=$(discover_domain_resolver_ip "$ip")
-		[ -n "$resolver" ] || return 1
+		[[ -n "$resolver" ]] || return 1
 
 		resolver_name=$(discover_domain_ptr_of "$resolver")
-		[ -n "$resolver_name" ] || return 1
+		[[ -n "$resolver_name" ]] || return 1
 
 		domain=$(discover_domain_last_two_labels "$resolver_name")
 	fi
@@ -137,8 +137,7 @@ discover_domain_main() {
 	fi
 }
 
-# Run main only when executed, not when sourced. POSIX sh has no
-# BASH_SOURCE; the portable test is whether $0 names this file.
-case "$0" in
-	*discover-domain.sh) discover_domain_main "$@" ;;
-esac
+# Run main only when executed, not when sourced.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+	discover_domain_main "$@"
+fi

@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/bash
 # entrypoint.sh
 #
 # Container start for the FEIDE proxy: fill the templates from the env file,
@@ -65,12 +65,12 @@ entrypoint_fail() {
 
 # Takes a variable name. Fails if it is unset or empty.
 entrypoint_require() {
-	eval "[ -n \"\${$1:-}\" ]" || entrypoint_fail "$1 is not set in $ENTRYPOINT_ENV_FILE; run orchestrator.sh on the host"
+	[[ -n "${!1:-}" ]] || entrypoint_fail "$1 is not set in $ENTRYPOINT_ENV_FILE; run orchestrator.sh on the host"
 }
 
 entrypoint_load_env() {
-	[ -f "$ENTRYPOINT_ENV_FILE" ] || entrypoint_fail "no env file at $ENTRYPOINT_ENV_FILE"
-	. "$ENTRYPOINT_ENV_FILE"
+	[[ -f "$ENTRYPOINT_ENV_FILE" ]] || entrypoint_fail "no env file at $ENTRYPOINT_ENV_FILE"
+	source "$ENTRYPOINT_ENV_FILE"
 	for name in DOMAIN NAVN ORGANISASJONSNUMMER NOREDUORGACRONYM NOREDUORGSCHEMAVERSION AD_SERVER SIKT_BIND_DN ORG_MAIL EDUPERSONAFFILIATION FEIDE_PEOPLE_ACCOUNT_PATTERN FEIDE_PEOPLE_SIKT_ADDRESSES; do
 		entrypoint_require "$name"
 	done
@@ -95,10 +95,10 @@ entrypoint_derive() {
 }
 
 entrypoint_check_mounts() {
-	[ -r "$ENTRYPOINT_KEYTAB" ] || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB is missing or not readable by $(/usr/bin/id -un)"
-	[ -r "$ENTRYPOINT_CERT" ] || entrypoint_fail "certificate $ENTRYPOINT_CERT is missing"
-	[ -r "$ENTRYPOINT_KEY" ] || entrypoint_fail "key $ENTRYPOINT_KEY is missing"
-	[ -r "$ENTRYPOINT_AD_CA" ] || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is missing"
+	[[ -r "$ENTRYPOINT_KEYTAB" ]] || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB is missing or not readable by $(/usr/bin/id -un)"
+	[[ -r "$ENTRYPOINT_CERT" ]] || entrypoint_fail "certificate $ENTRYPOINT_CERT is missing"
+	[[ -r "$ENTRYPOINT_KEY" ]] || entrypoint_fail "key $ENTRYPOINT_KEY is missing"
+	[[ -r "$ENTRYPOINT_AD_CA" ]] || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is missing"
 }
 
 entrypoint_render() {
@@ -152,7 +152,7 @@ entrypoint_summary() {
 entrypoint_start_people() {
 	/usr/bin/python3.14 "$ENTRYPOINT_PEOPLE" &
 	for second in 1 2 3 4 5 6 7 8 9 10; do
-		[ -S "$ENTRYPOINT_PEOPLE_SOCKET" ] && return 0
+		[[ -S "$ENTRYPOINT_PEOPLE_SOCKET" ]] && return 0
 		/usr/bin/sleep 1
 	done
 	entrypoint_fail "feide_people.py did not open $ENTRYPOINT_PEOPLE_SOCKET"
@@ -162,7 +162,7 @@ entrypoint_start_people() {
 # copies the file to the destination owned by ldap, readable by nobody
 # else.
 entrypoint_copy_for_ldap() {
-	[ -f "$2" ] || entrypoint_fail "$1 $2 is not mounted"
+	[[ -f "$2" ]] || entrypoint_fail "$1 $2 is not mounted"
 	/usr/bin/install -o ldap -g ldap -m 0400 "$2" "$3" || entrypoint_fail "could not copy $1 $2 to $3"
 }
 
@@ -175,7 +175,7 @@ entrypoint_ratelimit() {
 }
 
 entrypoint_main() {
-	if [ "$(/usr/bin/id -u)" -eq 0 ]; then
+	if [[ "$(/usr/bin/id -u)" -eq 0 ]]; then
 		entrypoint_copy_for_ldap keytab "$ENTRYPOINT_KEYTAB_MOUNT" "$ENTRYPOINT_KEYTAB"
 		entrypoint_copy_for_ldap key "$ENTRYPOINT_KEY_MOUNT" "$ENTRYPOINT_KEY"
 		entrypoint_ratelimit "$@"
@@ -189,6 +189,7 @@ entrypoint_main() {
 	exec /usr/sbin/slapd -d stats -f "$ENTRYPOINT_CONF" -h "ldaps:///"
 }
 
-case "$0" in
-	*entrypoint.sh) entrypoint_main "$@" ;;
-esac
+# Run main only when executed, not when sourced.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+	entrypoint_main "$@"
+fi

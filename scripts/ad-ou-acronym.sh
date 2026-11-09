@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/bash
 # ad-ou-acronym.sh
 #
 # Read an organisational unit name from Active Directory over LDAP with
@@ -35,7 +35,7 @@
 # Usable two ways:
 #   - executed directly: prints NOREDUORGACRONYM as a quoted shell
 #     assignment on stdout, exit 1 on failure
-#   - sourced (". ad-ou-acronym.sh"): defines the functions below and
+#   - sourced ("source ad-ou-acronym.sh"): defines the functions below and
 #     does nothing else; the caller invokes ad_ou_acronym itself
 
 set -eu
@@ -56,7 +56,7 @@ ad_ou_acronym_read_ou() {
 ad_ou_acronym() {
 	acronym=$(ad_ou_acronym_read_ou "$1" "$2")
 
-	if [ -z "$acronym" ]; then
+	if [[ -z "$acronym" ]]; then
 		echo "ad-ou-acronym: no 'ou' attribute found at $2" >&2
 		return 1
 	fi
@@ -65,12 +65,11 @@ ad_ou_acronym() {
 }
 
 ad_ou_acronym_main() {
-	[ $# -eq 2 ] || { ad_ou_acronym_usage; exit 2; }
+	[[ $# -eq 2 ]] || { ad_ou_acronym_usage; exit 2; }
 	ad_ou_acronym "$1" "$2" || exit 1
 }
 
-# Run main only when executed, not when sourced. POSIX sh has no
-# BASH_SOURCE; the portable test is whether $0 names this file.
-case "$0" in
-	*ad-ou-acronym.sh) ad_ou_acronym_main "$@" ;;
-esac
+# Run main only when executed, not when sourced.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+	ad_ou_acronym_main "$@"
+fi

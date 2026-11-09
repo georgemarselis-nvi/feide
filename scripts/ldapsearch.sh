@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/bash
 # ldapsearch.sh
 #
 # Show the Active Directory entries behind a feide_scanner.py run, one
@@ -28,7 +28,7 @@
 # Usable two ways:
 #   - executed directly: reads the scanner output from the file given
 #     as the third argument, or from stdin, and prints the entries
-#   - sourced (". ldapsearch.sh"): defines the functions below and
+#   - sourced ("source ldapsearch.sh"): defines the functions below and
 #     does nothing else; the caller invokes ldapsearch_accounts itself
 
 set -eu
@@ -75,12 +75,11 @@ ldapsearch_accounts() {
 }
 
 ldapsearch_main() {
-	[ $# -eq 2 ] || [ $# -eq 3 ] || { ldapsearch_usage; exit 2; }
+	[[ $# -eq 2 || $# -eq 3 ]] || { ldapsearch_usage; exit 2; }
 	ldapsearch_accounts "$1" "$2" "${3:-/dev/stdin}"
 }
 
-# Run main only when executed, not when sourced. POSIX sh has no
-# BASH_SOURCE; the portable test is whether $0 names this file.
-case "$0" in
-	*ldapsearch.sh) ldapsearch_main "$@" ;;
-esac
+# Run main only when executed, not when sourced.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+	ldapsearch_main "$@"
+fi
