@@ -28,35 +28,39 @@
 #
 # Nothing is stored here. There is no local database.
 
-include		/etc/openldap/schema/core.schema
-include		/etc/openldap/schema/cosine.schema
-include		/etc/openldap/schema/inetorgperson.schema
-include		/etc/openldap/schema/eduperson.schema
-include		/etc/openldap/schema/eduorg.schema
-include		/etc/openldap/schema/schac.schema
-include		/etc/openldap/schema/noredu.schema
+include                  /etc/openldap/schema/core.schema
+include                  /etc/openldap/schema/cosine.schema
+include                  /etc/openldap/schema/inetorgperson.schema
+include                  /etc/openldap/schema/eduperson.schema
+include                  /etc/openldap/schema/eduorg.schema
+include                  /etc/openldap/schema/schac.schema
+include                  /etc/openldap/schema/noredu.schema
 
-pidfile		/run/openldap/slapd.pid
-argsfile	/run/openldap/slapd.args
+pidfile                  /run/openldap/slapd.pid
+argsfile                 /run/openldap/slapd.args
 
-modulepath	/usr/lib64/openldap
-moduleload	back_sock.la
+modulepath               /usr/lib64/openldap
+moduleload               back_sock.la
 
 # TLS. The certificate and key come from the host's /etc/pki/tls and are
-# mounted read only; the entrypoint copies the key to /run/openldap for
-# the ldap user. TLS 1.2 stays enabled because Sikt requires it;
+# mounted read only. TLS 1.2 stays enabled because Sikt requires it;
 # the suite list is the four ECDHE-GCM suites from the README, eased
 # towards FEIDE's full list of twelve only if Sikt fails to connect.
-TLSCertificateFile	/etc/pki/tls/certs/feide.crt
-TLSCertificateKeyFile	/run/openldap/feide.key
-TLSProtocolMin		3.3
-TLSCipherSuite		ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256
+TLSCertificateFile       /etc/pki/tls/certs/feide.crt
+# The key is read via mount. It is set to ldap:ldap, so slapd can
+# access it after mounting and after dropping privileges. Security-wise
+# slapd is the only thing using the key. Host has a separate key of its
+# own.
+TLSCertificateKeyFile    /etc/pki/tls/private/feide.key
+TLSProtocolMin           3.3
+TLSCipherSuite           ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256
 
-# Plain LDAP and StartTLS are not offered. The listener is set on the
-# slapd command line in entrypoint.sh (ldaps:/// only).
-security	ssf=128
+# Slapd command line in entrypoint.sh (ldaps:/// only).
+security                 ssf=128
 
-loglevel	stats
+# Sent to syslog: entrypoint.sh starts slapd with -d 0, so nothing goes
+# to stderr, and the host's /dev/log is mounted in.
+loglevel                 stats
 
 # Access control. Sikt's crawler binds as the system user named in
 # the env file and reads everything under the base DN.
@@ -64,21 +68,24 @@ loglevel	stats
 # hands a bind to feide_people.py, and FEIDE binds as each user to check
 # the password. Nothing is readable without the system user.
 access to attrs=userPassword
-	by * none
+    by * none
 
 access to dn.subtree="${BASE_DN}"
-	by dn.exact="${SIKT_BIND_DN}" read
-	by * auth
+    by dn.exact="${SIKT_BIND_DN}" read
+    by * auth
 
 #
 # The whole tree: handed to feide_people.py.
 #
-database	sock
-suffix		"${BASE_DN}"
-rootdn		"cn=admin,${BASE_DN}"
-readonly	on
-socketpath	/run/openldap/feide-people.sock
+database                 sock
+suffix                   "${BASE_DN}"
+rootdn                   "cn=admin,${BASE_DN}"
+readonly                 on
+socketpath               /run/openldap/feide-people.sock
 # Every request carries the DN the connection is bound as and the
 # client address, so feide_people.py can refuse searches from anyone but
 # the system user and requests from anywhere but Sikt.
-extensions	binddn peername
+extensions               binddn peername
+# Sikt's crawler reads the whole tree in one search; slapd's default
+# size limit of 500 entries would cut it short.
+limits                   dn.exact="${SIKT_BIND_DN}" size=unlimited

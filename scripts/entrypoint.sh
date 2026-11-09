@@ -32,11 +32,20 @@
 #
 # The container starts as root only to load the rate limit on 636
 # (ratelimit.nft, which needs NET_ADMIN: docker run --cap-add NET_ADMIN)
-# and to copy the two files mounted readable by root alone, the machine
-# keytab (/etc/krb5.keytab) and the LDAPS key
-# (/etc/pki/tls/private/feide.key), to copies the ldap user can read. It
-# then runs itself again as the ldap user for everything else. The
-# host's files are never changed.
+# and to copy the machine keytab (/etc/krb5.keytab), mounted readable by
+# root alone, to a copy the ldap user can read. It then runs itself again
+# as the ldap user for everything else.
+#
+# The LDAPS key (/etc/pki/tls/private/feide.key) is not copied: slapd
+# reads it straight from the mount, so on the host it must be group 55
+# (ldap in the container), mode 0640.
+#
+# slapd logs through syslog to the host's /dev/log (docker run --mount
+# type=bind,source=/dev/log,target=/dev/log), and the container runs
+# with --log-driver journald, so slapd, feide_people.py and this script
+# all end up in the host's journal with readable timestamps. slapd's own
+# stderr output carries its time as a hexadecimal Unix timestamp and
+# cannot be formatted, so it is not used.
 #
 # Certificates follow the AlmaLinux layout: certificates in
 # /etc/pki/tls/certs, keys in /etc/pki/tls/private. Each file is mounted
@@ -49,8 +58,7 @@ ENTRYPOINT_ENV_FILE="${ENTRYPOINT_ENV_FILE:-/etc/feide/env}"
 ENTRYPOINT_KEYTAB_MOUNT=/etc/krb5.keytab
 ENTRYPOINT_KEYTAB="${KRB5_CLIENT_KTNAME:-/run/openldap/krb5.keytab}"
 ENTRYPOINT_CERT=/etc/pki/tls/certs/feide.crt
-ENTRYPOINT_KEY_MOUNT=/etc/pki/tls/private/feide.key
-ENTRYPOINT_KEY=/run/openldap/feide.key
+ENTRYPOINT_KEY=/etc/pki/tls/private/feide.key
 ENTRYPOINT_AD_CA=/etc/pki/tls/certs/ad-ca.crt
 ENTRYPOINT_CONF=/etc/openldap/slapd.conf
 ENTRYPOINT_PEOPLE=/usr/local/bin/feide_people.py
@@ -97,7 +105,7 @@ entrypoint_derive() {
 entrypoint_check_mounts() {
 	[[ -r "$ENTRYPOINT_KEYTAB" ]] || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB is missing or not readable by $(/usr/bin/id -un)"
 	[[ -r "$ENTRYPOINT_CERT" ]] || entrypoint_fail "certificate $ENTRYPOINT_CERT is missing"
-	[[ -r "$ENTRYPOINT_KEY" ]] || entrypoint_fail "key $ENTRYPOINT_KEY is missing"
+	[[ -r "$ENTRYPOINT_KEY" ]] || entrypoint_fail "key $ENTRYPOINT_KEY is missing or not readable by $(/usr/bin/id -un); on the host: chgrp 55 and chmod 0640 the key"
 	[[ -r "$ENTRYPOINT_AD_CA" ]] || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is missing"
 }
 
@@ -140,7 +148,7 @@ entrypoint_summary() {
 	done
 	entrypoint_show keytab "$ENTRYPOINT_KEYTAB_MOUNT, copied to $ENTRYPOINT_KEYTAB"
 	entrypoint_show certificate "$ENTRYPOINT_CERT"
-	entrypoint_show key "$ENTRYPOINT_KEY_MOUNT, copied to $ENTRYPOINT_KEY"
+	entrypoint_show key "$ENTRYPOINT_KEY"
 	entrypoint_show "AD CA certificate" "$ENTRYPOINT_AD_CA"
 	echo
 	echo "The organisation number must match Brønnøysundregisteret exactly."
@@ -177,7 +185,6 @@ entrypoint_ratelimit() {
 entrypoint_main() {
 	if [[ "$(/usr/bin/id -u)" -eq 0 ]]; then
 		entrypoint_copy_for_ldap keytab "$ENTRYPOINT_KEYTAB_MOUNT" "$ENTRYPOINT_KEYTAB"
-		entrypoint_copy_for_ldap key "$ENTRYPOINT_KEY_MOUNT" "$ENTRYPOINT_KEY"
 		entrypoint_ratelimit "$@"
 	fi
 	entrypoint_load_env
@@ -186,7 +193,9 @@ entrypoint_main() {
 	entrypoint_render
 	entrypoint_summary
 	entrypoint_start_people
-	exec /usr/sbin/slapd -d stats -f "$ENTRYPOINT_CONF" -h "ldaps:///"
+	# -d 0 keeps slapd in the foreground and writes nothing to stderr;
+	# the loglevel in slapd.conf goes to syslog through /dev/log.
+	exec /usr/sbin/slapd -d 0 -f "$ENTRYPOINT_CONF" -h "ldaps:///"
 }
 
 # Run main only when executed, not when sourced.

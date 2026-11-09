@@ -193,7 +193,9 @@ files from the virtual machine, mounted into it one by one:
 - /etc/krb5.keytab: the machine keytab from join-domain.sh, used for the
   Kerberos bind to Active Directory.
 - /etc/pki/tls/certs/feide.crt and /etc/pki/tls/private/feide.key: the
-  public certificate, with its chain, and the key for the LDAPS name.
+  public certificate, with its chain, and the key for the LDAPS name. slapd
+  reads the key as the container's ldap user, so on the virtual machine the
+  key is group 55, mode 0640.
 - /etc/pki/tls/certs/ad-ca.crt: the CA that signed the Active Directory
   LDAPS certificate.
 - /dev/log: the virtual machine's syslog socket, which slapd logs to.

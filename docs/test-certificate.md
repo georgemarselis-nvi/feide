@@ -16,6 +16,19 @@ Create the key:
 
     sudo certtool --generate-privkey --outfile /etc/pki/tls/private/feide.key
 
+Create the ldap user, which the container's slapd runs as, if the host
+does not have it yet:
+
+    sudo groupadd -r -g 55 ldap
+
+    sudo useradd -r -u 55 -g 55 -d /var/lib/ldap -s /sbin/nologin -c "LDAP User" ldap
+
+Give the key to it:
+
+    sudo chown ldap:ldap /etc/pki/tls/private/feide.key
+
+    sudo chmod 0400 /etc/pki/tls/private/feide.key
+
 Write the certificate template. It answers certtool's questions, so
 nothing is asked interactively. feide.template is in .gitignore:
 
