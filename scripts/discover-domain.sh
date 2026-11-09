@@ -72,6 +72,19 @@ discover_domain_egress_ip() {
 	return 1
 }
 
+# Takes a string, returns 0 if it is a hostname of at least two labels:
+# lowercase letters, digits and hyphens, no label longer than 63
+# characters or starting or ending with a hyphen. The domain comes from
+# outside services and reverse DNS and ends up in a file that is sourced
+# as root, so nothing else may pass. The case test rejects any other
+# character first, a newline included, since grep matches line by line.
+discover_domain_is_hostname() {
+	case "$1" in
+		''|*[!a-z0-9.-]*) return 1 ;;
+	esac
+	echo "$1" | /usr/bin/grep -E -x '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+' >/dev/null
+}
+
 # Takes a hostname, prints its last two labels.
 discover_domain_last_two_labels() {
 	echo "$1" | /usr/bin/awk -F. '{print $(NF-1)"."$NF}'
@@ -94,17 +107,23 @@ discover_domain() {
 
 	ptr=$(discover_domain_ptr_of "$ip")
 	if [ -n "$ptr" ]; then
-		discover_domain_last_two_labels "$ptr"
-		return 0
+		domain=$(discover_domain_last_two_labels "$ptr")
+	else
+		resolver=$(discover_domain_resolver_ip "$ip")
+		[ -n "$resolver" ] || return 1
+
+		resolver_name=$(discover_domain_ptr_of "$resolver")
+		[ -n "$resolver_name" ] || return 1
+
+		domain=$(discover_domain_last_two_labels "$resolver_name")
 	fi
 
-	resolver=$(discover_domain_resolver_ip "$ip")
-	[ -n "$resolver" ] || return 1
-
-	resolver_name=$(discover_domain_ptr_of "$resolver")
-	[ -n "$resolver_name" ] || return 1
-
-	discover_domain_last_two_labels "$resolver_name"
+	domain=$(echo "$domain" | /usr/bin/tr '[:upper:]' '[:lower:]')
+	if ! discover_domain_is_hostname "$domain"; then
+		echo "discover-domain: refusing '$domain': not a hostname" >&2
+		return 1
+	fi
+	echo "$domain"
 }
 
 discover_domain_main() {
