@@ -62,7 +62,9 @@ discover_domain_is_ipv4() {
 # Asks each egress service in turn; prints the first plausible address.
 discover_domain_egress_ip() {
 	for service in $DISCOVER_DOMAIN_EGRESS_SERVICES; do
-		ip=$(/usr/bin/curl -s --max-time 10 "$service" | /usr/bin/tr -d '[:space:]')
+		# -S --fail: a TLS or HTTP failure is reported on stderr, not
+		# silently turned into an empty answer.
+		ip=$(/usr/bin/curl -sS --fail --max-time 10 "$service" | /usr/bin/tr -d '[:space:]')
 		if discover_domain_is_ipv4 "$ip"; then
 			echo "$ip"
 			return 0

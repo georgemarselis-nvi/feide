@@ -50,9 +50,21 @@ brreg_lookup_usage() {
 	return 2
 }
 
-# Query brreg on one field. Prints the JSON response.
+# Query brreg on one field. Prints the JSON response; returns 1 if the
+# request fails. BRREG_LOOKUP_API can be overridden, so it is checked
+# first: the answer becomes the organisation's name and number, and it
+# must come from brreg. curl checks the certificate and that it names
+# data.brreg.no; -S --fail makes a TLS or HTTP failure show as an error
+# instead of an empty answer that would read as "no matches".
 brreg_lookup_fetch() {
-	/usr/bin/curl -s --max-time 10 -G "$BRREG_LOOKUP_API" --data-urlencode "$1=$2"
+	case "$BRREG_LOOKUP_API" in
+		https://data.brreg.no/*) ;;
+		*)
+			echo "brreg-lookup: refusing BRREG_LOOKUP_API '$BRREG_LOOKUP_API': it must start with https://data.brreg.no/" >&2
+			return 1
+			;;
+	esac
+	/usr/bin/curl -sS --fail --max-time 10 -G "$BRREG_LOOKUP_API" --data-urlencode "$1=$2"
 }
 
 brreg_lookup_hit_count() {
@@ -84,7 +96,10 @@ brreg_lookup_pretty_name() {
 # stdout; returns 1 on no matches, abort or bad choice.
 brreg_lookup_fallback_by_name() {
 	keyword="$1"
-	fallback=$(brreg_lookup_fetch navn "$keyword")
+	fallback=$(brreg_lookup_fetch navn "$keyword") || {
+		echo "brreg-lookup: the name search at brreg failed" >&2
+		return 1
+	}
 
 	names=$(echo "$fallback" | /usr/bin/jq -r '._embedded.enheter[] | .organisasjonsnummer + "\t" + .navn')
 	if [ -z "$names" ]; then
@@ -120,7 +135,10 @@ brreg_lookup() {
 	domain="$1"
 	keyword=$(echo "$domain" | /usr/bin/cut -d. -f1)
 
-	response=$(brreg_lookup_fetch hjemmeside "$domain")
+	response=$(brreg_lookup_fetch hjemmeside "$domain") || {
+		echo "brreg-lookup: the lookup of '$domain' at brreg failed" >&2
+		return 1
+	}
 	count=$(brreg_lookup_hit_count "$response")
 
 	if [ "$count" -eq 1 ] 2>/dev/null; then
