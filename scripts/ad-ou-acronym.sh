@@ -2,7 +2,7 @@
 # ad-ou-acronym.sh
 #
 # Read an organisational unit name from Active Directory over LDAP with
-# GSSAPI and print it as the NOREDUORGACRONYM shell assignment.
+# GSSAPI and print it as a plain line.
 #
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
 #
@@ -33,8 +33,8 @@
 # returned and never need suppressing.
 #
 # Usable two ways:
-#   - executed directly: prints NOREDUORGACRONYM as a quoted shell
-#     assignment on stdout, exit 1 on failure
+#   - executed directly: prints the acronym on stdout, exit 1 on
+#     failure
 #   - sourced ("source ad-ou-acronym.sh"): defines the functions below and
 #     does nothing else; the caller invokes ad_ou_acronym itself
 
@@ -51,8 +51,8 @@ ad_ou_acronym_read_ou() {
 	/usr/bin/ldapsearch -LLL -Q -Y GSSAPI -H "ldap://$1" -b "$2" -s base ou 2>/dev/null | /usr/bin/awk -F': ' '/^ou:/ {print $2; exit}'
 }
 
-# Takes a server and an OU DN. Prints NOREDUORGACRONYM as a quoted shell
-# assignment; returns 1 if no ou attribute is found.
+# Takes a server and an OU DN. Prints the acronym; returns 1 if no ou
+# attribute is found.
 ad_ou_acronym() {
 	acronym=$(ad_ou_acronym_read_ou "$1" "$2")
 
@@ -61,7 +61,7 @@ ad_ou_acronym() {
 		return 1
 	fi
 
-	echo "NOREDUORGACRONYM=\"$acronym\""
+	printf '%s\n' "$acronym"
 }
 
 ad_ou_acronym_main() {
