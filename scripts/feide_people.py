@@ -778,7 +778,9 @@ def feide_people_result(code: int, matched: str = "", info: str = "") -> str:
     the block. slapd's str2result keeps everything after the colon of the
     matched and info lines, a space included, so no space follows it.
     Every result is logged, so what slapd was told can be read from the
-    log and not only from the client."""
+    log and not only from the client. The block ends with a blank line:
+    slapd reads until it sees one, and without it waits for the socket to
+    close and logs "fgets failed"."""
     if code not in FEIDE_PEOPLE_RESULT_CODES:
         raise ValueError("unexpected result code %d" % code)
     matched = matched.replace("\n", " ").replace("\r", " ")
@@ -789,7 +791,7 @@ def feide_people_result(code: int, matched: str = "", info: str = "") -> str:
         out += "matched:" + matched + "\n"
     if info:
         out += "info:" + info + "\n"
-    return out
+    return out + "\n"
 
 
 def feide_people_int_field(request: Request, name: str, default: int) -> int:
