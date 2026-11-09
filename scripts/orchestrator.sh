@@ -152,7 +152,11 @@ orchestrator_resolve_domain() {
 
 orchestrator_resolve_brreg() {
 	orchestrator_has NAVN && orchestrator_has ORGANISASJONSNUMMER && return 0
-	eval "$(brreg_lookup "$DOMAIN")" || return 1
+	# brreg_lookup prints plain lines, never shell code: the name comes
+	# from the register and is only ever assigned, not evaluated.
+	result=$(brreg_lookup "$DOMAIN") || return 1
+	ORGANISASJONSNUMMER=$(printf '%s\n' "$result" | /usr/bin/sed -n 1p)
+	NAVN=$(printf '%s\n' "$result" | /usr/bin/sed -n 2p)
 	orchestrator_set NAVN "$NAVN" || return 1
 	orchestrator_set ORGANISASJONSNUMMER "$ORGANISASJONSNUMMER"
 }

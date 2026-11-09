@@ -2,7 +2,7 @@
 # brreg-lookup.sh
 #
 # Look up an organisation in Enhetsregisteret by its domain and print
-# the legal name and the organisation number as shell assignments.
+# the organisation number and the legal name, one per line.
 #
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
 #
@@ -30,8 +30,12 @@
 # back to lower case.
 #
 # Usable two ways:
-#   - executed directly: prints NAVN and ORGANISASJONSNUMMER as quoted
-#     shell assignments on stdout, exit 1 on failure
+#   - executed directly: prints the organisation number on the first
+#     line and the legal name on the second, exit 1 on failure
+#
+# The output is plain text, not shell code: a name in the register can
+# hold any character, and the caller runs as root, so nothing here is
+# ever meant to be evaluated.
 #   - sourced (". brreg-lookup.sh"): defines the functions below and
 #     does nothing else; the caller invokes brreg_lookup itself
 
@@ -109,8 +113,9 @@ brreg_lookup_fallback_by_name() {
 	printf '%s\t%s\n' "$orgnr" "$(brreg_lookup_pretty_name "$raw_name")"
 }
 
-# Takes a domain. Prints NAVN and ORGANISASJONSNUMMER as quoted shell
-# assignments; returns 1 if the organisation cannot be determined.
+# Takes a domain. Prints the organisation number on the first line and
+# the legal name on the second; returns 1 if the organisation cannot be
+# determined or the number is not nine digits.
 brreg_lookup() {
 	domain="$1"
 	keyword=$(echo "$domain" | /usr/bin/cut -d. -f1)
@@ -128,8 +133,19 @@ brreg_lookup() {
 		name=$(echo "$picked" | /usr/bin/cut -f2)
 	fi
 
-	echo "NAVN=\"$name\""
-	echo "ORGANISASJONSNUMMER=\"$orgnr\""
+	case "$orgnr" in
+		[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+		*)
+			echo "brreg-lookup: '$orgnr' is not a nine-digit organisation number" >&2
+			return 1
+			;;
+	esac
+	if [ -z "$name" ]; then
+		echo "brreg-lookup: no name for $orgnr" >&2
+		return 1
+	fi
+
+	printf '%s\n%s\n' "$orgnr" "$name"
 }
 
 brreg_lookup_main() {
