@@ -60,7 +60,9 @@ ldapsearch_is_account() {
 
 # Takes a server, a base DN and a file of scanner output. Prints the
 # entry of every account found in it; skips, with a warning, any account
-# name that is not plain.
+# name that is not plain. A search from the domain root also returns AD's
+# references to other partitions, which -LLL prints as blank lines;
+# cat -s squeezes them, leaving one blank line between entries.
 ldapsearch_accounts() {
 	ldapsearch_accounts_in "$3" | while read -r account; do
 		if ! ldapsearch_is_account "$account"; then
@@ -69,7 +71,7 @@ ldapsearch_accounts() {
 		fi
 		# LDAPSEARCH_ATTRIBUTES is left unquoted on purpose: one word per attribute.
 		/usr/bin/ldapsearch -LLL -Q -Y GSSAPI -H "ldap://$1" -b "$2" "(&(objectCategory=person)(objectClass=user)(sAMAccountName=${account}))" $LDAPSEARCH_ATTRIBUTES
-	done
+	done | /usr/bin/cat -s
 }
 
 ldapsearch_main() {
