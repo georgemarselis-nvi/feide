@@ -4,7 +4,8 @@ with the norEdu schema.
 
 ## Prerequisites
 
-- Active Directory, reachable from the virtual machine on LDAPS (636).
+- Active Directory, reachable from the virtual machine on LDAPS (636), and
+  on 389 as well when AD_BIND_METHOD is certificate.
 - A join account with the right to add a computer object, used once by
   join-domain.sh and not stored.
 - DNS: the domain of the organisation should resolve, the domain
@@ -112,6 +113,10 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
 - Active Directory on premises is required. The proxy reads it over LDAP and
   binds either with Kerberos or with a client certificate; Entra ID speaks
   Graph, OIDC and SAML and offers neither.
+- The proxy connects to Active Directory over LDAPS (636) only; StartTLS
+  cannot be chosen. The one exception is AD_BIND_METHOD=certificate, which
+  falls back to StartTLS on 389 with SASL EXTERNAL when LDAPS fails, so 389
+  must also be open from the virtual machine to the domain controllers.
 - Usernames are never reused: a VI number belongs to one person forever. FEIDE
   identities depend on the username, so a reused username silently grants a new
   person the old person's access. The four-digit VI pool holds 10000 numbers and
