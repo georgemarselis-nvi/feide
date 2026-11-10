@@ -207,6 +207,11 @@ up in the virtual machine's journal with readable timestamps:
 journalctl -t slapd for slapd, journalctl CONTAINER_NAME=<name> for the
 rest.
 
+At start, feide_people.py can look up one account in Active Directory with
+the keytab and the CA the requests use, and log whether it was found. Set
+FEIDE_PEOPLE_STARTUP_ACCOUNT in the env file to turn it on; a missing account
+or a failed lookup is one ALARM line and the proxy keeps running.
+
 Once slapd is up, the container can ask Sikt's LDAP connection test tool to
 check it from the outside and log the answer: reachable, TLS accepted,
 account found. Sikt has no API for the tool yet (feature request registered

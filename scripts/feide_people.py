@@ -80,6 +80,13 @@
 # search, and an ALARM line is logged, since it means the firewall let it
 # through.
 #
+# Startup check: when FEIDE_PEOPLE_STARTUP_ACCOUNT is set in the env file,
+# that account is looked up in Active Directory before the first request
+# is served, with the same keytab, CA and search the requests use. The
+# outcome is one log line: found, or ALARM when the account is missing
+# or the lookup fails (keytab, CA, network). The check never stops the
+# program; it is optional until production, when it becomes required.
+#
 # Logging: every request is logged on a REQUEST line when it arrives
 # (command, binddn, dn, base, scope and filter; never the password) and on
 # one more line with its outcome.
@@ -1031,6 +1038,24 @@ class feide_people_server(socketserver.ThreadingMixIn, socketserver.UnixStreamSe
     config: Config
 
 
+def feide_people_startup_check(config: Config) -> None:
+    """Looks up FEIDE_PEOPLE_STARTUP_ACCOUNT in Active Directory and logs
+    the outcome; returns without doing anything when it is unset. Never
+    raises: a failure is an ALARM line, not a stopped proxy."""
+    account = os.environ.get("FEIDE_PEOPLE_STARTUP_ACCOUNT", "")
+    if not account:
+        return
+    try:
+        found = feide_people_ad_lookup(config, account)
+    except ldap.LDAPError as error:
+        feide_people_log("ALARM startup check: Active Directory lookup of %r failed: %s" % (account, error))
+        return
+    if found is None:
+        feide_people_log("ALARM startup check: %r not found in Active Directory" % account)
+        return
+    feide_people_log("startup check: %r found in Active Directory" % account)
+
+
 def feide_people_main() -> None:
     """Reads the command line and the configuration, opens the socket
     readable by its owner only and serves requests until the process is
@@ -1038,6 +1063,7 @@ def feide_people_main() -> None:
     args = feide_people_parse_args(sys.argv[1:])
     config = feide_people_config()
     config["TWO_FACTOR"] = args.two_factor
+    feide_people_startup_check(config)
     path: str = config["FEIDE_PEOPLE_SOCKET"]
     if os.path.exists(path):
         os.unlink(path)

@@ -59,6 +59,11 @@
 #                           skipped
 #   SIKT_TEST_ACCOUNT       the account the test tool searches for;
 #                           defaults to feide if absent
+#   FEIDE_PEOPLE_STARTUP_ACCOUNT
+#                           optional, set by hand; an account
+#                           feide_people.py looks up in Active Directory
+#                           at start, ALARM when missing. Required before
+#                           production
 #
 # Anything that can neither be found in the env file nor derived stops the run
 # with a message naming the variable to add. Nothing is asked for
