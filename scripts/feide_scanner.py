@@ -29,8 +29,11 @@ from __future__ import annotations
 import argparse
 import collections
 import datetime
+import email.message
+import io
 import os
 import re
+import smtplib
 import sys
 import urllib.parse
 from typing import Iterator, Optional
@@ -85,6 +88,13 @@ FEIDE_CHECK_AD_CAPABILITY: str = "1.2.840.113556.1.4.800"
 FEIDE_CHECK_SERVER_AD: str = "ad"
 FEIDE_CHECK_SERVER_OPENLDAP: str = "openldap"
 FEIDE_CHECK_STATE_DIR: str = "/var/lib/feide"
+# The report goes out by mail when --mail-relay and --mail-to are given;
+# the relay is checked before the scan, so a dead relay is reported before
+# the directory is read. Plain SMTP on port 25, no authentication: the
+# relay is the organisation's internal one.
+FEIDE_CHECK_MAIL_PORT: int = 25
+FEIDE_CHECK_MAIL_TIMEOUT: int = 10
+FEIDE_CHECK_MAIL_SUBJECT: str = "FEIDE scanner report"
 FEIDE_CHECK_EXCEPTIONS_FILE: str = "/etc/feide/scanner-exceptions.tsv"
 # accountExpires holds this value, or 0, when the account never expires.
 FEIDE_CHECK_FILETIME_NEVER: int = 0x7FFFFFFFFFFFFFFF
@@ -124,12 +134,19 @@ def feide_check_parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--stale-days", type=int, default=180, help="Active Directory only: report accounts with no logon in this many days")
     parser.add_argument("--page-size", type=int, default=500, help="paged search page size")
     parser.add_argument("--only", default="", help="print only the findings for these attributes, comma separated and case ignored, for example --only mail,mobile; the state file still records every finding")
+    parser.add_argument("--mail-relay", default=os.environ.get("FEIDE_CHECK_MAIL_RELAY", ""), help="SMTP relay to mail the report through, port 25, for example smtp.example.no; also FEIDE_CHECK_MAIL_RELAY in the environment. Without it nothing is mailed")
+    parser.add_argument("--mail-to", default=os.environ.get("FEIDE_CHECK_MAIL_TO", ""), help="where the report goes, for example it@example.no; also FEIDE_CHECK_MAIL_TO. Required with --mail-relay")
+    parser.add_argument("--mail-from", default=os.environ.get("FEIDE_CHECK_MAIL_FROM", ""), help="the sender address; also FEIDE_CHECK_MAIL_FROM. Default feide-scanner@<host of --uri>")
     parser.add_argument("--exclude", default="", help="leave these accounts out of the printed findings, comma separated full account names (the CN) and case ignored, for example --exclude ab1234,ab5678; the state file still records every finding")
     args = parser.parse_args(argv)
     known: set[str] = {name.lower() for name in FEIDE_CHECK_REPORTED_ATTRS}
     unknown: list[str] = [name.strip() for name in args.only.split(",") if name.strip() and name.strip().lower() not in known]
     if unknown:
         parser.error(f"--only: unknown attribute {', '.join(unknown)}; the attributes are {', '.join(FEIDE_CHECK_REPORTED_ATTRS)}")
+    if args.mail_relay and not args.mail_to:
+        parser.error("--mail-relay needs --mail-to")
+    if args.mail_relay and not args.mail_from:
+        args.mail_from = "feide-scanner@" + (urllib.parse.urlsplit(args.uri).hostname or "localhost")
     args.account_re = re.compile(args.account_pattern, re.IGNORECASE) if args.account_pattern else None
     args.excluded = {name.strip().lower() for name in args.exclude.split(",") if name.strip()}
     if args.account_re is not None:
@@ -650,6 +667,34 @@ def feide_check_report(findings: set[Finding], args: argparse.Namespace) -> int:
     return 1 if findings else 0
 
 
+def feide_check_mail_check(relay: str) -> Optional[str]:
+    """Takes the relay; connects, says EHLO and QUIT. Returns None when the
+    relay answers, or the reason it did not."""
+    try:
+        with smtplib.SMTP(relay, FEIDE_CHECK_MAIL_PORT, timeout=FEIDE_CHECK_MAIL_TIMEOUT) as smtp:
+            smtp.ehlo()
+    except (OSError, smtplib.SMTPException) as error:
+        return str(error)
+    return None
+
+
+def feide_check_mail_send(args: argparse.Namespace, body: str) -> Optional[str]:
+    """Takes the arguments and the report text; sends it as one plain-text
+    mail through the relay. Returns None when the relay accepted it, or the
+    reason it did not."""
+    message = email.message.EmailMessage()
+    message["Subject"] = FEIDE_CHECK_MAIL_SUBJECT + " " + args.uri
+    message["From"] = args.mail_from
+    message["To"] = args.mail_to
+    message.set_content(body)
+    try:
+        with smtplib.SMTP(args.mail_relay, FEIDE_CHECK_MAIL_PORT, timeout=FEIDE_CHECK_MAIL_TIMEOUT) as smtp:
+            smtp.send_message(message)
+    except (OSError, smtplib.SMTPException) as error:
+        return str(error)
+    return None
+
+
 def feide_check_main(argv: list[str]) -> int:
     """Takes the command line arguments; connects, works out the server type,
     scans and reports. Returns the exit code. --list-attributes, used by the
@@ -659,6 +704,11 @@ def feide_check_main(argv: list[str]) -> int:
         print("\n".join(FEIDE_CHECK_REPORTED_ATTRS))
         return 0
     args = feide_check_parse_args(argv)
+    if args.mail_relay:
+        reason = feide_check_mail_check(args.mail_relay)
+        if reason is not None:
+            print(f"feide_check: mail relay {args.mail_relay} does not answer: {reason}", file=sys.stderr)
+            return 2
     try:
         conn = feide_check_connect(args.uri)
         server = feide_check_detect_server(conn) if args.server == "auto" else args.server
@@ -668,7 +718,23 @@ def feide_check_main(argv: list[str]) -> int:
     except ldap.LDAPError as error:
         print(f"feide_check: {error}", file=sys.stderr)
         return 2
-    return feide_check_report(findings, args)
+    if not args.mail_relay:
+        return feide_check_report(findings, args)
+    # The report is printed as usual and the same text is mailed.
+    captured = io.StringIO()
+    stdout = sys.stdout
+    sys.stdout = captured
+    try:
+        code = feide_check_report(findings, args)
+    finally:
+        sys.stdout = stdout
+    body = captured.getvalue()
+    print(body, end="")
+    reason = feide_check_mail_send(args, body)
+    if reason is not None:
+        print(f"feide_check: mail relay {args.mail_relay} did not accept the report: {reason}", file=sys.stderr)
+        return 2
+    return code
 
 
 if __name__ == "__main__":

@@ -125,11 +125,30 @@ fixed findings. The first scan has nothing to compare with. Scans
 narrowed with --account or --filter neither read nor save the state
 file, so a check of one account never replaces the baseline.
 
+## Mailing the report
+
+With --mail-relay and --mail-to the report is printed as usual and the
+same text goes out as one plain-text mail through the relay, port 25,
+no authentication:
+
+    scripts/feide_scanner.py --uri ldap://dc01.example.no --mail-relay smtp.example.no --mail-to it@example.no
+
+The sender defaults to feide-scanner@<host of --uri>; --mail-from
+overrides it. The three options are also read from the environment as
+FEIDE_CHECK_MAIL_RELAY, FEIDE_CHECK_MAIL_TO and FEIDE_CHECK_MAIL_FROM,
+for cron. Without --mail-relay nothing is mailed.
+
+The relay is checked (connect, EHLO, QUIT) before the directory is
+read, so a dead relay stops the scanner at once with exit code 2
+instead of after the whole scan. A relay that refuses the finished
+report also gives exit code 2; the report is still on stdout.
+
 ## Exit codes
 
 - 0: no findings, or only excepted ones.
 - 1: findings.
-- 2: an LDAP error, or the state file could not be saved.
+- 2: an LDAP error, the state file could not be saved, or the mail relay
+  did not answer or did not accept the report.
 
 ## Limits
 
