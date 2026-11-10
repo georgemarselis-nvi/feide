@@ -47,6 +47,15 @@
 # stderr output carries its time as a hexadecimal Unix timestamp and
 # cannot be formatted, so it is not used.
 #
+# After slapd is up, and only when SIKT_TEST_URL is set in the env file,
+# the proxy asks Sikt's LDAP test tool to check it from the outside:
+# reachable, TLS accepted, account found. Sikt has no such API yet
+# (feature request registered 2026-11-10), so the call is written
+# against the request: GET <SIKT_TEST_URL>?host=<LDAP_HOSTNAME>&account=
+# <SIKT_TEST_ACCOUNT>, JSON back with the keys reachable, tls and
+# account, each true or false. A failed or unexpected answer is logged
+# as ALARM and never stops the container.
+#
 # Certificates follow the AlmaLinux layout: certificates in
 # /etc/pki/tls/certs, keys in /etc/pki/tls/private. Each file is mounted
 # on its own, so the image's CA bundle in /etc/pki/tls/certs stays
@@ -79,7 +88,7 @@ entrypoint_require() {
 entrypoint_load_env() {
 	[[ -f "$ENTRYPOINT_ENV_FILE" ]] || entrypoint_fail "no env file at $ENTRYPOINT_ENV_FILE"
 	source "$ENTRYPOINT_ENV_FILE"
-	for name in DOMAIN NAVN ORGANISASJONSNUMMER NOREDUORGACRONYM NOREDUORGSCHEMAVERSION AD_SERVER SIKT_BIND_DN ORG_MAIL EDUPERSONAFFILIATION FEIDE_PEOPLE_ACCOUNT_PATTERN FEIDE_PEOPLE_SIKT_ADDRESSES; do
+	for name in DOMAIN NAVN ORGANISASJONSNUMMER NOREDUORGACRONYM NOREDUORGSCHEMAVERSION AD_SERVER SIKT_BIND_DN ORG_MAIL EDUPERSONAFFILIATION FEIDE_PEOPLE_ACCOUNT_PATTERN FEIDE_PEOPLE_SIKT_ADDRESSES LDAP_HOSTNAME; do
 		entrypoint_require "$name"
 	done
 }
@@ -146,6 +155,11 @@ entrypoint_summary() {
 	for addr in $FEIDE_PEOPLE_SIKT_ADDRESSES; do
 		entrypoint_show FEIDE_PEOPLE_SIKT_ADDRESSES "$addr"
 	done
+	entrypoint_show LDAP_HOSTNAME "$LDAP_HOSTNAME"
+	if [[ -n "${SIKT_TEST_URL:-}" ]]; then
+		entrypoint_show SIKT_TEST_URL "$SIKT_TEST_URL"
+		entrypoint_show SIKT_TEST_ACCOUNT "${SIKT_TEST_ACCOUNT:-feide}"
+	fi
 	entrypoint_show keytab "$ENTRYPOINT_KEYTAB_MOUNT, copied to $ENTRYPOINT_KEYTAB"
 	entrypoint_show certificate "$ENTRYPOINT_CERT"
 	entrypoint_show key "$ENTRYPOINT_KEY"
@@ -164,6 +178,35 @@ entrypoint_start_people() {
 		/usr/bin/sleep 1
 	done
 	entrypoint_fail "feide_people.py did not open $ENTRYPOINT_PEOPLE_SOCKET"
+}
+
+# Asks Sikt's LDAP test tool to check the proxy from the outside and
+# logs the three answers. Runs in the background after slapd starts,
+# waits for slapd to listen, and only logs: an ALARM line on any
+# failure, never an exit. Skipped when SIKT_TEST_URL is unset.
+entrypoint_sikt_test() {
+	[[ -n "${SIKT_TEST_URL:-}" ]] || return 0
+	/usr/bin/sleep 5
+	answer=$(/usr/bin/curl -sS --fail --max-time 20 --get --data-urlencode "host=$LDAP_HOSTNAME" --data-urlencode "account=${SIKT_TEST_ACCOUNT:-feide}" "$SIKT_TEST_URL" 2>&1) || {
+		echo "entrypoint: ALARM Sikt test tool at $SIKT_TEST_URL did not answer: $answer"
+		return 0
+	}
+	result=$(printf '%s' "$answer" | /usr/bin/python3.14 -c 'import json, sys
+raw = sys.stdin.read()
+try:
+    d = json.loads(raw)
+    keys = ("reachable", "tls", "account")
+    line = " ".join("%s=%s" % (k, str(d[k]).lower()) for k in keys)
+except (ValueError, KeyError, TypeError):
+    print(raw[:200])
+    sys.exit(2)
+print(line)
+sys.exit(0 if all(d[k] is True for k in keys) else 1)') && status=0 || status=$?
+	case $status in
+		0) echo "entrypoint: Sikt test tool: $result" ;;
+		1) echo "entrypoint: ALARM Sikt test tool: $result" ;;
+		*) echo "entrypoint: ALARM Sikt test tool answered something other than the expected JSON: $result" ;;
+	esac
 }
 
 # As root: takes what a file is, a mounted file and a destination;
@@ -193,6 +236,7 @@ entrypoint_main() {
 	entrypoint_render
 	entrypoint_summary
 	entrypoint_start_people
+	entrypoint_sikt_test &
 	# -d 0 keeps slapd in the foreground and writes nothing to stderr;
 	# the loglevel in slapd.conf goes to syslog through /dev/log.
 	exec /usr/sbin/slapd -d 0 -f "$ENTRYPOINT_CONF" -h "ldaps:///"

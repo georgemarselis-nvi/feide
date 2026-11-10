@@ -207,5 +207,13 @@ up in the virtual machine's journal with readable timestamps:
 journalctl -t slapd for slapd, journalctl CONTAINER_NAME=<name> for the
 rest.
 
+Once slapd is up, the container can ask Sikt's LDAP connection test tool to
+check it from the outside and log the answer: reachable, TLS accepted,
+account found. Sikt has no API for the tool yet (feature request registered
+with Sikt on 2026-11-10, ticket 560929), so the call runs only when
+SIKT_TEST_URL is set in the env file. The result is one log line, with ALARM
+in front when any answer is false or the call fails; it never stops the
+container.
+
 On the machine that runs the scanner, /etc/feide is also where it looks for
 its exceptions file, scanner-exceptions.tsv.

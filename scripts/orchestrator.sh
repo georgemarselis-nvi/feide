@@ -50,6 +50,15 @@
 #                           gave if absent
 #   AD_BASE_DN              optional, set by hand; where people are
 #                           searched in AD. Without it, the whole domain
+#   LDAP_HOSTNAME           the public name of the proxy; defaults to
+#                           ldap.<DOMAIN> if absent
+#   SIKT_TEST_URL           optional, set by hand; Sikt's LDAP test tool
+#                           API, called once at container start. Sikt
+#                           has no such API yet (feature request
+#                           registered 2026-11-10); unset, the check is
+#                           skipped
+#   SIKT_TEST_ACCOUNT       the account the test tool searches for;
+#                           defaults to feide if absent
 #
 # Anything that can neither be found in the env file nor derived stops the run
 # with a message naming the variable to add. Nothing is asked for
@@ -168,6 +177,16 @@ orchestrator_resolve_sikt_addresses() {
 	orchestrator_set FEIDE_PEOPLE_SIKT_ADDRESSES "$ORCHESTRATOR_DEFAULT_SIKT_ADDRESSES"
 }
 
+orchestrator_resolve_ldap_hostname() {
+	orchestrator_has LDAP_HOSTNAME && return 0
+	orchestrator_set LDAP_HOSTNAME "ldap.$DOMAIN"
+}
+
+orchestrator_resolve_sikt_test() {
+	orchestrator_has SIKT_TEST_ACCOUNT && return 0
+	orchestrator_set SIKT_TEST_ACCOUNT feide
+}
+
 orchestrator_resolve_ad_server() {
 	orchestrator_has AD_SERVER && return 0
 	dc=$(orchestrator_first_dc "$DOMAIN")
@@ -239,6 +258,13 @@ orchestrator_summary() {
 	orchestrator_show EDUPERSONAFFILIATION "$EDUPERSONAFFILIATION"
 	orchestrator_show FEIDE_PEOPLE_ACCOUNT_PATTERN "$FEIDE_PEOPLE_ACCOUNT_PATTERN"
 	orchestrator_show FEIDE_PEOPLE_SIKT_ADDRESSES "$FEIDE_PEOPLE_SIKT_ADDRESSES"
+	orchestrator_show LDAP_HOSTNAME "$LDAP_HOSTNAME"
+	if orchestrator_has SIKT_TEST_URL; then
+		orchestrator_show SIKT_TEST_URL "$SIKT_TEST_URL"
+		orchestrator_show SIKT_TEST_ACCOUNT "$SIKT_TEST_ACCOUNT"
+	else
+		orchestrator_show SIKT_TEST_URL "(unset; the Sikt test tool check is skipped)"
+	fi
 	orchestrator_show keytab "$ORCHESTRATOR_KEYTAB"
 	echo
 	echo "Check the organisation number against Brønnøysundregisteret before going further."
@@ -251,6 +277,8 @@ orchestrator() {
 	orchestrator_resolve_brreg || return 1
 	orchestrator_resolve_schema_version || return 1
 	orchestrator_resolve_sikt_addresses || return 1
+	orchestrator_resolve_ldap_hostname || return 1
+	orchestrator_resolve_sikt_test || return 1
 	orchestrator_resolve_acronym || return 1
 	orchestrator_resolve_by_hand || return 1
 	orchestrator_resolve_sikt || return 1
