@@ -195,7 +195,7 @@ files from the virtual machine, mounted into it one by one:
 - /etc/pki/tls/certs/feide.crt and /etc/pki/tls/private/feide.key: the
   public certificate, with its chain, and the key for the LDAPS name. slapd
   reads the key as the ldap user of the container, so on the virtual machine
-  the key is ldap:ldap, mode 0400; orchestrator.sh sets that.
+  the key is ldap:ldap, mode 0400; the kickstart of the virtual machine sets that.
 - /etc/pki/tls/certs/ad-ca.crt: the CA that signed the Active Directory
   LDAPS certificate.
 - /dev/log: the virtual machine's syslog socket, which slapd logs to.
