@@ -37,8 +37,8 @@
 # as the ldap user for everything else.
 #
 # The LDAPS key (/etc/pki/tls/private/feide.key) is not copied: slapd
-# reads it straight from the mount, so on the host it must be group 55
-# (ldap in the container), mode 0640.
+# reads it straight from the mount, so on the host it is ldap:ldap,
+# mode 0400; orchestrator.sh sets that.
 #
 # slapd logs through syslog to the host's /dev/log (docker run --mount
 # type=bind,source=/dev/log,target=/dev/log), and the container runs
@@ -105,7 +105,7 @@ entrypoint_derive() {
 entrypoint_check_mounts() {
 	[[ -r "$ENTRYPOINT_KEYTAB" ]] || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB is missing or not readable by $(/usr/bin/id -un)"
 	[[ -r "$ENTRYPOINT_CERT" ]] || entrypoint_fail "certificate $ENTRYPOINT_CERT is missing"
-	[[ -r "$ENTRYPOINT_KEY" ]] || entrypoint_fail "key $ENTRYPOINT_KEY is missing or not readable by $(/usr/bin/id -un); on the host: chgrp 55 and chmod 0640 the key"
+	[[ -r "$ENTRYPOINT_KEY" ]] || entrypoint_fail "key $ENTRYPOINT_KEY is missing or not readable by $(/usr/bin/id -un); run orchestrator.sh on the host"
 	[[ -r "$ENTRYPOINT_AD_CA" ]] || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is missing"
 }
 

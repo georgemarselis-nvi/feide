@@ -59,6 +59,13 @@
 # and tells the operator to run join-domain.sh first; joining a domain
 # is provisioning done once by hand, not something this script does.
 #
+# Then it prepares the LDAPS key for the container. slapd in the
+# container runs as ldap (uid and gid 55) and reads the key straight
+# from the mount, so the host gets the same ldap user and group when it
+# has none, and the key is set to ldap:ldap, mode 0400. A host ldap user
+# with another uid or gid stops the run: slapd would not be able to
+# read the key. These steps need root.
+#
 # Ends by printing every value it is running with, the organisation
 # number first, since a wrong number breaks service activation in the
 # FEIDE customer portal and is the first thing to check.
@@ -75,6 +82,7 @@ set -eu
 ORCHESTRATOR_DIR=$(/usr/bin/dirname "${BASH_SOURCE[0]}")
 ORCHESTRATOR_ENV_FILE="${ORCHESTRATOR_ENV_FILE:-/etc/feide/env}"
 ORCHESTRATOR_KEYTAB="${ORCHESTRATOR_KEYTAB:-/etc/krb5.keytab}"
+ORCHESTRATOR_KEY="${ORCHESTRATOR_KEY:-/etc/pki/tls/private/feide.key}"
 ORCHESTRATOR_DEFAULT_SCHEMA_VERSION="2.0"
 ORCHESTRATOR_DEFAULT_SIKT_ADDRESSES="13.49.2.131 13.49.86.217 13.49.194.146 18.192.97.158 18.193.183.248 18.198.58.80 2a05:d016:15b:5a00::/56 2a05:d014:909:ad00::/56"
 
@@ -209,6 +217,37 @@ orchestrator_resolve_keytab() {
 	return 1
 }
 
+# Creates the ldap group and user with id 55, the ids they have in the
+# container, when the host has none. Returns 1 when not root, or when an
+# existing ldap user or group has another id.
+orchestrator_resolve_ldap_user() {
+	if [[ "$(/usr/bin/id -u)" -ne 0 ]]; then
+		echo "orchestrator: creating the ldap user and setting the key owner need root" >&2
+		return 1
+	fi
+	if ! /usr/bin/getent group ldap > /dev/null; then
+		/usr/sbin/groupadd -r -g 55 ldap || return 1
+	fi
+	if ! /usr/bin/getent passwd ldap > /dev/null; then
+		/usr/sbin/useradd -r -u 55 -g 55 -d /var/lib/ldap -s /sbin/nologin -c "LDAP User" ldap || return 1
+	fi
+	if [[ "$(/usr/bin/id -u ldap)" != 55 || "$(/usr/bin/id -g ldap)" != 55 ]]; then
+		echo "orchestrator: the ldap user on this host is not uid and gid 55, so slapd in the container cannot read the key" >&2
+		return 1
+	fi
+}
+
+# Sets the LDAPS key to ldap:ldap, mode 0400, so slapd in the container
+# reads it from the mount. Returns 1 when the key is missing.
+orchestrator_resolve_key() {
+	if [[ ! -f "$ORCHESTRATOR_KEY" ]]; then
+		echo "orchestrator: no LDAPS key at $ORCHESTRATOR_KEY. Place the key there, then run again." >&2
+		return 1
+	fi
+	/usr/bin/chown ldap:ldap "$ORCHESTRATOR_KEY" || return 1
+	/usr/bin/chmod 0400 "$ORCHESTRATOR_KEY"
+}
+
 # Takes a name and a value. Prints one summary line, the name padded to
 # the longest name and followed by a tab.
 orchestrator_show() {
@@ -240,6 +279,7 @@ orchestrator_summary() {
 	orchestrator_show FEIDE_PEOPLE_ACCOUNT_PATTERN "$FEIDE_PEOPLE_ACCOUNT_PATTERN"
 	orchestrator_show FEIDE_PEOPLE_SIKT_ADDRESSES "$FEIDE_PEOPLE_SIKT_ADDRESSES"
 	orchestrator_show keytab "$ORCHESTRATOR_KEYTAB"
+	orchestrator_show key "$ORCHESTRATOR_KEY (ldap:ldap, 0400)"
 	echo
 	echo "Check the organisation number against Brønnøysundregisteret before going further."
 }
@@ -255,6 +295,8 @@ orchestrator() {
 	orchestrator_resolve_by_hand || return 1
 	orchestrator_resolve_sikt || return 1
 	orchestrator_resolve_keytab || return 1
+	orchestrator_resolve_ldap_user || return 1
+	orchestrator_resolve_key || return 1
 	orchestrator_summary
 }
 
