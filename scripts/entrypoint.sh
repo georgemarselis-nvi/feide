@@ -28,13 +28,23 @@
 # only.
 #
 # Nothing here is interactive and nothing here writes a secret: the
-# keytab, the certificate and the key are mounted in by the host.
+# keytab or the client certificate, the certificate and the key are
+# mounted in by the host.
+#
+# AD_BIND_METHOD in the env file chooses how feide_people.py
+# authenticates to Active Directory: keytab (the default) needs the
+# machine keytab of a host joined to the domain; certificate needs a
+# client certificate (/etc/pki/tls/certs/ad-client.crt) and its key
+# (/etc/pki/tls/private/ad-client.key), issued by the Active Directory
+# certificate authority for the account in AD_CLIENT_ACCOUNT. The client
+# key is read from the mount like the LDAPS key, so on the host it is
+# ldap:ldap, mode 0400.
 #
 # The container starts as root only to load the rate limit on 636
 # (ratelimit.nft, which needs NET_ADMIN: docker run --cap-add NET_ADMIN)
-# and to copy the machine keytab (/etc/krb5.keytab), mounted readable by
-# root alone, to a copy the ldap user can read. It then runs itself again
-# as the ldap user for everything else.
+# and, when it is mounted, to copy the machine keytab (/etc/krb5.keytab),
+# readable by root alone, to a copy the ldap user can read. It then runs
+# itself again as the ldap user for everything else.
 #
 # The LDAPS key (/etc/pki/tls/private/feide.key) is not copied: slapd
 # reads it straight from the mount, so on the host it is ldap:ldap,
@@ -69,6 +79,8 @@ ENTRYPOINT_KEYTAB="${KRB5_CLIENT_KTNAME:-/run/openldap/krb5.keytab}"
 ENTRYPOINT_CERT=/etc/pki/tls/certs/feide.crt
 ENTRYPOINT_KEY=/etc/pki/tls/private/feide.key
 ENTRYPOINT_AD_CA=/etc/pki/tls/certs/ad-ca.crt
+ENTRYPOINT_AD_CLIENT_CERT=/etc/pki/tls/certs/ad-client.crt
+ENTRYPOINT_AD_CLIENT_KEY=/etc/pki/tls/private/ad-client.key
 ENTRYPOINT_CONF=/etc/openldap/slapd.conf
 ENTRYPOINT_PEOPLE=/usr/local/bin/feide_people.py
 ENTRYPOINT_PEOPLE_SOCKET=/run/openldap/feide-people.sock
@@ -91,6 +103,12 @@ entrypoint_load_env() {
 	for name in DOMAIN NAVN ORGANISASJONSNUMMER NOREDUORGACRONYM NOREDUORGSCHEMAVERSION AD_SERVER SIKT_BIND_DN ORG_MAIL EDUPERSONAFFILIATION FEIDE_PEOPLE_ACCOUNT_PATTERN FEIDE_PEOPLE_SIKT_ADDRESSES LDAP_HOSTNAME; do
 		entrypoint_require "$name"
 	done
+	AD_BIND_METHOD="${AD_BIND_METHOD:-keytab}"
+	case "$AD_BIND_METHOD" in
+		keytab) ;;
+		certificate) entrypoint_require AD_CLIENT_ACCOUNT ;;
+		*) entrypoint_fail "AD_BIND_METHOD in $ENTRYPOINT_ENV_FILE is neither keytab nor certificate: $AD_BIND_METHOD" ;;
+	esac
 }
 
 # Takes a domain, prints its base DN: dfo.no -> dc=dfo,dc=no
@@ -110,10 +128,21 @@ entrypoint_derive() {
 	export BASE_DN AD_BASE_DN DC DOMAIN NAVN ORGANISASJONSNUMMER NOREDUORGACRONYM NOREDUORGSCHEMAVERSION AD_SERVER SIKT_BIND_DN ORG_MAIL EDUPERSONAFFILIATION FEIDE_PEOPLE_ACCOUNT_PATTERN FEIDE_PEOPLE_SIKT_ADDRESSES FEIDE_PEOPLE_SOCKET FEIDE_PEOPLE_AD_CA
 	export FEIDE_PEOPLE_ACCOUNT_BLOCKLIST="${FEIDE_PEOPLE_ACCOUNT_BLOCKLIST:-}"
 	export FEIDE_PEOPLE_STARTUP_ACCOUNT="${FEIDE_PEOPLE_STARTUP_ACCOUNT:-}"
+	export AD_BIND_METHOD
+	if [[ "$AD_BIND_METHOD" == certificate ]]; then
+		export FEIDE_PEOPLE_AD_CLIENT_CERT="$ENTRYPOINT_AD_CLIENT_CERT"
+		export FEIDE_PEOPLE_AD_CLIENT_KEY="$ENTRYPOINT_AD_CLIENT_KEY"
+		export AD_CLIENT_ACCOUNT
+	fi
 }
 
 entrypoint_check_mounts() {
-	[[ -r "$ENTRYPOINT_KEYTAB" ]] || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB is missing or not readable by $(/usr/bin/id -un)"
+	if [[ "$AD_BIND_METHOD" == keytab ]]; then
+		[[ -r "$ENTRYPOINT_KEYTAB" ]] || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB is missing or not readable by $(/usr/bin/id -un); mount the machine keytab at $ENTRYPOINT_KEYTAB_MOUNT"
+	else
+		[[ -r "$ENTRYPOINT_AD_CLIENT_CERT" ]] || entrypoint_fail "Active Directory client certificate $ENTRYPOINT_AD_CLIENT_CERT is missing"
+		[[ -r "$ENTRYPOINT_AD_CLIENT_KEY" ]] || entrypoint_fail "Active Directory client key $ENTRYPOINT_AD_CLIENT_KEY is missing or not readable by $(/usr/bin/id -un); on the host: chown ldap:ldap and chmod 0400 the key"
+	fi
 	[[ -r "$ENTRYPOINT_CERT" ]] || entrypoint_fail "certificate $ENTRYPOINT_CERT is missing"
 	[[ -r "$ENTRYPOINT_KEY" ]] || entrypoint_fail "key $ENTRYPOINT_KEY is missing or not readable by $(/usr/bin/id -un); on the host: chown ldap:ldap and chmod 0400 the key"
 	[[ -r "$ENTRYPOINT_AD_CA" ]] || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is missing"
@@ -164,7 +193,14 @@ entrypoint_summary() {
 		entrypoint_show SIKT_TEST_URL "$SIKT_TEST_URL"
 		entrypoint_show SIKT_TEST_ACCOUNT "${SIKT_TEST_ACCOUNT:-feide}"
 	fi
-	entrypoint_show keytab "$ENTRYPOINT_KEYTAB_MOUNT, copied to $ENTRYPOINT_KEYTAB"
+	entrypoint_show AD_BIND_METHOD "$AD_BIND_METHOD"
+	if [[ "$AD_BIND_METHOD" == keytab ]]; then
+		entrypoint_show keytab "$ENTRYPOINT_KEYTAB_MOUNT, copied to $ENTRYPOINT_KEYTAB"
+	else
+		entrypoint_show AD_CLIENT_ACCOUNT "$AD_CLIENT_ACCOUNT"
+		entrypoint_show "AD client certificate" "$ENTRYPOINT_AD_CLIENT_CERT"
+		entrypoint_show "AD client key" "$ENTRYPOINT_AD_CLIENT_KEY"
+	fi
 	entrypoint_show certificate "$ENTRYPOINT_CERT"
 	entrypoint_show key "$ENTRYPOINT_KEY"
 	entrypoint_show "AD CA certificate" "$ENTRYPOINT_AD_CA"
@@ -231,7 +267,11 @@ entrypoint_ratelimit() {
 
 entrypoint_main() {
 	if [[ "$(/usr/bin/id -u)" -eq 0 ]]; then
-		entrypoint_copy_for_ldap keytab "$ENTRYPOINT_KEYTAB_MOUNT" "$ENTRYPOINT_KEYTAB"
+		# Without a keytab mounted, AD_BIND_METHOD must be certificate;
+		# entrypoint_check_mounts refuses a missing keytab otherwise.
+		if [[ -e "$ENTRYPOINT_KEYTAB_MOUNT" ]]; then
+			entrypoint_copy_for_ldap keytab "$ENTRYPOINT_KEYTAB_MOUNT" "$ENTRYPOINT_KEYTAB"
+		fi
 		entrypoint_ratelimit "$@"
 	fi
 	entrypoint_load_env

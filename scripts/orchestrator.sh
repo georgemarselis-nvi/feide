@@ -64,14 +64,26 @@
 #                           feide_people.py looks up in Active Directory
 #                           at start, ALARM when missing. Required before
 #                           production
+#   AD_BIND_METHOD          how feide_people.py authenticates to Active
+#                           Directory: keytab (the machine keytab of a
+#                           host joined to the domain) or certificate (a
+#                           client certificate from the Active Directory
+#                           certificate authority); defaults to keytab
+#                           if absent
+#   AD_CLIENT_ACCOUNT       set by hand when AD_BIND_METHOD is
+#                           certificate; the sAMAccountName the client
+#                           certificate is issued for
 #
 # Anything that can neither be found in the env file nor derived stops the run
 # with a message naming the variable to add. Nothing is asked for
 # interactively except brreg-lookup's own menu.
 #
-# The machine keytab is checked last. If it is missing, the run stops
-# and tells the operator to run join-domain.sh first; joining a domain
-# is provisioning done once by hand, not something this script does.
+# The credentials for Active Directory are checked last. With keytab, a
+# missing machine keytab stops the run and tells the operator to run
+# join-domain.sh first; joining a domain is provisioning done once by
+# hand, not something this script does. With certificate, a missing
+# client certificate (/etc/pki/tls/certs/ad-client.crt) or key
+# (/etc/pki/tls/private/ad-client.key) stops the run.
 #
 # Ends by printing every value it is running with, the organisation
 # number first, since a wrong number breaks service activation in the
@@ -89,6 +101,8 @@ set -eu
 ORCHESTRATOR_DIR=$(/usr/bin/dirname "${BASH_SOURCE[0]}")
 ORCHESTRATOR_ENV_FILE="${ORCHESTRATOR_ENV_FILE:-/etc/feide/env}"
 ORCHESTRATOR_KEYTAB="${ORCHESTRATOR_KEYTAB:-/etc/krb5.keytab}"
+ORCHESTRATOR_AD_CLIENT_CERT="${ORCHESTRATOR_AD_CLIENT_CERT:-/etc/pki/tls/certs/ad-client.crt}"
+ORCHESTRATOR_AD_CLIENT_KEY="${ORCHESTRATOR_AD_CLIENT_KEY:-/etc/pki/tls/private/ad-client.key}"
 ORCHESTRATOR_DEFAULT_SCHEMA_VERSION="2.0"
 ORCHESTRATOR_DEFAULT_SIKT_ADDRESSES="13.49.2.131 13.49.86.217 13.49.194.146 18.192.97.158 18.193.183.248 18.198.58.80 2a05:d016:15b:5a00::/56 2a05:d014:909:ad00::/56"
 
@@ -227,10 +241,32 @@ orchestrator_resolve_sikt() {
 	orchestrator_set SIKT_BIND_DN "uid=$SIKT_ACCOUNT,ou=people,$base"
 }
 
-orchestrator_resolve_keytab() {
-	[[ -f "$ORCHESTRATOR_KEYTAB" ]] && return 0
-	echo "orchestrator: no keytab at $ORCHESTRATOR_KEYTAB. Run join-domain.sh $DOMAIN as root on this host first, then run again." >&2
-	return 1
+orchestrator_resolve_bind_method() {
+	orchestrator_has AD_BIND_METHOD || orchestrator_set AD_BIND_METHOD keytab
+	case "$AD_BIND_METHOD" in
+		keytab) return 0 ;;
+		certificate) orchestrator_require AD_CLIENT_ACCOUNT feide ;;
+		*)
+			echo "orchestrator: AD_BIND_METHOD in $ORCHESTRATOR_ENV_FILE is neither keytab nor certificate: $AD_BIND_METHOD" >&2
+			return 1
+			;;
+	esac
+}
+
+orchestrator_resolve_credentials() {
+	if [[ "$AD_BIND_METHOD" == keytab ]]; then
+		[[ -f "$ORCHESTRATOR_KEYTAB" ]] && return 0
+		echo "orchestrator: no keytab at $ORCHESTRATOR_KEYTAB. Run join-domain.sh $DOMAIN as root on this host first, then run again." >&2
+		return 1
+	fi
+	if [[ ! -f "$ORCHESTRATOR_AD_CLIENT_CERT" ]]; then
+		echo "orchestrator: no Active Directory client certificate at $ORCHESTRATOR_AD_CLIENT_CERT. Place the certificate the Active Directory certificate authority issued for $AD_CLIENT_ACCOUNT there, then run again." >&2
+		return 1
+	fi
+	if [[ ! -f "$ORCHESTRATOR_AD_CLIENT_KEY" ]]; then
+		echo "orchestrator: no Active Directory client key at $ORCHESTRATOR_AD_CLIENT_KEY. Place the key there, owned ldap:ldap with mode 0400, then run again." >&2
+		return 1
+	fi
 }
 
 # Takes a name and a value. Prints one summary line, the name padded to
@@ -270,7 +306,14 @@ orchestrator_summary() {
 	else
 		orchestrator_show SIKT_TEST_URL "(unset; the Sikt test tool check is skipped)"
 	fi
-	orchestrator_show keytab "$ORCHESTRATOR_KEYTAB"
+	orchestrator_show AD_BIND_METHOD "$AD_BIND_METHOD"
+	if [[ "$AD_BIND_METHOD" == keytab ]]; then
+		orchestrator_show keytab "$ORCHESTRATOR_KEYTAB"
+	else
+		orchestrator_show AD_CLIENT_ACCOUNT "$AD_CLIENT_ACCOUNT"
+		orchestrator_show "AD client certificate" "$ORCHESTRATOR_AD_CLIENT_CERT"
+		orchestrator_show "AD client key" "$ORCHESTRATOR_AD_CLIENT_KEY"
+	fi
 	echo
 	echo "Check the organisation number against Brønnøysundregisteret before going further."
 }
@@ -287,7 +330,8 @@ orchestrator() {
 	orchestrator_resolve_acronym || return 1
 	orchestrator_resolve_by_hand || return 1
 	orchestrator_resolve_sikt || return 1
-	orchestrator_resolve_keytab || return 1
+	orchestrator_resolve_bind_method || return 1
+	orchestrator_resolve_credentials || return 1
 	orchestrator_summary
 }
 

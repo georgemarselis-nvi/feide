@@ -110,7 +110,8 @@ The FEIDE proxy holds no user data of its own. Every user attribute is read live
 Active Directory, so the rules below are Active Directory rules, not proxy rules.
 
 - Active Directory on premises is required. The proxy reads it over LDAP and
-  binds with Kerberos; Entra ID speaks Graph, OIDC and SAML and offers neither.
+  binds either with Kerberos or with a client certificate; Entra ID speaks
+  Graph, OIDC and SAML and offers neither.
 - Usernames are never reused: a VI number belongs to one person forever. FEIDE
   identities depend on the username, so a reused username silently grants a new
   person the old person's access. The four-digit VI pool holds 10000 numbers and
@@ -191,7 +192,19 @@ files from the virtual machine, mounted into it one by one:
   addresses and the rest). The entrypoint refuses to start if any value is
   missing.
 - /etc/krb5.keytab: the machine keytab from join-domain.sh, used for the
-  Kerberos bind to Active Directory.
+  Kerberos bind to Active Directory when AD_BIND_METHOD in the env file is
+  keytab, the default.
+- /etc/pki/tls/certs/ad-client.crt and /etc/pki/tls/private/ad-client.key:
+  instead of the keytab, when AD_BIND_METHOD is certificate. The Active
+  Directory certificate authority issues the certificate, with the Client
+  Authentication usage, for the account in AD_CLIENT_ACCOUNT; this is for
+  organisations that do not join the virtual machine to the domain. The key
+  is ldap:ldap, mode 0400, on the virtual machine. The proxy connects with
+  LDAPS on 636 first and checks with WhoAmI that Active Directory mapped the
+  certificate to AD_CLIENT_ACCOUNT. When that fails, it logs an ALARM line
+  and connects to 389 with StartTLS and SASL EXTERNAL, so the firewall must
+  let the virtual machine reach the domain controller on both ports. No
+  password is used in either method.
 - /etc/pki/tls/certs/feide.crt and /etc/pki/tls/private/feide.key: the
   public certificate, with its chain, and the key for the LDAPS name. slapd
   reads the key as the ldap user of the container, so on the virtual machine
@@ -208,7 +221,7 @@ journalctl -t slapd for slapd, journalctl CONTAINER_NAME=<name> for the
 rest.
 
 At start, feide_people.py can look up one account in Active Directory with
-the keytab and the CA the requests use, and log whether it was found. Set
+the credentials and the CA the requests use, and log whether it was found. Set
 FEIDE_PEOPLE_STARTUP_ACCOUNT in the env file to turn it on; a missing account
 or a failed lookup is one ALARM line and the proxy keeps running.
 
