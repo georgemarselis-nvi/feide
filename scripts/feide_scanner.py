@@ -34,7 +34,9 @@ import io
 import os
 import re
 import smtplib
+import stat
 import sys
+import unicodedata
 import urllib.parse
 from typing import Iterator, Optional
 
@@ -52,6 +54,12 @@ Problem = tuple[str, str, str]
 Finding = tuple[str, str, str, str, str]
 # Accepted findings: (lower-case uid, attribute or *) -> (until date, reason).
 Exceptions = dict[tuple[str, str], tuple[datetime.date, str]]
+# One ignore rule: where it comes from (a line of the ignore file, or
+# --blocklist or --exclude), attribute, pattern, compiled pattern, the
+# letters the misspelling check uses (empty for a regular expression and
+# for a rule from --blocklist or --exclude) and the number of accounts it
+# left out.
+IgnoreRule = dict[str, object]
 
 FEIDE_CHECK_WHITESPACE_ATTRS: tuple[str, ...] = ("cn", "displayName", "givenName", "mail", "sn", "postalAddress")
 FEIDE_CHECK_SINGLE_ATTRS: tuple[str, ...] = ("displayName", "givenName", "sn")
@@ -71,16 +79,18 @@ FEIDE_CHECK_CONTROL_RE: re.Pattern[str] = re.compile(r"[\x00-\x1f\x7f]")
 FEIDE_CHECK_NORWEGIAN_PHONE_PREFIX: str = "+47"
 FEIDE_CHECK_NORWEGIAN_PHONE_RE: re.Pattern[str] = re.compile(r"^\+47[0-9]{8}$")
 FEIDE_CHECK_INTERNATIONAL_PHONE_RE: re.Pattern[str] = re.compile(r"^\+[1-9][0-9]{2,}$")
-FEIDE_CHECK_HIDE_MARKER: str = "skjulmeg"
-FEIDE_CHECK_HIDE_EXTRA_MESSAGE: str = "Marked \"skjulmeg\", with spaces or other characters"
-FEIDE_CHECK_HIDE_TYPO_MESSAGE: str = "Close to \"skjulmeg\", check the marker"
+# Every misspelt-marker finding starts with this, followed by the pattern.
+FEIDE_CHECK_TYPO_PREFIX: str = "Close to "
 # Information, not a failure: printed on INFO lines, never counted in the
 # exit code and never written to the state file.
 FEIDE_CHECK_EXPIRES_INFO_MESSAGE: str = "Account expires"
-# Most letter changes (insert, delete, replace) between a word in info
-# and "skjulmeg" that still count as a misspelt marker.
-FEIDE_CHECK_HIDE_TYPO_DISTANCE: int = 2
-FEIDE_CHECK_EXTERNAL_MARKER: str = "ekstern bruker"
+# Most letter changes (insert, delete, replace) between a value and a
+# plain-text pattern of the ignore file that still count as a misspelt
+# marker. A pattern written as a regular expression is not checked.
+FEIDE_CHECK_TYPO_DISTANCE: int = 2
+FEIDE_CHECK_IGNORE_FILE: str = "/etc/feide/ignore"
+# LDAP attribute syntax (RFC 4512 descr): a letter, then letters, digits and hyphens.
+FEIDE_CHECK_ATTRIBUTE_RE: re.Pattern[str] = re.compile(r"[A-Za-z][A-Za-z0-9-]*")
 # lastLogonTimestamp counts 100 ns intervals since 1601-01-01 UTC.
 FEIDE_CHECK_FILETIME_EPOCH: datetime.datetime = datetime.datetime(1601, 1, 1, tzinfo=datetime.timezone.utc)
 # Listed in supportedCapabilities of the root DSE by Active Directory only.
@@ -91,7 +101,7 @@ FEIDE_CHECK_STATE_DIR: str = "/var/lib/feide"
 # The report goes out by mail when --mail-relay and --mail-to are given;
 # the relay is checked before the scan, so a dead relay is reported before
 # the directory is read. Plain SMTP on port 25, no authentication: the
-# relay is the organisation's internal one.
+# relay is the internal one of the organisation.
 FEIDE_CHECK_MAIL_PORT: int = 25
 FEIDE_CHECK_MAIL_TIMEOUT: int = 10
 FEIDE_CHECK_MAIL_SUBJECT: str = "FEIDE scanner report"
@@ -130,14 +140,15 @@ def feide_check_parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--eppn-attr", default=None, help="attribute that becomes eduPersonPrincipalName; default userPrincipalName on Active Directory, eduPersonPrincipalName on OpenLDAP")
     parser.add_argument("--uid-attr", default=None, help="attribute that becomes uid; default sAMAccountName on Active Directory, uid on OpenLDAP")
     parser.add_argument("--account-pattern", default=None, help="check only accounts whose uid (see --uid-attr) matches this regular expression in full, ignoring case; any pattern works, for example ab[0-9]{4} or emp[0-9]{5}; without it every account is checked")
-    parser.add_argument("--blocklist", default="", help="space separated uids to leave out even if they match the pattern, for example ab0001")
+    parser.add_argument("--blocklist", default="", help="space separated uids to leave out, for example ab0001; each becomes an ignore rule for this run, with a warning")
+    parser.add_argument("--ignore", default=FEIDE_CHECK_IGNORE_FILE, help=f"ignore file shared with feide_people.py: accounts it matches are left out and counted per rule, and its plain-text patterns are checked for misspellings; default {FEIDE_CHECK_IGNORE_FILE}")
     parser.add_argument("--stale-days", type=int, default=180, help="Active Directory only: report accounts with no logon in this many days")
     parser.add_argument("--page-size", type=int, default=500, help="paged search page size")
+    parser.add_argument("--exclude", default="", help="comma separated uids to leave out, for example ab1234,ab5678; each becomes an ignore rule for this run, with a warning")
     parser.add_argument("--only", default="", help="print only the findings for these attributes, comma separated and case ignored, for example --only mail,mobile; the state file still records every finding")
     parser.add_argument("--mail-relay", default=os.environ.get("FEIDE_CHECK_MAIL_RELAY", ""), help="SMTP relay to mail the report through, port 25, for example smtp.example.no; also FEIDE_CHECK_MAIL_RELAY in the environment. Without it nothing is mailed")
     parser.add_argument("--mail-to", default=os.environ.get("FEIDE_CHECK_MAIL_TO", ""), help="where the report goes, for example it@example.no; also FEIDE_CHECK_MAIL_TO. Required with --mail-relay")
     parser.add_argument("--mail-from", default=os.environ.get("FEIDE_CHECK_MAIL_FROM", ""), help="the sender address; also FEIDE_CHECK_MAIL_FROM. Default feide-scanner@<host of --uri>")
-    parser.add_argument("--exclude", default="", help="leave these accounts out of the printed findings, comma separated full account names (the CN) and case ignored, for example --exclude ab1234,ab5678; the state file still records every finding")
     args = parser.parse_args(argv)
     known: set[str] = {name.lower() for name in FEIDE_CHECK_REPORTED_ATTRS}
     unknown: list[str] = [name.strip() for name in args.only.split(",") if name.strip() and name.strip().lower() not in known]
@@ -148,13 +159,10 @@ def feide_check_parse_args(argv: list[str]) -> argparse.Namespace:
     if args.mail_relay and not args.mail_from:
         args.mail_from = "feide-scanner@" + (urllib.parse.urlsplit(args.uri).hostname or "localhost")
     args.account_re = re.compile(args.account_pattern, re.IGNORECASE) if args.account_pattern else None
-    args.excluded = {name.strip().lower() for name in args.exclude.split(",") if name.strip()}
-    if args.account_re is not None:
-        unmatched: list[str] = sorted(name for name in args.excluded if args.account_re.fullmatch(name) is None)
-        if unmatched:
-            parser.error(f"--exclude: {', '.join(unmatched)} does not match --account-pattern {args.account_pattern}")
-    args.scanned = set()
-    args.blocked = {name.lower() for name in args.blocklist.split()}
+    try:
+        args.ignore_rules = feide_check_load_ignore(args.ignore)
+    except ValueError as error:
+        parser.error(str(error))
     args.now = datetime.datetime.now(datetime.timezone.utc)
     args.full_scan = not args.account and args.filter is None
     if args.realm is None:
@@ -194,6 +202,85 @@ def feide_check_load_exceptions(path: str) -> Exceptions:
             raise ValueError(f"{path} line {number}: until date {until!r} is not YYYY-MM-DD") from None
         exceptions[(uid.lower(), attr.lower())] = (date, reason)
     return exceptions
+
+
+def feide_check_letters(text: str) -> str:
+    """Takes text; returns its letters alone, in lower case."""
+    return "".join(char for char in text.lower() if char.isalpha())
+
+
+def feide_check_load_ignore(path: str) -> list[IgnoreRule]:
+    """Takes the ignore file path; returns its rules. Raises ValueError when
+    the file is missing, unreadable, not owned by root or writable by anyone
+    else. A bad line is printed as an ALARM on standard error and left out,
+    as feide_people.py does."""
+    try:
+        info = os.stat(path)
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except (OSError, UnicodeDecodeError) as error:
+        raise ValueError(f"ignore file {path} cannot be read: {error}") from None
+    if info.st_uid != 0 or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        raise ValueError(f"ignore file {path} must be owned by root and writable by root alone")
+    rules: list[IgnoreRule] = []
+    for number, raw in enumerate(lines, start=1):
+        text = raw.strip()
+        if not text or text.startswith("#"):
+            continue
+        attribute, colon, pattern = text.partition(":")
+        attribute = attribute.strip()
+        pattern = unicodedata.normalize("NFC", pattern.strip())
+        if not colon or not FEIDE_CHECK_ATTRIBUTE_RE.fullmatch(attribute):
+            print(f"feide_check: ALARM ignore file {path} line {number} refused: not attribute:pattern with a valid attribute name", file=sys.stderr)
+            continue
+        if not pattern:
+            print(f"feide_check: ALARM ignore file {path} line {number} refused: empty pattern", file=sys.stderr)
+            continue
+        try:
+            regex = re.compile(pattern, re.IGNORECASE)
+        except re.error as error:
+            print(f"feide_check: ALARM ignore file {path} line {number} refused: the pattern does not compile: {error}", file=sys.stderr)
+            continue
+        plain = pattern.replace(" ", "")
+        letters = feide_check_letters(pattern) if re.escape(plain) == plain else ""
+        rules.append({"source": f"{path} line {number}", "attribute": attribute, "pattern": pattern, "regex": regex, "letters": letters, "count": 0})
+    return rules
+
+
+def feide_check_flag_rules(args: argparse.Namespace) -> None:
+    """Takes the arguments, once the uid attribute is known; adds one ignore
+    rule per name in --blocklist and --exclude, matching the whole uid, and
+    prints a warning for each."""
+    names = [("--blocklist", name) for name in args.blocklist.split()]
+    names += [("--exclude", name.strip()) for name in args.exclude.split(",") if name.strip()]
+    for flag, name in names:
+        pattern = "^" + re.escape(name) + "$"
+        print(f"feide_check: internal ignore rule used, adding {flag} to rule: {args.uid_attr}:{pattern}", file=sys.stderr)
+        args.ignore_rules.append({"source": flag, "attribute": args.uid_attr, "pattern": pattern, "regex": re.compile(pattern, re.IGNORECASE), "letters": "", "count": 0})
+
+
+def feide_check_ignored_by(attrs: Attrs, args: argparse.Namespace) -> Optional[IgnoreRule]:
+    """Takes the decoded attributes; returns the first ignore rule whose
+    attribute has a value containing its pattern, or None."""
+    for rule in args.ignore_rules:
+        for value in attrs.get(str(rule["attribute"]).lower(), []):
+            if rule["regex"].search(unicodedata.normalize("NFC", value)):
+                return rule
+    return None
+
+
+def feide_check_typos(attrs: Attrs, args: argparse.Namespace) -> list[Problem]:
+    """Takes the decoded attributes of an account no rule ignores; returns
+    one problem for every value that holds something close to a plain-text
+    pattern of the ignore file, since such an account reaches FEIDE."""
+    problems: list[Problem] = []
+    for rule in args.ignore_rules:
+        if not rule["letters"]:
+            continue
+        for value in attrs.get(str(rule["attribute"]).lower(), []):
+            if feide_check_typo(value, str(rule["letters"])):
+                problems.append((str(rule["attribute"]), f"{FEIDE_CHECK_TYPO_PREFIX}\"{rule['pattern']}\", check the marker", value))
+    return problems
 
 
 def feide_check_exception(finding: Finding, args: argparse.Namespace) -> Optional[str]:
@@ -350,22 +437,6 @@ def feide_check_phone(value: str) -> Optional[str]:
     return "is not in international format (+ and country code, no spaces)"
 
 
-def feide_check_excluded_reason(attrs: Attrs) -> Optional[list[Problem]]:
-    """Takes the decoded attributes; returns None when the account may reach
-    FEIDE. Otherwise returns what to report about it: nothing for an info
-    field of exactly "skjulmeg", one problem for an info field that holds
-    anything besides it, one problem for "Ekstern bruker" in description."""
-    for value in attrs.get("info", []):
-        if FEIDE_CHECK_HIDE_MARKER in value.lower():
-            if value != FEIDE_CHECK_HIDE_MARKER:
-                return [("info", FEIDE_CHECK_HIDE_EXTRA_MESSAGE, value)]
-            return []
-    for value in attrs.get("description", []):
-        if FEIDE_CHECK_EXTERNAL_MARKER in value.lower():
-            return [("description", "External user, must not log in to FEIDE", value)]
-    return None
-
-
 def feide_check_distance(first: str, second: str) -> int:
     """Takes two strings; returns the Levenshtein distance between them: the
     fewest single-letter inserts, deletes and replacements that turn one
@@ -379,26 +450,22 @@ def feide_check_distance(first: str, second: str) -> int:
     return previous[-1]
 
 
-def feide_check_hide_typo(value: str) -> bool:
-    """Takes an info value that does not contain "skjulmeg"; returns True
-    when it holds something close to it: after lower-casing and dropping
-    everything but letters, a word, two neighbouring words joined, or the
-    whole value is at most FEIDE_CHECK_HIDE_TYPO_DISTANCE changes away. The
-    proxy matches the marker exactly, so a misspelt marker lets the account
-    reach FEIDE."""
-    words = ["".join(char for char in word.lower() if char.isalpha()) for word in value.split()]
+def feide_check_typo(value: str, letters: str) -> bool:
+    """Takes a value that no rule matched and the letters of a plain-text
+    pattern; returns True when the value holds something close to them:
+    after lower-casing and dropping everything but letters, a word, two
+    neighbouring words joined, or the whole value is at most
+    FEIDE_CHECK_TYPO_DISTANCE changes away."""
+    words = [feide_check_letters(word) for word in value.split()]
     words = [word for word in words if word]
     candidates = words + [first + second for first, second in zip(words, words[1:])] + ["".join(words)]
-    return any(feide_check_distance(candidate, FEIDE_CHECK_HIDE_MARKER) <= FEIDE_CHECK_HIDE_TYPO_DISTANCE for candidate in candidates)
+    return any(feide_check_distance(candidate, letters) <= FEIDE_CHECK_TYPO_DISTANCE for candidate in candidates)
 
 
 def feide_check_is_person(attrs: Attrs, args: argparse.Namespace) -> bool:
     """Takes the decoded attributes; returns True when the account is a
-    person by --account-pattern and --blocklist. Without a pattern every
-    account is."""
+    person by --account-pattern. Without a pattern every account is."""
     uid = (attrs.get(args.uid_attr.lower()) or [""])[0]
-    if uid.lower() in args.blocked:
-        return False
     return args.account_re is None or args.account_re.fullmatch(uid) is not None
 
 
@@ -415,12 +482,9 @@ def feide_check_filetime(value: str) -> Optional[datetime.datetime]:
 def feide_check_ad(attrs: Attrs, args: argparse.Namespace) -> list[Problem]:
     """Takes the decoded attributes of an Active Directory account; returns
     the problems that only make sense against Active Directory: phone
-    fields, the "Surname, Given" displayName, the last logon, an expiry
-    date that has passed and a misspelt "skjulmeg" marker."""
+    fields, the "Surname, Given" displayName, the last logon and an expiry
+    date that has passed."""
     errors: list[Problem] = []
-    for value in attrs.get("info", []):
-        if feide_check_hide_typo(value):
-            errors.append(("info", FEIDE_CHECK_HIDE_TYPO_MESSAGE, value))
     if not attrs.get("mobile"):
         errors.append(("mobile", "Missing mobile", ""))
     if not attrs.get("telephonenumber"):
@@ -494,14 +558,6 @@ def feide_check_orgunits(conn: ldap.ldapobject.LDAPObject, attrs: Attrs, cache: 
     return errors
 
 
-def feide_check_cn(dn: str) -> str:
-    """Takes a DN; returns the value of its first RDN in lower case, the
-    account name --exclude matches against."""
-    try:
-        return str(ldap.dn.str2dn(dn)[0][0][1]).lower()
-    except (ldap.DECODING_ERROR, IndexError):
-        return dn.split(",", 1)[0].split("=", 1)[-1].lower()
-
 
 def feide_check_format(finding: Finding) -> str:
     """Takes a finding; returns it as one tab separated state file line: DN,
@@ -561,6 +617,7 @@ def feide_check_scan(conn: ldap.ldapobject.LDAPObject, args: argparse.Namespace)
     if args.is_ad:
         attrs += ["telephoneNumber", "otherMobile", "info", "description", "lastLogonTimestamp", "accountExpires"]
     attrs += [name for name in FEIDE_CHECK_WHITESPACE_ATTRS + FEIDE_CHECK_REQUIRED_ATTRS if name not in attrs]
+    attrs += [str(rule["attribute"]) for rule in args.ignore_rules if str(rule["attribute"]).lower() not in {name.lower() for name in attrs}]
     findings: set[Finding] = set()
     seen: dict[str, collections.defaultdict[str, set[str]]] = {args.eppn_attr: collections.defaultdict(set), args.uid_attr: collections.defaultdict(set)}
     cache: dict[str, bool] = {}
@@ -569,15 +626,13 @@ def feide_check_scan(conn: ldap.ldapobject.LDAPObject, args: argparse.Namespace)
         decoded = feide_check_decode(entry)
         if not feide_check_is_person(decoded, args):
             continue
+        rule = feide_check_ignored_by(decoded, args)
+        if rule is not None:
+            rule["count"] += 1
+            continue
         uid = (decoded.get(args.uid_attr.lower()) or [""])[0]
         uids[dn] = uid
-        args.scanned.add(feide_check_cn(dn))
-        excluded: Optional[list[Problem]] = feide_check_excluded_reason(decoded) if args.is_ad else None
-        if excluded is not None:
-            for problem in excluded:
-                findings.add((dn, uid) + problem)
-            continue
-        problems = feide_check_entry(decoded, args) + feide_check_orgunits(conn, decoded, cache)
+        problems = feide_check_entry(decoded, args) + feide_check_orgunits(conn, decoded, cache) + feide_check_typos(decoded, args)
         if args.is_ad:
             problems += feide_check_ad(decoded, args)
         for problem in problems:
@@ -597,20 +652,15 @@ def feide_check_report(findings: set[Finding], args: argparse.Namespace) -> int:
     """Takes all findings and the parsed arguments; prints them with the
     totals and, on a full scan, the changes since the previous scan, then
     replaces the state file. With --only, only the findings for those
-    attributes are printed, counted and returned, and with --exclude the
-    findings of those accounts are left out the same way, while the state
-    file still records every finding. An --exclude name that was not
-    scanned stops the report before anything is printed. Information
+    attributes are printed, counted and returned, while the state file
+    still records every finding. One IGNORED line per rule of the ignore
+    file gives the number of accounts it left out, 0 included. Information
     (a future expiry date) is printed on INFO lines with its own total and
     is left out of the state file and the exit code. Returns the exit code:
     0 for no findings, 1 for findings, 2 when the state file cannot be
     saved."""
     excepted: list[tuple[Finding, str]] = []
     open_findings: set[Finding] = set()
-    unknown: list[str] = sorted(args.excluded - args.scanned)
-    if unknown:
-        print(f"feide_check: --exclude: {', '.join(unknown)} not found among the scanned accounts", file=sys.stderr)
-        return 2
     info: set[Finding] = {finding for finding in findings if finding[3] == FEIDE_CHECK_EXPIRES_INFO_MESSAGE}
     findings = findings - info
     for finding in findings:
@@ -631,13 +681,7 @@ def feide_check_report(findings: set[Finding], args: argparse.Namespace) -> int:
         excepted = [(finding, reason) for finding, reason in excepted if finding[2].lower() in only]
         new = [line for line in new if line.split("\t")[1].lower() in only]
         fixed = {line for line in fixed if line.split("\t")[1].lower() in only}
-    if args.excluded:
-        findings = {finding for finding in findings if feide_check_cn(finding[0]) not in args.excluded}
-        info = {finding for finding in info if feide_check_cn(finding[0]) not in args.excluded}
-        excepted = [(finding, reason) for finding, reason in excepted if feide_check_cn(finding[0]) not in args.excluded]
-        new = [line for line in new if feide_check_cn(line.split("\t")[0]) not in args.excluded]
-        fixed = {line for line in fixed if feide_check_cn(line.split("\t")[0]) not in args.excluded}
-    hidden: set[Finding] = {finding for finding in findings if finding[3] in (FEIDE_CHECK_HIDE_EXTRA_MESSAGE, FEIDE_CHECK_HIDE_TYPO_MESSAGE)}
+    hidden: set[Finding] = {finding for finding in findings if finding[3].startswith(FEIDE_CHECK_TYPO_PREFIX)}
     # Every finding row starts with a status column (empty, EXCEPTED, INFO
     # or NEW), so the DN is always the second field.
     rows: list[list[str]] = [[""] + feide_check_fields(finding) for finding in sorted(findings - hidden)]
@@ -657,6 +701,8 @@ def feide_check_report(findings: set[Finding], args: argparse.Namespace) -> int:
     if previous is not None:
         totals.append(["TOTAL", str(len(new)), "New since the previous scan"])
         totals.append(["TOTAL", str(len(fixed)), "Fixed since the previous scan"])
+    for rule in args.ignore_rules:
+        totals.append(["IGNORED", str(rule["count"]), f"{rule['source']}: {rule['attribute']}:{rule['pattern']}"])
     feide_check_print_table(totals)
     if args.full_scan:
         try:
@@ -713,6 +759,7 @@ def feide_check_main(argv: list[str]) -> int:
         conn = feide_check_connect(args.uri)
         server = feide_check_detect_server(conn) if args.server == "auto" else args.server
         feide_check_apply_profile(args, server)
+        feide_check_flag_rules(args)
         findings = feide_check_scan(conn, args)
         conn.unbind_s()
     except ldap.LDAPError as error:

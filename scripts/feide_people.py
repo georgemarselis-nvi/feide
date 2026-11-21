@@ -1,6 +1,6 @@
 #!/usr/bin/python3.14
 # feide_people.py
-# Answers slapd's requests for the whole directory over the back-sock socket: the organisation entry from the env file, and people read live from Active Directory with the values FEIDE expects.
+# Answers the requests of slapd for the whole directory over the back-sock socket: the organisation entry from the env file, and people read live from Active Directory with the values FEIDE expects.
 #
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
 #
@@ -18,7 +18,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 # How it fits: slapd owns the LDAPS listener, TLS and the ACLs. For every
-# operation under the base DN it opens this program's Unix socket, writes
+# operation under the base DN it opens the Unix socket of this program, writes
 # the request as plain text (slapd-sock(5)) and relays whatever comes back.
 # Nothing is stored here. The organisation entry (the base DN itself) is
 # built from env file values at start-up; every person is read from Active
@@ -50,29 +50,39 @@
 # other account (shared mailboxes, rooms, instruments, admin and service
 # accounts) is filtered: searches never return it, a base search on it
 # answers "no such object", a bind as it fails, and each time a FILTERED
-# line is logged. Accounts listed in FEIDE_PEOPLE_ACCOUNT_BLOCKLIST
-# (optional, space separated, case ignored) are filtered the same way even
-# when they match the pattern, for example a shared reception account with
-# a person-style name.
+# line is logged.
 # The system user in SIKT_BIND_DN is exempt for binds only.
 #
 # Excluded accounts are filtered the same way, with the reason in the
 # FILTERED line, even when they are people:
-#   info (Notes) containing "skjulmeg" ("hide me"): the Active Directory
-#   administrator keeps the marker, and such accounts must not reach FEIDE;
-#   description containing "Ekstern bruker": external users must not log in
-#   to FEIDE;
+#   disabled accounts;
 #   accountExpires in the past: the account has expired but is still enabled;
-#   mobile or telephoneNumber holding the placeholder +4700000000: Support
-#   puts it on hidden and disabled accounts that have no real number, so the
-#   account must not reach FEIDE.
+#   accounts the ignore file matches (below).
+#
+# Ignore file: /etc/feide/ignore, or the path in FEIDE_PEOPLE_IGNORE_FILE.
+# The image carries config/ignore there, with the rules of NVI; another
+# organisation mounts its own over it in compose.yaml. It must exist (it
+# may be empty), be owned by root and be writable by nobody else;
+# otherwise the program stops. One rule per line, attribute:pattern, split on the first colon.
+# Blank lines and lines starting with # are skipped. An account is ignored
+# when any value of the attribute contains the pattern, a Python regular
+# expression, with case ignored and both sides in Unicode NFC. Any
+# attribute may be named; it is added to what the program fetches from
+# Active Directory. A line with no colon, an attribute name that is not
+# LDAP attribute syntax (a letter, then letters, digits and hyphens), an
+# empty pattern or a pattern that does not compile is refused with an
+# ALARM line naming the line, and the rest of the file is used. A search
+# over all people logs one IGNORED line with the number of accounts each
+# rule ignored, 0 included, so a misspelt attribute name shows.
+# FEIDE_PEOPLE_ACCOUNT_BLOCKLIST is no longer read; when it is set, the
+# program stops and says to move the names into the ignore file.
 #
 # Only the system user in SIKT_BIND_DN may search. slapd sends the bound DN
 # with every request (extensions binddn); any other search is refused before
 # Active Directory is contacted. Binds are open, since FEIDE checks each
 # user's password on a connection that is not bound yet.
 #
-# Only Sikt's servers may ask at all. The firewall already blocks every
+# Only the servers of Sikt may ask at all. The firewall already blocks every
 # other address; this is the second line. slapd sends the client address
 # with every request (extensions peername). A request from an address
 # outside FEIDE_PEOPLE_SIKT_ADDRESSES in the env file gets the answer an unknown
@@ -114,7 +124,10 @@
 #
 # Logging: every request is logged on a REQUEST line when it arrives
 # (command, binddn, dn, base, scope and filter; never the password) and on
-# one more line with its outcome.
+# one more line with its outcome. No log line carries a raw value: every
+# character outside printable ASCII and the letters in
+# FEIDE_PEOPLE_LOG_LETTERS is written as U+FFFD, so a value holding a line
+# break cannot forge a log line.
 #
 # Values Active Directory does not hold in the form FEIDE wants:
 #   displayName, cn          "Surname, Given" -> "Given Surname"
@@ -157,7 +170,9 @@ import ipaddress
 import os
 import re
 import socketserver
+import stat
 import sys
+import unicodedata
 from typing import Any, Callable, Iterator, Optional
 
 import ldap
@@ -183,10 +198,11 @@ FEIDE_PEOPLE_AD_ATTRS: list[str] = ["sAMAccountName", "userPrincipalName", "disp
 FEIDE_PEOPLE_UAC_DISABLED: int = 0x2
 FEIDE_PEOPLE_OBJECTCLASSES: list[str] = ["top", "person", "organizationalPerson", "inetOrgPerson", "eduPerson", "norEduPerson", "schacContactLocation"]
 FEIDE_PEOPLE_PAGE_SIZE: int = 500
-FEIDE_PEOPLE_HIDE_MARKER: str = "skjulmeg"
-FEIDE_PEOPLE_EXTERNAL_MARKER: str = "ekstern bruker"
-# Placeholder phone number Support puts on hidden and disabled accounts.
-FEIDE_PEOPLE_PLACEHOLDER_PHONE: str = "+4700000000"
+FEIDE_PEOPLE_IGNORE_FILE: str = "/etc/feide/ignore"
+# LDAP attribute syntax (RFC 4512 descr): a letter, then letters, digits and hyphens.
+FEIDE_PEOPLE_ATTRIBUTE_RE: re.Pattern[str] = re.compile(r"[A-Za-z][A-Za-z0-9-]*")
+# Letters beyond printable ASCII that log lines keep: Norwegian, é, ö, ü and Sámi.
+FEIDE_PEOPLE_LOG_LETTERS: str = "æøåéöüáčđŋšŧžÆØÅÉÖÜÁČĐŊŠŦŽ"
 # accountExpires counts 100 ns intervals since 1601-01-01 UTC; 0 and the
 # largest value both mean the account never expires.
 FEIDE_PEOPLE_FILETIME_EPOCH: datetime.datetime = datetime.datetime(1601, 1, 1, tzinfo=datetime.timezone.utc)
@@ -200,7 +216,7 @@ FEIDE_PEOPLE_ORG_OBJECTCLASSES: list[str] =["top", "dcObject", "organization", "
 FEIDE_PEOPLE_COMMANDS: tuple[str, ...] = ("SEARCH", "BIND", "UNBIND")
 # Norwegian letters, and ö, -> ASCII, for uid and mail, which FEIDE takes in ASCII only.
 FEIDE_PEOPLE_ASCII_MAP: dict[int, str] = str.maketrans({"å": "a", "æ": "ae", "ø": "o", "ö": "o", "Å": "A", "Æ": "AE", "Ø": "O", "Ö": "O"})
-# FEIDE's two-factor method by text message, followed by the number
+# The two-factor method of FEIDE by text message, followed by the number
 # (docs.feide.no/reference/mfa/technical_reqs.html).
 FEIDE_PEOPLE_SMS_METHOD: str = "urn:mace:feide.no:auth:method:sms"
 # Two-factor for every person on every service, at level 3, the only level
@@ -209,7 +225,7 @@ FEIDE_PEOPLE_SERVICE_AUTHN_LEVEL: str = "urn:mace:feide.no:spid:all urn:mace:fei
 # Longest request line accepted from slapd, so a broken peer cannot exhaust memory.
 FEIDE_PEOPLE_MAX_LINE: int = 65536
 # Deepest filter nesting accepted. Deeper filters are refused as a bad
-# request instead of exhausting Python's recursion limit and killing the
+# request instead of exhausting the recursion limit of Python and killing the
 # thread without an answer.
 FEIDE_PEOPLE_MAX_FILTER_DEPTH: int = 32
 
@@ -244,18 +260,24 @@ class feide_people_bad_request(ValueError):
     """A request from slapd that cannot be answered as sent."""
 
 
+def feide_people_log_clean(text: str) -> str:
+    """Takes text; returns it with every character outside printable ASCII
+    and FEIDE_PEOPLE_LOG_LETTERS replaced by U+FFFD."""
+    return "".join(char if " " <= char <= "~" or char in FEIDE_PEOPLE_LOG_LETTERS else "\ufffd" for char in text)
+
+
 def feide_people_log(message: str) -> None:
-    """Takes a message; writes it to standard error with the program name,
-    flushed at once so lines from different threads do not wait in a
-    buffer."""
-    print("feide_people: " + message, file=sys.stderr, flush=True)
+    """Takes a message; writes it cleaned to standard error with the
+    program name, flushed at once so lines from different threads do not
+    wait in a buffer."""
+    print("feide_people: " + feide_people_log_clean(message), file=sys.stderr, flush=True)
 
 
 def feide_people_parse_args(argv: list[str]) -> argparse.Namespace:
     """Takes the command line arguments; returns them parsed. The only
     choice is --enable-two-factor or --disable-two-factor, enabled by
     default; the result is in two_factor."""
-    parser = argparse.ArgumentParser(description="Answer slapd's back-sock requests for ou=people from Active Directory.")
+    parser = argparse.ArgumentParser(description="Answer the back-sock requests of slapd for ou=people from Active Directory.")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--enable-two-factor", dest="two_factor", action="store_true", help="send the SMS two-factor method and require two-factor on every service (default)")
     group.add_argument("--disable-two-factor", dest="two_factor", action="store_false", help="send no two-factor attributes, so FEIDE asks for no second factor")
@@ -303,13 +325,79 @@ def feide_people_config() -> Config:
     config["PEOPLE_DN_NORMALIZED"] = feide_people_normalize_dn(config["PEOPLE_DN"])
     config["BASE_DN_NORMALIZED"] = feide_people_normalize_dn(config["BASE_DN"])
     config["SIKT_BIND_DN_NORMALIZED"] = feide_people_normalize_dn(config["SIKT_BIND_DN"])
-    config["BLOCKLIST"] = {name.lower() for name in os.environ.get("FEIDE_PEOPLE_ACCOUNT_BLOCKLIST", "").split()}
+    if os.environ.get("FEIDE_PEOPLE_ACCOUNT_BLOCKLIST", "").strip():
+        feide_people_log("FEIDE_PEOPLE_ACCOUNT_BLOCKLIST is no longer read; move each name into the ignore file as sAMAccountName:^<name>$ and remove the variable from the env file")
+        sys.exit(1)
+    config["IGNORE_FILE"] = os.environ.get("FEIDE_PEOPLE_IGNORE_FILE", "") or FEIDE_PEOPLE_IGNORE_FILE
+    config["IGNORE_RULES"] = feide_people_load_ignore(config["IGNORE_FILE"])
+    known = {name.lower() for name in FEIDE_PEOPLE_AD_ATTRS}
+    config["AD_ATTRS"] = list(FEIDE_PEOPLE_AD_ATTRS)
+    for rule in config["IGNORE_RULES"]:
+        if rule["attribute"].lower() not in known:
+            known.add(rule["attribute"].lower())
+            config["AD_ATTRS"].append(rule["attribute"])
     try:
         config["SIKT_NETWORKS"] = [ipaddress.ip_network(text, strict=False) for text in config["FEIDE_PEOPLE_SIKT_ADDRESSES"].split()]
     except ValueError as error:
         feide_people_log("FEIDE_PEOPLE_SIKT_ADDRESSES holds an address that does not parse: %s" % error)
         sys.exit(1)
     return config
+
+
+def feide_people_load_ignore(path: str) -> list[dict[str, Any]]:
+    """Takes the path of the ignore file; returns its rules, one dict per
+    accepted line with line, attribute, pattern and regex. Stops the program
+    when the file is missing, unreadable, not owned by root or writable by
+    anyone else; a bad line is an ALARM and is left out."""
+    try:
+        info = os.stat(path)
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except (OSError, UnicodeDecodeError) as error:
+        feide_people_log("ignore file %s cannot be read: %s" % (path, error))
+        sys.exit(1)
+    if info.st_uid != 0 or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        feide_people_log("ignore file %s must be owned by root and writable by root alone" % path)
+        sys.exit(1)
+    rules: list[dict[str, Any]] = []
+    for number, raw in enumerate(lines, 1):
+        text = raw.strip()
+        if not text or text.startswith("#"):
+            continue
+        attribute, colon, pattern = text.partition(":")
+        attribute = attribute.strip()
+        pattern = unicodedata.normalize("NFC", pattern.strip())
+        if not colon or not FEIDE_PEOPLE_ATTRIBUTE_RE.fullmatch(attribute):
+            feide_people_log("ALARM ignore file %s line %d refused: not attribute:pattern with a valid attribute name" % (path, number))
+            continue
+        if not pattern:
+            feide_people_log("ALARM ignore file %s line %d refused: empty pattern" % (path, number))
+            continue
+        try:
+            regex = re.compile(pattern, re.IGNORECASE)
+        except re.error as error:
+            feide_people_log("ALARM ignore file %s line %d refused: the pattern does not compile: %s" % (path, number, error))
+            continue
+        rules.append({"line": number, "attribute": attribute, "pattern": pattern, "regex": regex})
+    feide_people_log("ignore file %s: %d rules" % (path, len(rules)))
+    return rules
+
+
+def feide_people_ignored_by(config: Config, ad: AdAttrs) -> Optional[dict[str, Any]]:
+    """Takes the Active Directory attributes of a person; returns the first
+    ignore rule whose attribute has a value containing its pattern, or
+    None."""
+    values = {name.lower(): found for name, found in ad.items()}
+    for rule in config["IGNORE_RULES"]:
+        for value in values.get(rule["attribute"].lower(), []):
+            if rule["regex"].search(unicodedata.normalize("NFC", value)):
+                return rule
+    return None
+
+
+def feide_people_rule_text(rule: dict[str, Any]) -> str:
+    """Takes an ignore rule; returns how log lines name it."""
+    return "ignore file line %d (%s:%s)" % (rule["line"], rule["attribute"], rule["pattern"])
 
 
 def feide_people_clean_account(text: str) -> Optional[str]:
@@ -323,8 +411,8 @@ def feide_people_clean_account(text: str) -> Optional[str]:
 
 def feide_people_is_person(config: Config, account: str) -> bool:
     """Takes an sAMAccountName; returns True when it matches the account
-    pattern in full and is not on the blocklist."""
-    return config["ACCOUNT_RE"].fullmatch(account) is not None and account.lower() not in config["BLOCKLIST"]
+    pattern in full."""
+    return config["ACCOUNT_RE"].fullmatch(account) is not None
 
 
 def feide_people_filetime(value: str) -> Optional[datetime.datetime]:
@@ -339,28 +427,30 @@ def feide_people_filetime(value: str) -> Optional[datetime.datetime]:
     return FEIDE_PEOPLE_FILETIME_EPOCH + datetime.timedelta(microseconds=ticks // 10)
 
 
-def feide_people_excluded_reason(ad: AdAttrs) -> Optional[str]:
+def feide_people_excluded_reason(config: Config, ad: AdAttrs) -> Optional[str]:
     """Takes the Active Directory attributes of a person; returns why the
-    account must not reach FEIDE (disabled, "skjulmeg" in info, "Ekstern
-    bruker" in description, an accountExpires date that has passed, or the
-    placeholder phone number in mobile or telephoneNumber), or None."""
+    account must not reach FEIDE (disabled, an accountExpires date that has
+    passed, or a rule of the ignore file), or None."""
     try:
         control = int(feide_people_first(ad, "userAccountControl") or "0")
     except ValueError:
         control = 0
     if control & FEIDE_PEOPLE_UAC_DISABLED:
         return "account disabled"
-    if any(FEIDE_PEOPLE_HIDE_MARKER in value.lower() for value in ad.get("info", [])):
-        return "marked skjulmeg"
-    if any(FEIDE_PEOPLE_EXTERNAL_MARKER in value.lower() for value in ad.get("description", [])):
-        return "external user"
     expires = feide_people_filetime(feide_people_first(ad, "accountExpires") or "0")
     if expires is not None and expires <= datetime.datetime.now(datetime.timezone.utc):
         return "account expired " + expires.date().isoformat()
-    for name in ("mobile", "telephoneNumber"):
-        if any(value.strip() == FEIDE_PEOPLE_PLACEHOLDER_PHONE for value in ad.get(name, [])):
-            return "placeholder phone number in " + name
+    rule = feide_people_ignored_by(config, ad)
+    if rule is not None:
+        return feide_people_rule_text(rule)
     return None
+
+
+def feide_people_log_ignored(config: Config, counts: dict[int, int]) -> None:
+    """Takes the number of accounts each ignore rule left out of a search
+    over all people, by line; logs them on one IGNORED line, 0 included."""
+    parts = ["%s=%d" % (feide_people_rule_text(rule), counts.get(rule["line"], 0)) for rule in config["IGNORE_RULES"]]
+    feide_people_log("IGNORED " + (", ".join(parts) if parts else "no rules"))
 
 
 def feide_people_filtered(operation: str, account: str, request: Request, reason: str) -> None:
@@ -375,7 +465,7 @@ def feide_people_filtered(operation: str, account: str, request: Request, reason
 #   ("eq", attr, value) ("ge", attr, value) ("le", attr, value)
 #   ("approx", attr, value) ("present", attr)
 #   ("sub", attr, initial, [any, ...], final)
-#   ("const", True | False | None)   slapd's (?=true), (?=false), (?=undefined)
+#   ("const", True | False | None)   (?=true), (?=false), (?=undefined) of slapd
 #   ("unknown",)                     extensible match, never true here
 # ---------------------------------------------------------------------------
 
@@ -462,7 +552,7 @@ def feide_people_filter_item(item: str) -> FilterTree:
 
 def feide_people_filter_matches(tree: FilterTree, entry: Entry) -> Optional[bool]:
     """Takes a parsed filter and an entry; returns True, False or None
-    (undefined), as LDAP's three-valued filter logic requires."""
+    (undefined), as the three-valued filter logic of LDAP requires."""
     kind = tree[0]
     if kind == "and":
         results = [feide_people_filter_matches(child, entry) for child in tree[1]]
@@ -777,7 +867,7 @@ def feide_people_ad_search(config: Config, ad_filter: Optional[str], limit: int,
         control =SimplePagedResultsControl(True, size=FEIDE_PEOPLE_PAGE_SIZE, cookie=b"")
         count = 0
         while True:
-            msgid = conn.search_ext(config["AD_BASE_DN"], ldap.SCOPE_SUBTREE, search_filter, FEIDE_PEOPLE_AD_ATTRS, serverctrls=[control])
+            msgid = conn.search_ext(config["AD_BASE_DN"], ldap.SCOPE_SUBTREE, search_filter, config["AD_ATTRS"], serverctrls=[control])
             _, results, _, server_controls = conn.result3(msgid)
             for dn, attrs in results:
                 if dn is None:
@@ -888,7 +978,7 @@ def feide_people_result(code: int, matched: str = "", info: str = "") -> str:
     """Takes a result code, a matched DN and a message; returns the RESULT
     block slapd expects. Raises ValueError for a code this program does not
     use, and drops line breaks from matched and info so they cannot break
-    the block. slapd's str2result keeps everything after the colon of the
+    the block. str2result in slapd keeps everything after the colon of the
     matched and info lines, a space included, so no space follows it.
     Every result is logged, so what slapd was told can be read from the
     log and not only from the client. The block ends with a blank line:
@@ -959,7 +1049,7 @@ def feide_people_search(config: Config, request: Request, write: Callable[[str],
         if ad is None:
             feide_people_filtered("SEARCH", uid, request, "no such account")
             return FEIDE_PEOPLE_LDAP_NO_SUCH_OBJECT, config["PEOPLE_DN"], 0
-        reason = feide_people_excluded_reason(ad)
+        reason = feide_people_excluded_reason(config, ad)
         if reason is not None:
             feide_people_filtered("SEARCH", uid, request, reason)
             return FEIDE_PEOPLE_LDAP_NO_SUCH_OBJECT, config["PEOPLE_DN"], 0
@@ -976,12 +1066,16 @@ def feide_people_search(config: Config, request: Request, write: Callable[[str],
             count += 1
             write(feide_people_ldif(dn, entry))
     if users:
+        ignored: dict[int, int] = {}
         for ad in feide_people_ad_search(config, ad_filter, 0):
             account = feide_people_first(ad, "sAMAccountName") or ""
             if not feide_people_is_person(config, account):
                 feide_people_filtered("SEARCH", account, request, "not a person")
                 continue
-            reason = feide_people_excluded_reason(ad)
+            reason = feide_people_excluded_reason(config, ad)
+            rule = feide_people_ignored_by(config, ad)
+            if rule is not None and reason == feide_people_rule_text(rule):
+                ignored[rule["line"]] = ignored.get(rule["line"], 0) + 1
             if reason is not None:
                 feide_people_filtered("SEARCH", account, request, reason)
                 continue
@@ -992,6 +1086,8 @@ def feide_people_search(config: Config, request: Request, write: Callable[[str],
             if limit > 0 and count > limit:
                 return FEIDE_PEOPLE_LDAP_SIZELIMIT_EXCEEDED, "", count - 1
             write(feide_people_ldif(*built))
+        if ad_filter is None:
+            feide_people_log_ignored(config, ignored)
     return FEIDE_PEOPLE_LDAP_SUCCESS, "", count
 
 
@@ -1022,7 +1118,7 @@ def feide_people_bind(config: Config, request: Request) -> int:
     if ad is None:
         feide_people_filtered("BIND", uid, request, "no such account")
         return FEIDE_PEOPLE_LDAP_INVALID_CREDENTIALS
-    reason = feide_people_excluded_reason(ad)
+    reason = feide_people_excluded_reason(config, ad)
     if reason is not None:
         feide_people_filtered("BIND", uid, request, reason)
         return FEIDE_PEOPLE_LDAP_INVALID_CREDENTIALS
@@ -1030,7 +1126,7 @@ def feide_people_bind(config: Config, request: Request) -> int:
 
 
 def feide_people_read_request(rfile: Any) -> tuple[str, Request]:
-    """Takes the socket's read side; returns (command, {field: value}). The
+    """Takes the read side of the socket; returns (command, {field: value}). The
     cred value is kept byte for byte. Raises feide_people_bad_request for a
     line longer than FEIDE_PEOPLE_MAX_LINE."""
     first = rfile.readline(FEIDE_PEOPLE_MAX_LINE + 1)
@@ -1052,7 +1148,7 @@ def feide_people_read_request(rfile: Any) -> tuple[str, Request]:
 
 
 def feide_people_peer_address(peername: str) -> Optional[str]:
-    """Takes slapd's peername ("IP=1.2.3.4:5678" or "IP=[2001:db8::1]:5678");
+    """Takes the peername slapd sends ("IP=1.2.3.4:5678" or "IP=[2001:db8::1]:5678");
     returns the address alone, or None for anything else (a Unix socket
     path, or nothing)."""
     if not peername.startswith("IP="):

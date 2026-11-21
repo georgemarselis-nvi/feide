@@ -1,0 +1,75 @@
+# compose.yaml
+#
+# Starts the FEIDE proxy with everything it needs from the host:
+#
+#   docker compose up
+#
+# The image is built from the Dockerfile on every start; unchanged layers
+# come from the build cache. Every file below is mounted read-only and must
+# exist on the host: a missing one stops the start instead of turning into
+# an empty directory.
+#
+#   /etc/feide/env                   written by scripts/orchestrator.sh
+#   /etc/krb5.keytab                 machine keytab from scripts/join-domain.sh,
+#                                    for AD_BIND_METHOD=keytab
+#   /etc/pki/tls/certs/feide.crt     LDAPS certificate with its chain
+#   /etc/pki/tls/private/feide.key   its key, ldap:ldap, mode 0400
+#   /etc/pki/tls/certs/ad-ca.crt     CA of the Active Directory LDAPS certificate
+#   /dev/log                         syslog socket of the host, which slapd logs to
+#
+# The ignore file (/etc/feide/ignore) is built into the image with the
+# rules of NVI. Another organisation mounts its own over it by adding a
+# line like the others below.
+#
+# AD_BIND_METHOD=certificate needs the client certificate and key mounted
+# instead of the keytab; this file covers the keytab method only.
+
+services:
+  feide:
+    build: .
+    image: feide-ldap-proxy
+    pull_policy: build
+    container_name: feide
+    # The entrypoint loads the rate limit on 636 with nft, as root.
+    cap_add:
+      - NET_ADMIN
+    ports:
+      - "636:636"
+    logging:
+      driver: journald
+    volumes:
+      - type: bind
+        source: /etc/feide/env
+        target: /etc/feide/env
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/krb5.keytab
+        target: /etc/krb5.keytab
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/pki/tls/certs/feide.crt
+        target: /etc/pki/tls/certs/feide.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/pki/tls/private/feide.key
+        target: /etc/pki/tls/private/feide.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/pki/tls/certs/ad-ca.crt
+        target: /etc/pki/tls/certs/ad-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /dev/log
+        target: /dev/log
+        bind:
+          create_host_path: false

@@ -42,15 +42,20 @@ completion for them, installed once:
 
     cp scripts/feide_scanner.bash-completion /etc/bash_completion.d/feide_scanner
 
-Every account except some, comma separated full account names:
+Every account except some, comma separated:
 
     scripts/feide_scanner.py --uri ldap://dc01.example.no --exclude ab1234,ab5678
 
---exclude matches the CN of the DN, case ignored. A name that does not
-match --account-pattern, or that is not among the scanned accounts,
-stops the scanner with an error, so a typo never silently shows the
-account again. Like --only, it changes only what is printed; the state
-file still records every finding.
+--blocklist (space separated) and --exclude (comma separated) are
+shortcuts for the ignore file: each name becomes a rule for this run
+that matches the whole uid, case ignored, and the scanner prints a
+warning for it on standard error:
+
+    feide_check: internal ignore rule used, adding --exclude to rule: sAMAccountName:^ab1234$
+
+Like a rule of the file, it leaves the account out of the scan and the
+state file and gets its own IGNORED line. An account that is always left
+out belongs in the ignore file.
 
 --realm (example.no) and --base (DC=EXAMPLE,DC=NO) are derived from
 the host in --uri; pass them to override. --help lists every option.
@@ -76,9 +81,34 @@ The server type picks the defaults:
 ## What it checks
 
 The rules and where each comes from are in feide_scanner_rules.md.
---account-pattern and --blocklist leave out accounts that are not
-people (shared mailboxes, rooms, admin and service accounts) on either
-server type. The pattern must match the whole uid, case ignored.
+--account-pattern leaves out accounts that are not people (shared
+mailboxes, rooms, admin and service accounts) on either server type.
+The pattern must match the whole uid, case ignored.
+
+## The ignore file
+
+The scanner reads the same ignore file as feide_people.py,
+/etc/feide/ignore (or --ignore); the repository holds the rules of NVI
+in config/ignore. One rule per line, attribute:pattern: an account is
+left out when any value of that attribute contains the pattern, a
+regular expression, with case ignored. An account that matches the
+account pattern but is not a person goes in as sAMAccountName:^<name>$.
+
+An account the file matches is not checked and not written to the state
+file, because it never reaches FEIDE. The totals end with one IGNORED
+line per rule with the number of accounts it left out, 0 included, so a
+rule that hides nobody shows.
+
+For a pattern that is plain text, such as skjulmeg, the scanner also
+reports values that are close to it but do not contain it, such as
+"skulmeg" or "Skjul meg": feide_people.py does not match those, so the
+account reaches FEIDE. A pattern written as a regular expression, such
+as ^\+4700000000$, is not checked this way; writing a short pattern as
+a regular expression, for example ^ab$, keeps it out of the check.
+
+The file must exist, be owned by root and be writable by root alone, or
+the scanner stops. A bad line is printed as an ALARM on standard error
+and left out.
 
 ## Output
 
@@ -87,6 +117,7 @@ of accounts it applies to:
 
     <status>	<DN>	<attribute>	<message>	<value>
     TOTAL	<count>	<message>
+    IGNORED	<count>	<ignore file> line <n>, --blocklist or --exclude: <attribute>:<pattern>
 
 The status is empty for an open finding, EXCEPTED (followed by the
 reason after the value), INFO (information, not a failure: it does not
@@ -157,5 +188,3 @@ report also gives exit code 2; the report is still on stdout.
   proxy until it is given a way in.
 - Searches are paged, since Active Directory stops an unpaged search at
   1000 entries. Paging through the proxy (back-sock) has not been tested.
-- The required attribute list is not yet verified against the FEIDE
-  information model.

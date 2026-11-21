@@ -18,17 +18,23 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 #
-# Everything the container needs to know arrives at run time:
+# Start it with docker compose up: compose.yaml builds this image and
+# mounts what the container needs from the host at run time, read-only:
 #
 #   /etc/feide/env                   filled by scripts/orchestrator.sh on the host
 #   /etc/krb5.keytab                 machine keytab from scripts/join-domain.sh
 #   /etc/pki/tls/certs/feide.crt     LDAPS certificate with its chain
 #   /etc/pki/tls/private/feide.key   its key
 #   /etc/pki/tls/certs/ad-ca.crt     CA of the Active Directory LDAPS certificate
+#   /dev/log                         syslog socket of the host
 #
-# The container must be started with --cap-add NET_ADMIN: the entrypoint
-# starts as root, loads the rate limit on 636 (config/ratelimit.nft, at
-# most 100 new connections a second) and then runs as the ldap user.
+# The ignore file (config/ignore, the rules of NVI) is built into the image
+# at /etc/feide/ignore, owned by root; another organisation mounts its own
+# over it.
+#
+# compose.yaml adds NET_ADMIN: the entrypoint starts as root, loads the
+# rate limit on 636 (config/ratelimit.nft, at most 100 new connections a
+# second) and then runs as the ldap user.
 #
 # The entrypoint reads the env file, fills the slapd.conf template, prints the
 # settings it is running with, starts feide_people.py (which answers the
@@ -65,7 +71,7 @@ RUN /usr/bin/dnf install -y openldap-servers openldap-clients cyrus-sasl-gssapi 
 COPY --from=python-ldap /opt/python-ldap /usr/lib64/python3.14/site-packages/
 
 # Kerberos: feide_people.py runs as the ldap user and binds to Active
-# Directory over SASL GSSAPI as the machine account. The host's keytab is
+# Directory over SASL GSSAPI as the machine account. The keytab of the host is
 # mounted at /etc/krb5.keytab; the entrypoint, as root, copies it here
 # for the ldap user. With a client keytab set, libkrb5 fetches its own
 # ticket from the keytab and renews it; no kinit, no ccache to manage.
@@ -83,7 +89,7 @@ RUN /usr/bin/echo "$EDUPERSON_SHA256  /etc/openldap/schema/eduperson.schema" | /
 RUN /usr/bin/curl -fsSL -o /etc/openldap/schema/schac.schema "$SCHAC_URL"
 RUN /usr/bin/echo "$SCHAC_SHA256  /etc/openldap/schema/schac.schema" | /usr/bin/sha256sum -c -
 
-# eduOrg schema (from Stanford's public puppet ldap module, since REFEDS
+# eduOrg schema (from the public puppet ldap module of Stanford, since REFEDS
 # publishes none), the norEdu schema converted from the LDIF Sikt
 # delivered, plus the templates the entrypoint fills.
 COPY schema/eduorg.schema /etc/openldap/schema/eduorg.schema
@@ -93,6 +99,7 @@ COPY config/slapd.conf.template /etc/openldap/slapd.conf.template
 COPY config/ratelimit.nft /etc/nftables/feide-ratelimit.nft
 COPY scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY scripts/feide_people.py /usr/local/bin/feide_people.py
+COPY config/ignore /etc/feide/ignore
 
 # The distro unit starts slapd with cn=config; this image uses a
 # generated slapd.conf instead, so the default config tree is removed
@@ -101,8 +108,8 @@ RUN /usr/bin/rm -rf /etc/openldap/slapd.d
 RUN /usr/bin/mkdir -p /etc/feide /run/openldap
 RUN /usr/bin/chown -R ldap:ldap /etc/openldap /run/openldap
 RUN /usr/bin/chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/feide_people.py
-
-VOLUME ["/etc/feide"]
+RUN /usr/bin/chown root:root /etc/feide/ignore
+RUN /usr/bin/chmod 0644 /etc/feide/ignore
 
 EXPOSE 636
 

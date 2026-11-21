@@ -1,0 +1,27 @@
+# /etc/feide/ignore
+#
+# Accounts feide_people.py leaves out of FEIDE, even when they are people.
+# One rule per line, attribute:pattern, split on the first colon. An
+# account is ignored when any value of the attribute contains the pattern,
+# a Python regular expression, with case ignored. Any Active Directory
+# attribute may be named. Blank lines and lines starting with # are
+# skipped. A bad line is refused with an ALARM naming it.
+#
+# These are the rules of NVI, built into the image. Another organisation
+# mounts its own file over /etc/feide/ignore in compose.yaml.
+
+# The Active Directory administrator writes "skjulmeg" ("hide me") in
+# Notes on accounts that must not reach FEIDE.
+info:skjulmeg
+
+# External users must not log in to FEIDE.
+description:ekstern bruker
+
+# Support puts this placeholder number on hidden and disabled accounts
+# that have no real number.
+mobile:^\+4700000000$
+telephoneNumber:^\+4700000000$
+
+# Accounts that match FEIDE_PEOPLE_ACCOUNT_PATTERN but are not people,
+# one per line, anchored so that ab0001 does not also match ab00011:
+# sAMAccountName:^ab0001$

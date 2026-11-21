@@ -13,15 +13,15 @@ with the norEdu schema.
   and the egress address of the virtual machine has a PTR record; or
   the resolver has a resolvable name.
 - An organisational unit in Active Directory whose name is the
-  organisation's acronym (norEduOrgAcronym).
+  acronym of the organisation (norEduOrgAcronym).
 - The organisation registered in Brønnøysundregisteret with its web
   address (hjemmeside) filled in, so the organisation number can be found.
 - A publicly trusted certificate for the LDAPS hostname, renewed
   automatically (ACME) or by hand.
-- The CA certificate that issued the domain controllers' LDAPS
+- The CA certificate that issued the LDAPS
   certificates, obtained from the Active Directory administrators, not
   from the domain controllers over the network.
-- An AlmaLinux 9 virtual machine with Docker to run the container: a
+- An AlmaLinux 9 virtual machine with Docker and the Compose plugin to run the container: a
   network address the domain controllers can reach,
   outbound internet to brreg and the egress-IP services, inbound port 636
   open to the Sikt servers below:
@@ -122,10 +122,13 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
   person the old person's access. The four-digit VI pool holds 10000 numbers and
   about 3000 are used; it must be widened before it runs out.
 - Only people reach FEIDE. An account is a person when its sAMAccountName
-  matches FEIDE_PEOPLE_ACCOUNT_PATTERN and is not on
-  FEIDE_PEOPLE_ACCOUNT_BLOCKLIST; shared mailboxes, rooms, instruments, admin
-  and service accounts do not.
-- These accounts must not appear in FEIDE either, even when they are people:
+  matches FEIDE_PEOPLE_ACCOUNT_PATTERN; shared mailboxes, rooms, instruments,
+  admin and service accounts do not. An account that matches the pattern but
+  is not a person goes in the ignore file (below) as sAMAccountName:^<name>$.
+- These accounts must not appear in FEIDE either, even when they are people.
+  Disabled and expired accounts are built into the proxy; the rest are rules
+  in the ignore file, config/ignore, which the image carries at
+  /etc/feide/ignore:
   - disabled accounts. Otherwise, disabling an account stops the person from
     logging in at NVI but leaves them logging in to FEIDE services with the
     same credentials;
@@ -153,12 +156,12 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
   numbers go in otherMobile, in the same format.
 - Data that breaks the validator rules is fixed in Active Directory, never worked
   around in the proxy.
-- Active Directory carries no eduPerson or inetOrgPerson classes. In NVI's Active
-  Directory, cn holds the username and displayName is surname-first ("Marselis, George"). FEIDE
+- Active Directory carries no eduPerson or inetOrgPerson classes. In the Active
+  Directory of NVI, cn holds the username and displayName is surname-first ("Marselis, George"). FEIDE
   requires displayName and cn to hold the name as first name then last name, e.g.
-  "George Marselis". OpenLDAP's rwm overlay can rename attributes but cannot
+  "George Marselis". The rwm overlay of OpenLDAP can rename attributes but cannot
   change their values, so slapd hands every request under ou=people to a
-  Python program (scripts/feide_people.py, over OpenLDAP's back-sock) which
+  Python program (scripts/feide_people.py, over the back-sock backend of OpenLDAP) which
   reads Active Directory and builds the eduPerson and inetOrgPerson entry.
   The same program lowercases eduPersonPrincipalName and turns "å", "æ", "ø"
   and "ö" in uid and mail into "a", "ae", "o" and "o", since FEIDE takes those
@@ -166,7 +169,7 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
 
 ### Implementation
 
-- NVI's public certificates come from TrustZone over ACME, issued by GlobalSign.
+- The public certificates of NVI come from TrustZone over ACME, issued by GlobalSign.
 - Two-factor authentication is mandatory.
 - Some attributes have no source in Active Directory. eduPersonAffiliation is one:
   every NVI employee carries the same two values, member and employee, so nothing
@@ -176,21 +179,23 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
   is set by hand in the env file (NOREDUORGSCHEMAVERSION, currently 2.0) and used for the
   organisation entry at startup.
 - No text from a request reaches Active Directory. The proxy fetches people with
-  a fixed filter and evaluates Sikt's filter itself. An account name taken from a
+  a fixed filter and evaluates the filter Sikt sent itself. An account name taken from a
   request (a uid in a filter, a search base or a bind DN) is accepted only when it
   holds letters, digits, ".", "-" and "_" and matches the account pattern; it is
-  then rebuilt from the program's own character list, and only the rebuilt name
+  then rebuilt from the character list of the program, and only the rebuilt name
   is sent to Active Directory. The bind password is the one value passed on as
   sent, since Active Directory has to check it.
 
 
 ## Operation
 
-The logs stay in the virtual machine's journal. The certificate and key are
+The logs stay in the journal of the virtual machine. The certificate and key are
 placed on the virtual machine by hand and mounted into the container.
 
-The container holds no configuration of its own. At start it reads these
-files from the virtual machine, mounted into it one by one:
+Start the proxy with `docker compose up` in the repository. compose.yaml
+builds the image, adds NET_ADMIN, publishes 636, sets the journald log
+driver and mounts these files from the virtual machine, read-only. A file
+that is missing on the virtual machine stops the start.
 
 - /etc/feide/env: the settings orchestrator.sh discovered and wrote on the
   virtual machine (domain, organisation number, Active Directory server, Sikt
@@ -216,12 +221,22 @@ files from the virtual machine, mounted into it one by one:
   the key is ldap:ldap, mode 0400; the kickstart of the virtual machine sets that.
 - /etc/pki/tls/certs/ad-ca.crt: the CA that signed the Active Directory
   LDAPS certificate.
-- /dev/log: the virtual machine's syslog socket, which slapd logs to.
-  Mounted with --mount, not -v, so a missing socket stops the start
-  instead of turning into an empty directory.
+- /dev/log: the syslog socket of the virtual machine, which slapd logs to.
 
-The container runs with --log-driver journald, so everything it logs ends
-up in the virtual machine's journal with readable timestamps:
+compose.yaml covers AD_BIND_METHOD=keytab. With certificate, the client
+certificate and key replace the keytab line in compose.yaml.
+
+The ignore file is built into the image at /etc/feide/ignore from
+config/ignore, which holds the rules of NVI. One rule per line,
+attribute:pattern: an account is left out of FEIDE when any value of that
+Active Directory attribute contains the pattern, a regular expression, with
+case ignored. Another organisation writes its own file, owned by root, and
+mounts it over /etc/feide/ignore with one more line in compose.yaml. A bad
+line is skipped and logged as an ALARM. Every search over all people logs
+one IGNORED line with the number of accounts each rule left out.
+
+Everything the container logs ends up in the journal of the virtual machine
+with readable timestamps:
 journalctl -t slapd for slapd, journalctl CONTAINER_NAME=<name> for the
 rest.
 
@@ -230,7 +245,7 @@ the credentials and the CA the requests use, and log whether it was found. Set
 FEIDE_PEOPLE_STARTUP_ACCOUNT in the env file to turn it on; a missing account
 or a failed lookup is one ALARM line and the proxy keeps running.
 
-Once slapd is up, the container can ask Sikt's LDAP connection test tool to
+Once slapd is up, the container can ask the LDAP connection test tool of Sikt to
 check it from the outside and log the answer: reachable, TLS accepted,
 account found. Sikt has no API for the tool yet (feature request registered
 with Sikt on 2026-11-10, ticket 560929), so the call runs only when

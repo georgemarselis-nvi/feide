@@ -41,7 +41,7 @@
 # ldap:ldap, mode 0400.
 #
 # The container starts as root only to load the rate limit on 636
-# (ratelimit.nft, which needs NET_ADMIN: docker run --cap-add NET_ADMIN)
+# (ratelimit.nft, which needs NET_ADMIN, added in compose.yaml)
 # and, when it is mounted, to copy the machine keytab (/etc/krb5.keytab),
 # readable by root alone, to a copy the ldap user can read. It then runs
 # itself again as the ldap user for everything else.
@@ -50,15 +50,15 @@
 # reads it straight from the mount, so on the host it is ldap:ldap,
 # mode 0400; the kickstart of the host sets that.
 #
-# slapd logs through syslog to the host's /dev/log (docker run --mount
-# type=bind,source=/dev/log,target=/dev/log), and the container runs
-# with --log-driver journald, so slapd, feide_people.py and this script
-# all end up in the host's journal with readable timestamps. slapd's own
-# stderr output carries its time as a hexadecimal Unix timestamp and
+# slapd logs through syslog to /dev/log of the host (mounted in
+# compose.yaml), and compose.yaml sets the journald log driver for the
+# container, so slapd, feide_people.py and this script
+# all end up in the journal of the host with readable timestamps. The stderr output
+# of slapd itself carries its time as a hexadecimal Unix timestamp and
 # cannot be formatted, so it is not used.
 #
 # After slapd is up, and only when SIKT_TEST_URL is set in the env file,
-# the proxy asks Sikt's LDAP test tool to check it from the outside:
+# the proxy asks the LDAP test tool of Sikt to check it from the outside:
 # reachable, TLS accepted, account found. Sikt has no such API yet
 # (feature request registered 2026-11-10), so the call is written
 # against the request: GET <SIKT_TEST_URL>?host=<LDAP_HOSTNAME>&account=
@@ -68,7 +68,7 @@
 #
 # Certificates follow the AlmaLinux layout: certificates in
 # /etc/pki/tls/certs, keys in /etc/pki/tls/private. Each file is mounted
-# on its own, so the image's CA bundle in /etc/pki/tls/certs stays
+# on its own, so the CA bundle of the image in /etc/pki/tls/certs stays
 # visible.
 
 set -eu
@@ -109,6 +109,7 @@ entrypoint_load_env() {
 		certificate) entrypoint_require AD_CLIENT_ACCOUNT ;;
 		*) entrypoint_fail "AD_BIND_METHOD in $ENTRYPOINT_ENV_FILE is neither keytab nor certificate: $AD_BIND_METHOD" ;;
 	esac
+	[[ -z "${FEIDE_PEOPLE_ACCOUNT_BLOCKLIST:-}" ]] || entrypoint_fail "FEIDE_PEOPLE_ACCOUNT_BLOCKLIST in $ENTRYPOINT_ENV_FILE is no longer read; move each name into the ignore file as sAMAccountName:^<name>$ and remove the variable"
 }
 
 # Takes a domain, prints its base DN: dfo.no -> dc=dfo,dc=no
@@ -126,7 +127,6 @@ entrypoint_derive() {
 	FEIDE_PEOPLE_SOCKET=$ENTRYPOINT_PEOPLE_SOCKET
 	FEIDE_PEOPLE_AD_CA=$ENTRYPOINT_AD_CA
 	export BASE_DN AD_BASE_DN DC DOMAIN NAVN ORGANISASJONSNUMMER NOREDUORGACRONYM NOREDUORGSCHEMAVERSION AD_SERVER SIKT_BIND_DN ORG_MAIL EDUPERSONAFFILIATION FEIDE_PEOPLE_ACCOUNT_PATTERN FEIDE_PEOPLE_SIKT_ADDRESSES FEIDE_PEOPLE_SOCKET FEIDE_PEOPLE_AD_CA
-	export FEIDE_PEOPLE_ACCOUNT_BLOCKLIST="${FEIDE_PEOPLE_ACCOUNT_BLOCKLIST:-}"
 	export FEIDE_PEOPLE_STARTUP_ACCOUNT="${FEIDE_PEOPLE_STARTUP_ACCOUNT:-}"
 	export AD_BIND_METHOD
 	if [[ "$AD_BIND_METHOD" == certificate ]]; then
@@ -173,9 +173,6 @@ entrypoint_summary() {
 	entrypoint_show AD_BASE_DN "$AD_BASE_DN"
 	entrypoint_show SIKT_BIND_DN "$SIKT_BIND_DN"
 	entrypoint_show FEIDE_PEOPLE_ACCOUNT_PATTERN "$FEIDE_PEOPLE_ACCOUNT_PATTERN"
-	for account in $FEIDE_PEOPLE_ACCOUNT_BLOCKLIST; do
-		entrypoint_show FEIDE_PEOPLE_ACCOUNT_BLOCKLIST "$account"
-	done
 	for affiliation in $EDUPERSONAFFILIATION; do
 		entrypoint_show EDUPERSONAFFILIATION "$affiliation"
 	done
@@ -220,7 +217,7 @@ entrypoint_start_people() {
 	entrypoint_fail "feide_people.py did not open $ENTRYPOINT_PEOPLE_SOCKET"
 }
 
-# Asks Sikt's LDAP test tool to check the proxy from the outside and
+# Asks the LDAP test tool of Sikt to check the proxy from the outside and
 # logs the three answers. Runs in the background after slapd starts,
 # waits for slapd to listen, and only logs: an ALARM line on any
 # failure, never an exit. Skipped when SIKT_TEST_URL is unset.

@@ -5,8 +5,8 @@ How to run the scanner is in feide_scanner.md.
 
 ## FEIDE validator rules
 
-From NVI's error list in the FEIDE customer portal, retrieved
-20.09.2026 22:01, with Sikt's answer on phone numbers of 15.10.2026.
+From the error list of NVI in the FEIDE customer portal, retrieved
+20.09.2026 22:01, with the answer of Sikt on phone numbers of 15.10.2026.
 Checked on Active Directory and OpenLDAP.
 
 1. eduPersonPrincipalName: lower case only. Not checked on Active
@@ -33,8 +33,9 @@ Directory and OpenLDAP.
    postalAddress.
 8. mail: ASCII only.
 9. cn, sn, givenName, displayName, mail and eduPersonPrincipalName must
-   be present. This list is not yet verified against the FEIDE
-   information model.
+   be present. These are the mandatory attributes of FEIDE that come
+   from Active Directory data; norEduPersonLegalName is built from
+   givenName and sn. The others are hardwired in the proxy.
 10. No two accounts share a uid or an eduPersonPrincipalName, since
     FEIDE would see them as one person.
 11. eduPersonOrgUnitDN and eduPersonPrimaryOrgUnitDN must resolve to
@@ -44,18 +45,18 @@ Directory and OpenLDAP.
 
 ## Active Directory rules
 
-NVI's own rules for the data in Active Directory. Checked on Active
+The rules NVI set for the data in Active Directory. Checked on Active
 Directory only.
 
 12. Disabled accounts are not checked unless --include-disabled, since
     they never reach FEIDE.
-13. An account whose info (Notes) field contains "skjulmeg" ("hide me")
-    must not reach FEIDE. The Active Directory administrator keeps the
-    marker on purpose, so the account is not reported and gets no other
-    checks. A marker with anything besides exactly "skjulmeg" is reported.
-14. An account whose description contains "Ekstern bruker" belongs to
-    an external user, who must not log in to FEIDE. It is reported and
-    gets no other checks.
+13. An account the ignore file matches does not reach FEIDE, so it is
+    not checked; it is counted on the IGNORED line of its rule. For NVI
+    that covers "skjulmeg" ("hide me") in info (Notes), "Ekstern bruker"
+    in description and the placeholder +4700000000 in mobile or
+    telephoneNumber (feide_scanner.md, The ignore file).
+14. No longer used: "Ekstern bruker" is a rule of the ignore file
+    (rule 13).
 15. mobile and telephoneNumber are both filled in when an account is
     created; a missing one is reported.
 16. telephoneNumber and otherMobile follow the same format as mobile
@@ -71,14 +72,14 @@ Directory only.
     not a failure. INFO lines do not count in the exit code and are not
     written to the state file; once the date passes, the account is
     reported under this rule.
-20. An info (Notes) field that does not contain "skjulmeg" but holds
-    something close to it is reported, since the proxy matches the
-    marker exactly and the account reaches FEIDE. Close means at most
-    two letter changes away, after lower-casing and dropping everything
-    but letters, for a word, two neighbouring words joined, or the
-    whole value: "skulmeg", "skjul meg", "Skjul-Meg". It is printed with
-    the other skjulmeg findings. A word that is close by chance goes in
-    the exceptions file.
+20. A value that does not contain a plain-text pattern of the ignore
+    file but holds something close to it is reported, since
+    feide_people.py does not match it and the account reaches FEIDE. Close means at most two letter changes away, after
+    lower-casing and dropping everything but letters, for a word, two
+    neighbouring words joined, or the whole value: "skulmeg", "skjul
+    meg", "Skjul-Meg" for skjulmeg. These findings are printed last. A
+    word that is close by chance goes in the exceptions file. Checked
+    on either server type.
 
 ## Exceptions
 
@@ -89,5 +90,7 @@ reported as EXCEPTED instead of as a finding, until that date.
 ## Which accounts are people
 
 On either server type, --account-pattern (a regular expression the
-whole uid must match, case ignored) and --blocklist leave out shared
-mailboxes, rooms, admin and service accounts.
+whole uid must match, case ignored) leaves out shared mailboxes, rooms,
+admin and service accounts. A single account that matches the pattern
+but is not a person goes in the ignore file as sAMAccountName:^<name>$,
+or for one run in --blocklist or --exclude.
