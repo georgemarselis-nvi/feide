@@ -42,7 +42,8 @@
 # LDAPS only.
 #
 # AlmaLinux 9 does not ship openldap-servers in its own repositories; it
-# comes from EPEL 9, which is why EPEL is enabled below.
+# comes from EPEL 9, which is why EPEL is enabled below. The epel-release
+# package that enables it comes from the AlmaLinux extras repository.
 
 # First stage: python-ldap has no package for Python 3.14, so it is
 # compiled here. Only the result is copied into the image below; the
@@ -63,7 +64,7 @@ LABEL org.opencontainers.image.description="OpenLDAP proxy presenting Active Dir
 LABEL org.opencontainers.image.source="https://github.com/georgemarselis-nvi/feide"
 LABEL org.opencontainers.image.licenses="GPL-3.0-or-later"
 
-RUN /usr/bin/dnf install -y https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.rpm
+RUN /usr/bin/dnf install -y epel-release
 RUN /usr/bin/dnf install -y openldap-servers openldap-clients cyrus-sasl-gssapi krb5-workstation gettext python3.14 nftables util-linux && /usr/bin/dnf clean all
 
 # python-ldap and its pyasn1 dependencies, compiled for Python 3.14 in the
