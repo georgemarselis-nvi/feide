@@ -109,7 +109,6 @@ entrypoint_load_env() {
 		certificate) entrypoint_require AD_CLIENT_ACCOUNT ;;
 		*) entrypoint_fail "AD_BIND_METHOD in $ENTRYPOINT_ENV_FILE is neither keytab nor certificate: $AD_BIND_METHOD" ;;
 	esac
-	[[ -z "${FEIDE_PEOPLE_ACCOUNT_BLOCKLIST:-}" ]] || entrypoint_fail "FEIDE_PEOPLE_ACCOUNT_BLOCKLIST in $ENTRYPOINT_ENV_FILE is no longer read; move each name into the ignore file as sAMAccountName:^<name>$ and remove the variable"
 }
 
 # Takes a domain, prints its base DN: dfo.no -> dc=dfo,dc=no

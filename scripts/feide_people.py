@@ -74,8 +74,6 @@
 # ALARM line naming the line, and the rest of the file is used. A search
 # over all people logs one IGNORED line with the number of accounts each
 # rule ignored, 0 included, so a misspelt attribute name shows.
-# FEIDE_PEOPLE_ACCOUNT_BLOCKLIST is no longer read; when it is set, the
-# program stops and says to move the names into the ignore file.
 #
 # Only the system user in SIKT_BIND_DN may search. slapd sends the bound DN
 # with every request (extensions binddn); any other search is refused before
@@ -325,9 +323,6 @@ def feide_people_config() -> Config:
     config["PEOPLE_DN_NORMALIZED"] = feide_people_normalize_dn(config["PEOPLE_DN"])
     config["BASE_DN_NORMALIZED"] = feide_people_normalize_dn(config["BASE_DN"])
     config["SIKT_BIND_DN_NORMALIZED"] = feide_people_normalize_dn(config["SIKT_BIND_DN"])
-    if os.environ.get("FEIDE_PEOPLE_ACCOUNT_BLOCKLIST", "").strip():
-        feide_people_log("FEIDE_PEOPLE_ACCOUNT_BLOCKLIST is no longer read; move each name into the ignore file as sAMAccountName:^<name>$ and remove the variable from the env file")
-        sys.exit(1)
     config["IGNORE_FILE"] = os.environ.get("FEIDE_PEOPLE_IGNORE_FILE", "") or FEIDE_PEOPLE_IGNORE_FILE
     config["IGNORE_RULES"] = feide_people_load_ignore(config["IGNORE_FILE"])
     known = {name.lower() for name in FEIDE_PEOPLE_AD_ATTRS}
