@@ -59,7 +59,7 @@ RUN /usr/bin/python3.14 -m pip install --no-cache-dir --require-hashes --target 
 # Second stage: the image itself.
 FROM docker.io/library/almalinux:9
 
-LABEL org.opencontainers.image.title="feide-ldap-proxy"
+LABEL org.opencontainers.image.title="feide-in-a-box"
 LABEL org.opencontainers.image.description="OpenLDAP proxy presenting Active Directory to FEIDE with the norEdu schema"
 LABEL org.opencontainers.image.source="https://github.com/georgemarselis-nvi/feide"
 LABEL org.opencontainers.image.licenses="GPL-3.0-or-later"

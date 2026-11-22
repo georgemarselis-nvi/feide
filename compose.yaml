@@ -27,7 +27,7 @@
 services:
   feide:
     build: .
-    image: feide-ldap-proxy
+    image: localhost/feide-in-a-box
     pull_policy: build
     container_name: feide
     # The entrypoint loads the rate limit on 636 with nft, as root.

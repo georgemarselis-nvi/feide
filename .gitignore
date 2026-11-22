@@ -1,3 +1,4 @@
 build-*.log
 log/
 feide.template
+.env
