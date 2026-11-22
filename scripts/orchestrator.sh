@@ -25,6 +25,9 @@
 # start is silent. This is what makes brreg-lookup's interactive menu
 # acceptable: the operator answers it once.
 #
+# config/env-template lists every value below with a comment; copy it to
+# /etc/feide/env to start. An empty value counts as missing.
+#
 # Values, in the order they are resolved:
 #
 #   DOMAIN                  discover-domain.sh, from the egress address
@@ -64,6 +67,11 @@
 #                           feide_people.py looks up in Active Directory
 #                           at start, ALARM when missing. Required before
 #                           production
+#   DISABLE_SIKT_ADDRESS_CHECKING
+#                           optional, set by hand; true answers requests
+#                           from any address, for testing during
+#                           development. false or absent keeps the check.
+#                           Must be false in production
 #   AD_BIND_METHOD          how feide_people.py authenticates to Active
 #                           Directory: keytab (the machine keytab of a
 #                           host joined to the domain) or certificate (a

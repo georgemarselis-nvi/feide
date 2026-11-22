@@ -200,7 +200,9 @@ that is missing on the virtual machine stops the start.
 - /etc/feide/env: the settings orchestrator.sh discovered and wrote on the
   virtual machine (domain, organisation number, Active Directory server, Sikt
   addresses and the rest). The entrypoint refuses to start if any value is
-  missing.
+  missing. config/env-template lists every setting with a comment: copy it
+  to /etc/feide/env, set the values marked "set by hand" and run
+  orchestrator.sh for the rest.
 - /etc/krb5.keytab: the machine keytab from join-domain.sh, used for the
   Kerberos bind to Active Directory when AD_BIND_METHOD in the env file is
   keytab, the default.
@@ -244,6 +246,13 @@ At start, feide_people.py can look up one account in Active Directory with
 the credentials and the CA the requests use, and log whether it was found. Set
 FEIDE_PEOPLE_STARTUP_ACCOUNT in the env file to turn it on; a missing account
 or a failed lookup is one ALARM line and the proxy keeps running.
+
+For testing from a machine that is not a Sikt server, set
+DISABLE_SIKT_ADDRESS_CHECKING=true in the env file. feide_people.py then
+answers requests from any address, logs each one from outside
+FEIDE_PEOPLE_SIKT_ADDRESSES as an ALARM line and logs one ALARM line at start.
+Only the system user in SIKT_BIND_DN may still search. Set it back to false,
+or remove it, before production.
 
 Once slapd is up, the container can ask the LDAP connection test tool of Sikt to
 check it from the outside and log the answer: reachable, TLS accepted,
