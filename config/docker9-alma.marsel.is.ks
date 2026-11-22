@@ -6,7 +6,7 @@
 # After roll, from molly:
 # ssh -o StrictHostKeyChecking=accept-new alma@docker9-alma.marsel.is
 # Roll, from molly:
-# /usr/bin/time /usr/bin/virt-install --connect qemu+ssh://3jane/system --name docker9-alma.marsel.is --memory 4096 --vcpus 2 --disk pool=default,size=40,format=qcow2 --location https://repo.almalinux.org/almalinux/9.8/BaseOS/x86_64/os/ --os-variant almalinux9 --boot uefi --network bridge=br-eno2,model=e1000 --graphics none --console pty,target_type=serial --initrd-inject /home/gmarselis/src/pret-a-booter/docker9-alma.marsel.is.ks --extra-args="console=ttyS0,115200n8 inst.text inst.ks=file:/docker9-alma.marsel.is.ks" --wait=-1
+# /usr/bin/time /usr/bin/virt-install --connect qemu+ssh://3jane/system --name docker9-alma.marsel.is --memory 4096 --vcpus 2 --disk pool=default,size=40,format=qcow2 --location https://repo.almalinux.org/almalinux/9.8/BaseOS/x86_64/os/ --os-variant almalinux9 --boot uefi --network bridge=br-eno2,model=e1000 --graphics none --console pty,target_type=serial --initrd-inject /home/gmarselis/src/feide/config/docker9-alma.marsel.is.ks --extra-args="console=ttyS0,115200n8 inst.text inst.ks=file:/docker9-alma.marsel.is.ks" --wait=-1
 
 text
 reboot
