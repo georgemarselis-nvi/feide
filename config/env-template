@@ -1,0 +1,93 @@
+# config/env-template
+#
+# Every setting of /etc/feide/env, the file the FEIDE proxy reads at start.
+# scripts/orchestrator.sh fills in what it can look up and keeps what is
+# already there, so copy this file to /etc/feide/env, set the values
+# marked "set by hand" and run orchestrator.sh for the rest.
+#
+# Values are single quoted and on one line each; orchestrator.sh refuses
+# line breaks. An empty value means "not set". Where a default is given, an
+# empty value uses it.
+#
+# Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+# The organisation
+
+# Domain of the organisation; orchestrator.sh finds it from the egress
+# address (discover-domain.sh).
+DOMAIN=''
+# Name and organisation number from the Brønnøysund register;
+# orchestrator.sh looks them up from DOMAIN (brreg-lookup.sh).
+NAVN=''
+ORGANISASJONSNUMMER=''
+# Set by hand: the OU in Active Directory whose name is the acronym of the
+# organisation. orchestrator.sh reads NOREDUORGACRONYM from it.
+AD_OU_DN=''
+NOREDUORGACRONYM=''
+# Version of the norEdu* schema; default 2.0.
+NOREDUORGSCHEMAVERSION='2.0'
+# Set by hand: FEIDE contact addresses of the organisation, space separated.
+ORG_MAIL=''
+# Public name of the proxy; default ldap.<DOMAIN>.
+LDAP_HOSTNAME=''
+
+# Active Directory
+
+# First domain controller in the _ldap._tcp.dc._msdcs SRV record of DOMAIN;
+# orchestrator.sh finds it.
+AD_SERVER=''
+# Optional, set by hand: where people are searched in Active Directory,
+# for example OU=People,DC=example,DC=no. Empty means the whole domain.
+AD_BASE_DN=''
+# keytab (the machine keytab of a host joined to the domain) or certificate
+# (a client certificate from the Active Directory certificate authority);
+# default keytab.
+AD_BIND_METHOD='keytab'
+# Set by hand when AD_BIND_METHOD is certificate: the sAMAccountName the
+# client certificate is issued for.
+AD_CLIENT_ACCOUNT=''
+
+# People
+
+# Set by hand: which account names are people, a regular expression the
+# whole sAMAccountName must match, case ignored, for example ab[0-9]{4}.
+FEIDE_PEOPLE_ACCOUNT_PATTERN=''
+# Set by hand: the affiliations every person gets, space separated, for
+# example member employee.
+EDUPERSONAFFILIATION=''
+# Optional, set by hand: an account feide_people.py looks up in Active
+# Directory at start, with an ALARM line when it is missing. Required before
+# production.
+FEIDE_PEOPLE_STARTUP_ACCOUNT=''
+
+# Sikt
+
+# Set by hand: the Active Directory account Sikt logs in with.
+SIKT_ACCOUNT=''
+# uid=<SIKT_ACCOUNT>,ou=people,<base DN>; orchestrator.sh builds it.
+SIKT_BIND_DN=''
+# Addresses the servers of Sikt connect from, space separated;
+# orchestrator.sh fills in the list Sikt gave.
+FEIDE_PEOPLE_SIKT_ADDRESSES=''
+# true answers requests from any address, for testing during development;
+# each request from outside FEIDE_PEOPLE_SIKT_ADDRESSES is logged as an
+# ALARM. Must be false in production.
+DISABLE_SIKT_ADDRESS_CHECKING='false'
+# Optional, set by hand: the API of the LDAP connection test tool of Sikt,
+# called once at start. Sikt has no such API yet; empty skips the check.
+SIKT_TEST_URL=''
+# The account the test tool searches for; default feide.
+SIKT_TEST_ACCOUNT='feide'
