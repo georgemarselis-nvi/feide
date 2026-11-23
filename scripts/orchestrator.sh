@@ -97,6 +97,10 @@
 # number first, since a wrong number breaks service activation in the
 # FEIDE customer portal and is the first thing to check.
 #
+# Executed directly, it runs as root only: it writes the env file and
+# reads the machine keytab, both owned by root. Run by any other user, it
+# stops with a message to run it again with sudo.
+#
 # Usable two ways:
 #   - executed directly: fills the env file (first argument, default
 #     /etc/feide/env, where the container reads it)
@@ -118,6 +122,13 @@ orchestrator_usage() {
 	echo "usage: $0 [env-file]" >&2
 	echo "example: $0 /etc/feide/env" >&2
 	return 2
+}
+
+# Stops the run unless it runs as root.
+orchestrator_require_root() {
+	[[ $EUID -eq 0 ]] && return 0
+	echo "orchestrator: must run as root, since it writes $ORCHESTRATOR_ENV_FILE and reads the machine keytab $ORCHESTRATOR_KEYTAB. Run it again with sudo: sudo $0 $*" >&2
+	return 1
 }
 
 orchestrator_load_scripts() {
@@ -346,6 +357,7 @@ orchestrator() {
 orchestrator_main() {
 	[[ $# -le 1 ]] || { orchestrator_usage; exit 2; }
 	[[ $# -eq 1 ]] && ORCHESTRATOR_ENV_FILE="$1"
+	orchestrator_require_root "$@" || exit 1
 	orchestrator || exit 1
 }
 
