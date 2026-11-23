@@ -27,6 +27,10 @@
 # container to run again on every start: rejoining recreates the
 # machine account, so this script is provisioning, not runtime.
 #
+# After the join it runs realm deny --all. The host joins the domain only
+# for the machine keytab; no AD user has any business logging in to it.
+# Without it, which AD accounts may log in is left to AD.
+#
 # Requires: realmd, sssd-ad, sssd-tools, adcli.
 #
 # Usable two ways:
@@ -63,13 +67,20 @@ join_domain() {
 
 	/usr/sbin/realm join --client-software=sssd "$domain" || return 1
 
-	if [[ -f "$JOIN_DOMAIN_KEYTAB" ]]; then
-		echo "Join complete. Machine keytab at $JOIN_DOMAIN_KEYTAB."
-		echo "Mount this keytab into the container; do not run this script again unless the machine leaves and rejoins the domain."
-	else
+	if [[ ! -f "$JOIN_DOMAIN_KEYTAB" ]]; then
 		echo "$0: realm join reported success but $JOIN_DOMAIN_KEYTAB is missing" >&2
 		return 1
 	fi
+
+	# The join is for the keytab only: deny every AD account a login on
+	# this host.
+	if ! /usr/sbin/realm deny --all; then
+		echo "$0: realm deny --all failed; AD users can still log in to this host" >&2
+		return 1
+	fi
+
+	echo "Join complete. Machine keytab at $JOIN_DOMAIN_KEYTAB. Logins by AD users are denied."
+	echo "Mount this keytab into the container; do not run this script again unless the machine leaves and rejoins the domain."
 }
 
 join_domain_main() {
