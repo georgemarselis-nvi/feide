@@ -1,4 +1,4 @@
- config/env-template
+# config/env-template
 #
 # Every setting of /etc/feide/env, the file the FEIDE proxy reads at start.
 # scripts/orchestrator.sh fills in what it can look up and keeps what is
