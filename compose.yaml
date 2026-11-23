@@ -10,7 +10,7 @@
 # an empty directory.
 #
 #   /etc/feide/env                   written by scripts/orchestrator.sh
-#   /etc/krb5.keytab                 machine keytab from scripts/join-domain.sh,
+#   /etc/krb5.keytab                 machine keytab from scripts/join_domain.sh,
 #                                    for AD_BIND_METHOD=keytab
 #   /etc/pki/tls/certs/feide.crt     LDAPS certificate with its chain
 #   /etc/pki/tls/private/feide.key   its key, ldap:ldap, mode 0400

@@ -273,7 +273,7 @@ def feide_people_log(message: str) -> None:
     """Takes a message; writes it cleaned to standard error with the
     program name, flushed at once so lines from different threads do not
     wait in a buffer."""
-    print("feide_people: " + feide_people_log_clean(message), file=sys.stderr, flush=True)
+    print(sys.argv[0] + ": " + feide_people_log_clean(message), file=sys.stderr, flush=True)
 
 
 def feide_people_parse_args(argv: list[str]) -> argparse.Namespace:

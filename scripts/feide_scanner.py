@@ -231,15 +231,15 @@ def feide_check_load_ignore(path: str) -> list[IgnoreRule]:
         attribute = attribute.strip()
         pattern = unicodedata.normalize("NFC", pattern.strip())
         if not colon or not FEIDE_CHECK_ATTRIBUTE_RE.fullmatch(attribute):
-            print(f"feide_check: ALARM ignore file {path} line {number} refused: not attribute:pattern with a valid attribute name", file=sys.stderr)
+            print(f"{sys.argv[0]}: ALARM ignore file {path} line {number} refused: not attribute:pattern with a valid attribute name", file=sys.stderr)
             continue
         if not pattern:
-            print(f"feide_check: ALARM ignore file {path} line {number} refused: empty pattern", file=sys.stderr)
+            print(f"{sys.argv[0]}: ALARM ignore file {path} line {number} refused: empty pattern", file=sys.stderr)
             continue
         try:
             regex = re.compile(pattern, re.IGNORECASE)
         except re.error as error:
-            print(f"feide_check: ALARM ignore file {path} line {number} refused: the pattern does not compile: {error}", file=sys.stderr)
+            print(f"{sys.argv[0]}: ALARM ignore file {path} line {number} refused: the pattern does not compile: {error}", file=sys.stderr)
             continue
         plain = pattern.replace(" ", "")
         letters = feide_check_letters(pattern) if re.escape(plain) == plain else ""
@@ -255,7 +255,7 @@ def feide_check_flag_rules(args: argparse.Namespace) -> None:
     names += [("--exclude", name.strip()) for name in args.exclude.split(",") if name.strip()]
     for flag, name in names:
         pattern = "^" + re.escape(name) + "$"
-        print(f"feide_check: internal ignore rule used, adding {flag} to rule: {args.uid_attr}:{pattern}", file=sys.stderr)
+        print(f"{sys.argv[0]}: internal ignore rule used, adding {flag} to rule: {args.uid_attr}:{pattern}", file=sys.stderr)
         args.ignore_rules.append({"source": flag, "attribute": args.uid_attr, "pattern": pattern, "regex": re.compile(pattern, re.IGNORECASE), "letters": "", "count": 0})
 
 
@@ -708,7 +708,7 @@ def feide_check_report(findings: set[Finding], args: argparse.Namespace) -> int:
         try:
             feide_check_save_state(args.state, lines)
         except OSError as error:
-            print(f"feide_check: cannot save {args.state}: {error}", file=sys.stderr)
+            print(f"{sys.argv[0]}: cannot save {args.state}: {error}", file=sys.stderr)
             return 2
     return 1 if findings else 0
 
@@ -753,7 +753,7 @@ def feide_check_main(argv: list[str]) -> int:
     if args.mail_relay:
         reason = feide_check_mail_check(args.mail_relay)
         if reason is not None:
-            print(f"feide_check: mail relay {args.mail_relay} does not answer: {reason}", file=sys.stderr)
+            print(f"{sys.argv[0]}: mail relay {args.mail_relay} does not answer: {reason}", file=sys.stderr)
             return 2
     try:
         conn = feide_check_connect(args.uri)
@@ -763,7 +763,7 @@ def feide_check_main(argv: list[str]) -> int:
         findings = feide_check_scan(conn, args)
         conn.unbind_s()
     except ldap.LDAPError as error:
-        print(f"feide_check: {error}", file=sys.stderr)
+        print(f"{sys.argv[0]}: {error}", file=sys.stderr)
         return 2
     if not args.mail_relay:
         return feide_check_report(findings, args)
@@ -779,7 +779,7 @@ def feide_check_main(argv: list[str]) -> int:
     print(body, end="")
     reason = feide_check_mail_send(args, body)
     if reason is not None:
-        print(f"feide_check: mail relay {args.mail_relay} did not accept the report: {reason}", file=sys.stderr)
+        print(f"{sys.argv[0]}: mail relay {args.mail_relay} did not accept the report: {reason}", file=sys.stderr)
         return 2
     return code
 

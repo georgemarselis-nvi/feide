@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# discover-domain.sh
+# discover_domain.sh
 #
 # Find the organisation's domain (for schacHomeOrganization and the
 # FEIDE realm) from the network the host sits on, without trusting
@@ -47,7 +47,7 @@
 #
 # Usable two ways:
 #   - executed directly: prints the domain on stdout, exit 1 on failure
-#   - sourced ("source discover-domain.sh"): defines the functions below and
+#   - sourced ("source discover_domain.sh"): defines the functions below and
 #     does nothing else; the caller invokes discover_domain itself
 
 set -eu
@@ -69,7 +69,7 @@ discover_domain_egress_ip() {
 			echo "$ip"
 			return 0
 		fi
-		echo "discover-domain: no usable answer from $service, trying next" >&2
+		echo "${BASH_SOURCE[0]}: no usable answer from $service, trying next" >&2
 	done
 	return 1
 }
@@ -122,7 +122,7 @@ discover_domain() {
 
 	domain=$(echo "$domain" | /usr/bin/tr '[:upper:]' '[:lower:]')
 	if ! discover_domain_is_hostname "$domain"; then
-		echo "discover-domain: refusing '$domain': not a hostname" >&2
+		echo "${BASH_SOURCE[0]}: refusing '$domain': not a hostname" >&2
 		return 1
 	fi
 	echo "$domain"
@@ -132,7 +132,7 @@ discover_domain_main() {
 	if domain=$(discover_domain); then
 		echo "$domain"
 	else
-		echo "discover-domain: could not determine domain; no egress address, or no PTR and no resolvable resolver name" >&2
+		echo "${BASH_SOURCE[0]}: could not determine domain; no egress address, or no PTR and no resolvable resolver name" >&2
 		exit 1
 	fi
 }

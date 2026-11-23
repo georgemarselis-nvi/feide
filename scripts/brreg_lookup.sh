@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# brreg-lookup.sh
+# brreg_lookup.sh
 #
 # Look up an organisation in Enhetsregisteret by its domain and print
 # the organisation number and the legal name, one per line.
@@ -36,7 +36,7 @@
 # The output is plain text, not shell code: a name in the register can
 # hold any character, and the caller runs as root, so nothing here is
 # ever meant to be evaluated.
-#   - sourced ("source brreg-lookup.sh"): defines the functions below and
+#   - sourced ("source brreg_lookup.sh"): defines the functions below and
 #     does nothing else; the caller invokes brreg_lookup itself
 
 set -eu
@@ -60,7 +60,7 @@ brreg_lookup_fetch() {
 	case "$BRREG_LOOKUP_API" in
 		https://data.brreg.no/*) ;;
 		*)
-			echo "brreg-lookup: refusing BRREG_LOOKUP_API '$BRREG_LOOKUP_API': it must start with https://data.brreg.no/" >&2
+			echo "${BASH_SOURCE[0]}: refusing BRREG_LOOKUP_API '$BRREG_LOOKUP_API': it must start with https://data.brreg.no/" >&2
 			return 1
 			;;
 	esac
@@ -97,13 +97,13 @@ brreg_lookup_pretty_name() {
 brreg_lookup_fallback_by_name() {
 	keyword="$1"
 	fallback=$(brreg_lookup_fetch navn "$keyword") || {
-		echo "brreg-lookup: the name search at brreg failed" >&2
+		echo "${BASH_SOURCE[0]}: the name search at brreg failed" >&2
 		return 1
 	}
 
 	names=$(echo "$fallback" | /usr/bin/jq -r '._embedded.enheter[] | .organisasjonsnummer + "\t" + .navn')
 	if [[ -z "$names" ]]; then
-		echo "brreg-lookup: no matches for '$keyword' either" >&2
+		echo "${BASH_SOURCE[0]}: no matches for '$keyword' either" >&2
 		return 1
 	fi
 
@@ -115,13 +115,13 @@ brreg_lookup_fallback_by_name() {
 	# A pattern, not -ge: inside [[ ]] a number comparison evaluates its
 	# operands as arithmetic, which runs command substitutions in them.
 	if ! [[ "$choice" =~ ^[1-9][0-9]*$ ]]; then
-		echo "brreg-lookup: aborted" >&2
+		echo "${BASH_SOURCE[0]}: aborted" >&2
 		return 1
 	fi
 
 	picked=$(echo "$names" | /usr/bin/sed -n "${choice}p")
 	if [[ -z "$picked" ]]; then
-		echo "brreg-lookup: no such choice" >&2
+		echo "${BASH_SOURCE[0]}: no such choice" >&2
 		return 1
 	fi
 
@@ -138,7 +138,7 @@ brreg_lookup() {
 	keyword=$(echo "$domain" | /usr/bin/cut -d. -f1)
 
 	response=$(brreg_lookup_fetch hjemmeside "$domain") || {
-		echo "brreg-lookup: the lookup of '$domain' at brreg failed" >&2
+		echo "${BASH_SOURCE[0]}: the lookup of '$domain' at brreg failed" >&2
 		return 1
 	}
 	count=$(brreg_lookup_hit_count "$response")
@@ -147,7 +147,7 @@ brreg_lookup() {
 		orgnr=$(brreg_lookup_field "$response" organisasjonsnummer)
 		name=$(brreg_lookup_pretty_name "$(brreg_lookup_field "$response" navn)")
 	else
-		echo "brreg-lookup: $count matches for '$domain' on hjemmeside, falling back to name search" >&2
+		echo "${BASH_SOURCE[0]}: $count matches for '$domain' on hjemmeside, falling back to name search" >&2
 		picked=$(brreg_lookup_fallback_by_name "$keyword") || return 1
 		orgnr=$(echo "$picked" | /usr/bin/cut -f1)
 		name=$(echo "$picked" | /usr/bin/cut -f2)
@@ -156,12 +156,12 @@ brreg_lookup() {
 	case "$orgnr" in
 		[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
 		*)
-			echo "brreg-lookup: '$orgnr' is not a nine-digit organisation number" >&2
+			echo "${BASH_SOURCE[0]}: '$orgnr' is not a nine-digit organisation number" >&2
 			return 1
 			;;
 	esac
 	if [[ -z "$name" ]]; then
-		echo "brreg-lookup: no name for $orgnr" >&2
+		echo "${BASH_SOURCE[0]}: no name for $orgnr" >&2
 		return 1
 	fi
 

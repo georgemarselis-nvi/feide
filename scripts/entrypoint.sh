@@ -88,7 +88,7 @@ ENTRYPOINT_RATELIMIT=/etc/nftables/feide-ratelimit.nft
 ENTRYPOINT_SELF=/usr/local/bin/entrypoint.sh
 
 entrypoint_fail() {
-	echo "entrypoint: $1" >&2
+	echo "$0: $1" >&2
 	exit 1
 }
 
@@ -226,7 +226,7 @@ entrypoint_sikt_test() {
 	[[ -n "${SIKT_TEST_URL:-}" ]] || return 0
 	/usr/bin/sleep 5
 	answer=$(/usr/bin/curl -sS --fail --max-time 20 --get --data-urlencode "host=$LDAP_HOSTNAME" --data-urlencode "account=${SIKT_TEST_ACCOUNT:-feide}" "$SIKT_TEST_URL" 2>&1) || {
-		echo "entrypoint: ALARM Sikt test tool at $SIKT_TEST_URL did not answer: $answer"
+		echo "$0: ALARM Sikt test tool at $SIKT_TEST_URL did not answer: $answer"
 		return 0
 	}
 	result=$(printf '%s' "$answer" | /usr/bin/python3.14 -c 'import json, sys
@@ -241,9 +241,9 @@ except (ValueError, KeyError, TypeError):
 print(line)
 sys.exit(0 if all(d[k] is True for k in keys) else 1)') && status=0 || status=$?
 	case $status in
-		0) echo "entrypoint: Sikt test tool: $result" ;;
-		1) echo "entrypoint: ALARM Sikt test tool: $result" ;;
-		*) echo "entrypoint: ALARM Sikt test tool answered something other than the expected JSON: $result" ;;
+		0) echo "$0: Sikt test tool: $result" ;;
+		1) echo "$0: ALARM Sikt test tool: $result" ;;
+		*) echo "$0: ALARM Sikt test tool answered something other than the expected JSON: $result" ;;
 	esac
 }
 

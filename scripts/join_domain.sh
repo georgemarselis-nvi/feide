@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# join-domain.sh
+# join_domain.sh
 #
 # One-time interactive AD domain join for the host or VM that will run
 # this container, using realmd with the sssd backend.
@@ -31,7 +31,7 @@
 #
 # Usable two ways:
 #   - executed directly: joins the domain, exit 1 on failure
-#   - sourced ("source join-domain.sh"): defines the functions below and
+#   - sourced ("source join_domain.sh"): defines the functions below and
 #     does nothing else; the caller invokes join_domain itself
 
 set -eu
@@ -46,7 +46,7 @@ join_domain_usage() {
 
 join_domain_require_root() {
 	if [[ "$(/usr/bin/id -u)" -ne 0 ]]; then
-		echo "join-domain: must run as root" >&2
+		echo "$0: must run as root" >&2
 		return 1
 	fi
 }
@@ -67,7 +67,7 @@ join_domain() {
 		echo "Join complete. Machine keytab at $JOIN_DOMAIN_KEYTAB."
 		echo "Mount this keytab into the container; do not run this script again unless the machine leaves and rejoins the domain."
 	else
-		echo "join-domain: realm join reported success but $JOIN_DOMAIN_KEYTAB is missing" >&2
+		echo "$0: realm join reported success but $JOIN_DOMAIN_KEYTAB is missing" >&2
 		return 1
 	fi
 }

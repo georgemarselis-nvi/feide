@@ -51,7 +51,7 @@ shortcuts for the ignore file: each name becomes a rule for this run
 that matches the whole uid, case ignored, and the scanner prints a
 warning for it on standard error:
 
-    feide_check: internal ignore rule used, adding --exclude to rule: sAMAccountName:^ab1234$
+    scripts/feide_scanner.py: internal ignore rule used, adding --exclude to rule: sAMAccountName:^ab1234$
 
 Like a rule of the file, it leaves the account out of the scan and the
 state file and gets its own IGNORED line. An account that is always left

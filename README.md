@@ -7,7 +7,7 @@ with the norEdu schema.
 - Active Directory, reachable from the virtual machine on LDAPS (636), and
   on 389 as well when AD_BIND_METHOD is certificate.
 - A join account with the right to add a computer object, used once by
-  join-domain.sh and not stored.
+  join_domain.sh and not stored.
 - DNS: the domain of the organisation should resolve, the domain
   controllers are published in the _ldap._tcp.dc._msdcs SRV record
   and the egress address of the virtual machine has a PTR record; or
@@ -203,7 +203,7 @@ that is missing on the virtual machine stops the start.
   missing. config/env-template lists every setting with a comment: copy it
   to /etc/feide/env, set the values marked "set by hand" and run
   orchestrator.sh for the rest.
-- /etc/krb5.keytab: the machine keytab from join-domain.sh, used for the
+- /etc/krb5.keytab: the machine keytab from join_domain.sh, used for the
   Kerberos bind to Active Directory when AD_BIND_METHOD in the env file is
   keytab, the default.
 - /etc/pki/tls/certs/ad-client.crt and /etc/pki/tls/private/ad-client.key:

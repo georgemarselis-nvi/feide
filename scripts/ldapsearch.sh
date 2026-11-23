@@ -66,7 +66,7 @@ ldapsearch_is_account() {
 ldapsearch_accounts() {
 	ldapsearch_accounts_in "$3" | while read -r account; do
 		if ! ldapsearch_is_account "$account"; then
-			echo "ldapsearch: skipping '$account': not a plain account name" >&2
+			echo "$0: skipping '$account': not a plain account name" >&2
 			continue
 		fi
 		# LDAPSEARCH_ATTRIBUTES is left unquoted on purpose: one word per attribute.

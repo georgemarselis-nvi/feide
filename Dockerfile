@@ -22,7 +22,7 @@
 # mounts what the container needs from the host at run time, read-only:
 #
 #   /etc/feide/env                   filled by scripts/orchestrator.sh on the host
-#   /etc/krb5.keytab                 machine keytab from scripts/join-domain.sh
+#   /etc/krb5.keytab                 machine keytab from scripts/join_domain.sh
 #   /etc/pki/tls/certs/feide.crt     LDAPS certificate with its chain
 #   /etc/pki/tls/private/feide.key   its key
 #   /etc/pki/tls/certs/ad-ca.crt     CA of the Active Directory LDAPS certificate

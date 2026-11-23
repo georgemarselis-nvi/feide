@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# ad-ou-acronym.sh
+# ad_ou_acronym.sh
 #
 # Read an organisational unit name from Active Directory over LDAP with
 # GSSAPI and print it as a plain line.
@@ -24,7 +24,7 @@
 # up in AD.
 #
 # Requires a valid Kerberos ticket (kinit) or a machine keytab from
-# join-domain.sh. Must run on a domain-joined host, never in the
+# join_domain.sh. Must run on a domain-joined host, never in the
 # container: this is a one-time or occasional lookup, not a runtime
 # dependency of the proxy.
 #
@@ -35,7 +35,7 @@
 # Usable two ways:
 #   - executed directly: prints the acronym on stdout, exit 1 on
 #     failure
-#   - sourced ("source ad-ou-acronym.sh"): defines the functions below and
+#   - sourced ("source ad_ou_acronym.sh"): defines the functions below and
 #     does nothing else; the caller invokes ad_ou_acronym itself
 
 set -eu
@@ -57,7 +57,7 @@ ad_ou_acronym() {
 	acronym=$(ad_ou_acronym_read_ou "$1" "$2")
 
 	if [[ -z "$acronym" ]]; then
-		echo "ad-ou-acronym: no 'ou' attribute found at $2" >&2
+		echo "${BASH_SOURCE[0]}: no 'ou' attribute found at $2" >&2
 		return 1
 	fi
 

@@ -1,4 +1,4 @@
-# config/env-template
+ config/env-template
 #
 # Every setting of /etc/feide/env, the file the FEIDE proxy reads at start.
 # scripts/orchestrator.sh fills in what it can look up and keeps what is
@@ -27,10 +27,10 @@
 # The organisation
 
 # Domain of the organisation; orchestrator.sh finds it from the egress
-# address (discover-domain.sh).
+# address (discover_domain.sh).
 DOMAIN=''
 # Name and organisation number from the Brønnøysund register;
-# orchestrator.sh looks them up from DOMAIN (brreg-lookup.sh).
+# orchestrator.sh looks them up from DOMAIN (brreg_lookup.sh).
 NAVN=''
 ORGANISASJONSNUMMER=''
 # Set by hand: the OU in Active Directory whose name is the acronym of the
