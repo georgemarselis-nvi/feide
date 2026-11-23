@@ -127,7 +127,7 @@ orchestrator_usage() {
 # Stops the run unless it runs as root.
 orchestrator_require_root() {
 	[[ $EUID -eq 0 ]] && return 0
-	echo "orchestrator: must run as root, since it writes $ORCHESTRATOR_ENV_FILE and reads the machine keytab $ORCHESTRATOR_KEYTAB. Run it again with sudo: sudo $0 $*" >&2
+	echo "orchestrator: must run as root. Run with sudo: sudo $0 $*" >&2
 	return 1
 }
 
@@ -300,7 +300,7 @@ orchestrator_summary() {
 	echo
 	echo "FEIDE proxy settings ($ORCHESTRATOR_ENV_FILE):"
 	echo
-	orchestrator_show ORGANISASJONSNUMMER "$ORGANISASJONSNUMMER"
+	orchestrator_shoe ORGANISASJONSNUMMER "$ORGANISASJONSNUMMER"
 	orchestrator_show NAVN "$NAVN"
 	orchestrator_show NOREDUORGACRONYM "$NOREDUORGACRONYM"
 	orchestrator_show DOMAIN "$DOMAIN"
