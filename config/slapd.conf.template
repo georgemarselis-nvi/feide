@@ -58,6 +58,12 @@ TLSCipherSuite           ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA3
 # Slapd command line in entrypoint.sh (ldaps:/// only).
 security                 ssf=128
 
+# Refuse anonymous bind requests. Sikt's crawler binds as the system user
+# and FEIDE binds as each user, so nothing legitimate binds anonymously.
+# An operation sent without any bind is still anonymous and stays
+# limited by the access rules below.
+disallow                 bind_anon
+
 # Sent to syslog: entrypoint.sh starts slapd with -d 0, so nothing goes
 # to stderr, and the host's /dev/log is mounted in.
 loglevel                 stats
