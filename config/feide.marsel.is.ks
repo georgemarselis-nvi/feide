@@ -56,8 +56,18 @@ nmap
 dnf-plugins-core
 gnutls-utils
 openldap-clients
+# audit2allow
+policycoreutils-python-utils
+# join_domain.sh: AD domain join for the machine keytab
+realmd
+sssd-ad
+sssd-tools
+adcli
+# orchestrator.sh: dig and jq
+bind-utils
+jq
 ## remove
--polkit
+# polkit stays: realmd requires it
 -polkit-pkla-compat
 # if you are treating the vm as cattle, you do not need qemu-guest-agent
 -qemu-guest-agent
@@ -80,7 +90,6 @@ echo "%wheel ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/alma
 # disable services
 /usr/bin/systemctl disable fwupd.service
 /usr/bin/systemctl mask fwupd.service
-/usr/bin/dnf remove -y sssd sssd-common sssd-client
 /usr/bin/dnf remove -y iwl100-firmware iwl1000-firmware iwl105-firmware iwl135-firmware iwl2000-firmware iwl2030-firmware iwl3160-firmware iwl5000-firmware iwl5150-firmware iwl6000g2a-firmware iwl6050-firmware iwl7260-firmware
 # anaconda does not know about epel-release. If you need it, put it here
 # declaring it in %packages will hang the installation.
@@ -174,7 +183,15 @@ EOF
 /usr/bin/dnf upgrade -y --refresh
 
 # install epel-release packages that could not be installed before the repo was configured
-/usr/bin/dnf install -y etckeeper
+/usr/bin/dnf install -y etckeeper fail2ban fail2ban-firewalld
+
+# fail2ban: enables no jail by default; turn on the sshd jail.
+# fail2ban-firewalld makes the bans go through firewalld.
+/usr/bin/cat > /etc/fail2ban/jail.d/sshd.local << 'EOF'
+[sshd]
+enabled = true
+EOF
+/usr/bin/systemctl enable fail2ban.service
 
 # etckeeper: init now, first commit after first boot
 /usr/bin/etckeeper init
