@@ -1,12 +1,12 @@
 # Version: 0.1
-# Host: docker9-alma.marsel.is
+# Host: feide.marsel.is
 # Purpose: the regular test machine for FEIDE-in-a-box, on AlmaLinux 9.8.
 # Tear down, from molly:
-# virsh --connect qemu+ssh://3jane/system destroy docker9-alma.marsel.is; virsh --connect qemu+ssh://3jane/system undefine docker9-alma.marsel.is --nvram --remove-all-storage
+# virsh destroy feide.marsel.is; virsh undefine feide.marsel.is --nvram --remove-all-storage
 # After roll, from molly:
-# ssh -o StrictHostKeyChecking=accept-new alma@docker9-alma.marsel.is
+# ssh -o StrictHostKeyChecking=accept-new alma@feide.marsel.is
 # Roll, from molly:
-# /usr/bin/time /usr/bin/virt-install --connect qemu+ssh://3jane/system --name docker9-alma.marsel.is --memory 4096 --vcpus 2 --disk pool=default,size=40,format=qcow2 --location https://repo.almalinux.org/almalinux/9.8/BaseOS/x86_64/os/ --os-variant almalinux9 --boot uefi --network bridge=br-eno2,model=e1000 --graphics none --console pty,target_type=serial --initrd-inject /home/gmarselis/src/feide/config/docker9-alma.marsel.is.ks --extra-args="console=ttyS0,115200n8 inst.text inst.ks=file:/docker9-alma.marsel.is.ks" --wait=-1
+# /usr/bin/time /usr/bin/virt-install --name feide.marsel.is --memory 4096 --vcpus 2 --disk pool=default,size=40,format=qcow2 --location https://repo.almalinux.org/almalinux/9.8/BaseOS/x86_64/os/ --os-variant almalinux9 --boot uefi --network bridge=br-eno2,model=e1000 --graphics none --console pty,target_type=serial --initrd-inject /home/gmarselis/src/feide/config/feide.marsel.is.ks --extra-args="console=ttyS0,115200n8 inst.text inst.ks=file:/feide.marsel.is.ks ip=10.0.0.135::10.0.0.138:255.255.255.0:feide.marsel.is:ens1:none nameserver=1.1.1.1 rd.neednet=1" --wait=-1
 
 text
 reboot
@@ -19,7 +19,7 @@ keyboard us
 timezone Europe/Oslo --utc
 
 # Network
-network --bootproto=static --ip=10.0.0.135 --netmask=255.255.255.0 --gateway=10.0.0.138 --nameserver=1.1.1.1 --hostname=docker9-alma.marsel.is
+network --bootproto=static --ip=10.0.0.135 --netmask=255.255.255.0 --gateway=10.0.0.138 --nameserver=1.1.1.1 --hostname=feide.marsel.is
 
 # Mirror
 url --url=https://repo.almalinux.org/almalinux/9.8/BaseOS/x86_64/os/
@@ -75,8 +75,8 @@ openldap-clients
 echo "%wheel ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/alma
 /usr/bin/chmod 440 /etc/sudoers.d/alma
 # make sure the machine is named before anything else
-/usr/bin/hostnamectl --static docker9-alma.marsel.is
-/usr/bin/hostnamectl --pretty docker9-alma
+/usr/bin/hostnamectl --static feide.marsel.is
+/usr/bin/hostnamectl --pretty feide
 # disable services
 /usr/bin/systemctl disable fwupd.service
 /usr/bin/systemctl mask fwupd.service
@@ -182,7 +182,7 @@ EOF
 [Unit]
 Description=etckeeper initial commit
 After=network.target
-ConditionPathExists=!/etc/.git/refs/heads/main
+ConditionPathExists=!/etc/.git/refs/heads/master
 
 [Service]
 Type=oneshot
