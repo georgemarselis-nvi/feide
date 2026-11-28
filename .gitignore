@@ -2,3 +2,5 @@ build-*.log
 log/
 feide.template
 .env
+anaconda/build/
+anaconda/ad_join_updates.img

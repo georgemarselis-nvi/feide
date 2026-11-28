@@ -1,0 +1,52 @@
+# anaconda/org_nvi_ad_join/service/ad_join_interface.py
+# What the spoke may ask the service over D-Bus: domain, user, whether a
+# password is set, and setting the password. There is no way to read the
+# password back.
+#
+# Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+from dasbus.server.interface import dbus_interface
+from dasbus.server.property import emits_properties_changed
+from dasbus.typing import *  # pylint: disable=wildcard-import,unused-wildcard-import
+
+from pyanaconda.modules.common.base import KickstartModuleInterface
+
+from org_nvi_ad_join.constants import AD_JOIN
+
+
+@dbus_interface(AD_JOIN.interface_name)
+class AdJoinInterface(KickstartModuleInterface):
+    """D-Bus interface of the AdJoin service."""
+
+    def connect_signals(self):
+        super().connect_signals()
+        self.watch_property("PasswordSet", self.implementation.password_set_changed)
+
+    @property
+    def Domain(self) -> Str:
+        return self.implementation.domain
+
+    @property
+    def User(self) -> Str:
+        return self.implementation.user
+
+    @property
+    def PasswordSet(self) -> Bool:
+        return self.implementation.password_set
+
+    @emits_properties_changed
+    def SetPassword(self, password: Str):
+        self.implementation.set_password(password)

@@ -1,0 +1,7 @@
+[D-BUS Service]
+# anaconda/data/org.fedoraproject.Anaconda.Addons.AdJoin.service
+# D-Bus service file (read by the D-Bus daemon, not by systemd): starts
+# anaconda/org_nvi_ad_join/service/__main__.py in the installer.
+Name=org.fedoraproject.Anaconda.Addons.AdJoin
+Exec=/usr/libexec/anaconda/start-module org_nvi_ad_join.service
+User=root
