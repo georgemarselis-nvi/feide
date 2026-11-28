@@ -68,14 +68,12 @@ FEIDE_PEOPLE_ACCOUNT_PATTERN=''
 # Set by hand: the affiliations every person gets, space separated, for
 # example member employee.
 EDUPERSONAFFILIATION=''
-# Optional, set by hand: an account feide_people.py looks up in Active
-# Directory at start, with an ALARM line when it is missing. Required before
-# production.
-FEIDE_PEOPLE_STARTUP_ACCOUNT=''
 
 # Sikt
 
-# Set by hand: the Active Directory account Sikt logs in with.
+# Set by hand: the Active Directory account Sikt logs in with. It must be
+# under AD_BASE_DN, enabled and matched by no rule of the ignore file;
+# feide_people.py looks it up at start and stops otherwise.
 SIKT_ACCOUNT=''
 # uid=<SIKT_ACCOUNT>,ou=people,<base DN>; orchestrator.sh builds it.
 SIKT_BIND_DN=''

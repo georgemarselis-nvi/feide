@@ -242,10 +242,12 @@ with readable timestamps:
 journalctl -t slapd for slapd, journalctl CONTAINER_NAME=<name> for the
 rest.
 
-At start, feide_people.py can look up one account in Active Directory with
-the credentials and the CA the requests use, and log whether it was found. Set
-FEIDE_PEOPLE_STARTUP_ACCOUNT in the env file to turn it on; a missing account
-or a failed lookup is one ALARM line and the proxy keeps running.
+At start, feide_people.py looks up SIKT_ACCOUNT in Active Directory with the
+credentials and the CA the requests use. It stops when the account is not
+under AD_BASE_DN, is disabled or is matched by a rule of the ignore file, since
+Sikt could not log in in any of those cases. When Active Directory is not
+reachable (keytab, client certificate, CA, network), the lookup is one ALARM
+line and the proxy keeps running.
 
 For testing from a machine that is not a Sikt server, set
 DISABLE_SIKT_ADDRESS_CHECKING=true in the env file. feide_people.py then

@@ -1,4 +1,4 @@
-# ratelimit.nft
+# config/ratelimit.nft
 #
 # Loaded by entrypoint.sh at container start, before it drops to the
 # ldap user. At most 100 new connections a second reach LDAPS on 636;

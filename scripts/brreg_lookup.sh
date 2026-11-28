@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# brreg_lookup.sh
+# scripts/brreg_lookup.sh
 #
 # Look up an organisation in Enhetsregisteret by its domain and print
 # the organisation number and the legal name, one per line.

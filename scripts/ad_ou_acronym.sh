@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# ad_ou_acronym.sh
+# scripts/ad_ou_acronym.sh
 #
 # Read an organisational unit name from Active Directory over LDAP with
 # GSSAPI and print it as a plain line.

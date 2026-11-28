@@ -1,5 +1,5 @@
 #!/usr/bin/python3.14
-# feide_people.py
+# scripts/feide_people.py
 # Answers the requests of slapd for the whole directory over the back-sock socket: the organisation entry from the env file, and people read live from Active Directory with the values FEIDE expects.
 #
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
@@ -93,13 +93,14 @@
 # the check; any other value stops the program. The rule that only
 # SIKT_BIND_DN may search stays in force either way.
 #
-# Startup check: when FEIDE_PEOPLE_STARTUP_ACCOUNT is set in the env file,
-# that account is looked up in Active Directory before the first request
-# is served, with the same credentials, CA and search the requests use.
-# The outcome is one log line: found, or ALARM when the account is
-# missing or the lookup fails (keytab, client certificate, CA, network).
-# The check never stops the program; it is optional until production,
-# when it becomes required.
+# Startup check: before the first request is served, SIKT_ACCOUNT, the
+# Active Directory account Sikt logs in with, is looked up in Active
+# Directory with the same credentials, CA and search the requests use.
+# The program stops when the account is not under AD_BASE_DN, is disabled,
+# or is matched by a rule of the ignore file: Sikt could not log in in any
+# of those cases. When Active Directory is not reachable (keytab, client
+# certificate, CA, network), the lookup is an ALARM line and the program
+# keeps running.
 #
 # Active Directory bind for searches: AD_BIND_METHOD in the env file
 # chooses how the program authenticates to Active Directory. No password
@@ -212,7 +213,7 @@ FEIDE_PEOPLE_LOG_LETTERS: str = "æøåéöüáčđŋšŧžÆØÅÉÖÜÁČĐŊ�
 # largest value (0x7FFFFFFFFFFFFFFF) both mean the account never expires.
 FEIDE_PEOPLE_FILETIME_EPOCH: datetime.datetime = datetime.datetime(1601, 1, 1, tzinfo=datetime.timezone.utc)
 FEIDE_PEOPLE_FILETIME_NEVER: int = 0x7FFFFFFFFFFFFFFF
-FEIDE_PEOPLE_REQUIRED_ENV: tuple[str, ...] = ("FEIDE_PEOPLE_SOCKET", "FEIDE_PEOPLE_AD_CA", "AD_BIND_METHOD", "AD_SERVER", "DOMAIN", "BASE_DN", "AD_BASE_DN", "EDUPERSONAFFILIATION", "SIKT_BIND_DN", "FEIDE_PEOPLE_ACCOUNT_PATTERN", "DC", "NAVN", "ORGANISASJONSNUMMER", "NOREDUORGACRONYM", "NOREDUORGSCHEMAVERSION", "ORG_MAIL", "FEIDE_PEOPLE_SIKT_ADDRESSES")
+FEIDE_PEOPLE_REQUIRED_ENV: tuple[str, ...] = ("FEIDE_PEOPLE_SOCKET", "FEIDE_PEOPLE_AD_CA", "AD_BIND_METHOD", "AD_SERVER", "DOMAIN", "BASE_DN", "AD_BASE_DN", "EDUPERSONAFFILIATION", "SIKT_BIND_DN", "FEIDE_PEOPLE_ACCOUNT_PATTERN", "DC", "NAVN", "ORGANISASJONSNUMMER", "NOREDUORGACRONYM", "NOREDUORGSCHEMAVERSION", "ORG_MAIL", "FEIDE_PEOPLE_SIKT_ADDRESSES", "SIKT_ACCOUNT")
 # Ways to authenticate to Active Directory for searches, chosen by
 # AD_BIND_METHOD, and what the certificate way needs on top.
 FEIDE_PEOPLE_AD_BIND_METHODS: tuple[str, ...] = ("keytab", "certificate")
@@ -1252,20 +1253,30 @@ class feide_people_server(socketserver.ThreadingMixIn, socketserver.UnixStreamSe
 
 
 def feide_people_startup_check(config: Config) -> None:
-    """Looks up FEIDE_PEOPLE_STARTUP_ACCOUNT in Active Directory and logs
-    the outcome; returns without doing anything when it is unset. Never
-    raises: a failure is an ALARM line, not a stopped proxy."""
-    account = os.environ.get("FEIDE_PEOPLE_STARTUP_ACCOUNT", "")
-    if not account:
-        return
+    """Looks up SIKT_ACCOUNT in Active Directory and logs the outcome.
+    Exits when the account is not under AD_BASE_DN, is disabled or is
+    matched by an ignore rule. Active Directory not reachable is an ALARM
+    line, not a stopped proxy."""
+    account = config["SIKT_ACCOUNT"]
     try:
         found = feide_people_ad_lookup(config, account)
     except ldap.LDAPError as error:
-        feide_people_log("ALARM startup check: Active Directory lookup of %r failed: %s" % (account, error))
+        feide_people_log("ALARM startup check: Active Directory not reachable, lookup of %r failed: %s" % (account, error))
         return
     if found is None:
-        feide_people_log("ALARM startup check: %r not found in Active Directory" % account)
-        return
+        feide_people_log("SIKT_ACCOUNT not under AD_BASE_DN, cannot continue. Please create/configure SIKT_ACCOUNT in your Active Directory")
+        sys.exit(1)
+    try:
+        control = int(feide_people_first(found, "userAccountControl") or "0")
+    except ValueError:
+        control = 0
+    if control & FEIDE_PEOPLE_UAC_DISABLED:
+        feide_people_log("SIKT_ACCOUNT is disabled in Active Directory, cannot continue")
+        sys.exit(1)
+    rule = feide_people_ignored_by(config, found)
+    if rule is not None:
+        feide_people_log("ignore value found the same as SIKT_ACCOUNT value. Cannot continue (%s)" % feide_people_rule_text(rule))
+        sys.exit(1)
     feide_people_log("startup check: %r found in Active Directory" % account)
 
 

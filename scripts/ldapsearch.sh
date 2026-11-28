@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# ldapsearch.sh
+# scripts/ldapsearch.sh
 #
 # Show the Active Directory entries behind a feide_scanner.py run, one
 # ldapsearch per account.

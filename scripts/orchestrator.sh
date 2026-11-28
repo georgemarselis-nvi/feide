@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# orchestrator.sh
+# scripts/orchestrator.sh
 #
 # Fill /etc/feide/env with the values the FEIDE proxy needs, running only the
 # lookups whose answers are still missing.
@@ -44,7 +44,9 @@
 #                           gets, space separated
 #   FEIDE_PEOPLE_ACCOUNT_PATTERN
 #                           set by hand; which account names are people
-#   SIKT_ACCOUNT            set by hand; the AD account Sikt logs in with
+#   SIKT_ACCOUNT            set by hand; the AD account Sikt logs in with.
+#                           feide_people.py looks it up at start and stops
+#                           when it is missing, disabled or ignored
 #   SIKT_BIND_DN            from SIKT_ACCOUNT and DOMAIN:
 #                           uid=<SIKT_ACCOUNT>,ou=people,<base DN>
 #   FEIDE_PEOPLE_SIKT_ADDRESSES
@@ -62,11 +64,6 @@
 #                           skipped
 #   SIKT_TEST_ACCOUNT       the account the test tool searches for;
 #                           defaults to feide if absent
-#   FEIDE_PEOPLE_STARTUP_ACCOUNT
-#                           optional, set by hand; an account
-#                           feide_people.py looks up in Active Directory
-#                           at start, ALARM when missing. Required before
-#                           production
 #   DISABLE_SIKT_ADDRESS_CHECKING
 #                           optional, set by hand; true answers requests
 #                           from any address, for testing during

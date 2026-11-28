@@ -1,4 +1,4 @@
-# org.ldif.template
+# schema/org.ldif.template
 #
 # The one static entry in the FEIDE proxy: the organisation itself.
 # Filled by entrypoint.sh from the env file and loaded into the local database

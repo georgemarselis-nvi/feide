@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# join_domain.sh
+# scripts/join_domain.sh
 #
 # One-time interactive AD domain join for the host or VM that will run
 # this container, using realmd with the sssd backend.

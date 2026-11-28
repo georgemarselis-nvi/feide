@@ -1,4 +1,4 @@
-# slapd.conf.template
+# config/slapd.conf.template
 #
 # slapd configuration for the FEIDE proxy. Filled by entrypoint.sh
 # from the env file at container start; every ${NAME} below is replaced.

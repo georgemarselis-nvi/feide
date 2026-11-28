@@ -1,4 +1,4 @@
-# feide_scanner.bash-completion
+# scripts/feide_scanner.bash-completion
 #
 # Bash completion for feide_scanner.py: completes the attribute names after
 # --only, also after a comma (--only mail,mo<TAB> -> mobile).

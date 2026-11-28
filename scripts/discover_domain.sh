@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# discover_domain.sh
+# scripts/discover_domain.sh
 #
 # Find the organisation's domain (for schacHomeOrganization and the
 # FEIDE realm) from the network the host sits on, without trusting
