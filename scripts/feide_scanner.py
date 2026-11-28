@@ -91,6 +91,8 @@ FEIDE_CHECK_TYPO_DISTANCE: int = 2
 FEIDE_CHECK_IGNORE_FILE: str = "/etc/feide/ignore"
 # LDAP attribute syntax (RFC 4512 descr): a letter, then letters, digits and hyphens.
 FEIDE_CHECK_ATTRIBUTE_RE: re.Pattern[str] = re.compile(r"[A-Za-z][A-Za-z0-9-]*")
+# Windows counts time from 1601-01-01 UTC, not from the Unix epoch
+# (1970-01-01). Windows keeps time from before the Unix epoch.
 # lastLogonTimestamp counts 100 ns intervals since 1601-01-01 UTC.
 FEIDE_CHECK_FILETIME_EPOCH: datetime.datetime = datetime.datetime(1601, 1, 1, tzinfo=datetime.timezone.utc)
 # Listed in supportedCapabilities of the root DSE by Active Directory only.

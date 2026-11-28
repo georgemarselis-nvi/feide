@@ -206,8 +206,10 @@ FEIDE_PEOPLE_IGNORE_FILE: str = "/etc/feide/ignore"
 FEIDE_PEOPLE_ATTRIBUTE_RE: re.Pattern[str] = re.compile(r"[A-Za-z][A-Za-z0-9-]*")
 # Letters beyond printable ASCII that log lines keep: Norwegian, é, ö, ü and Sámi.
 FEIDE_PEOPLE_LOG_LETTERS: str = "æøåéöüáčđŋšŧžÆØÅÉÖÜÁČĐŊŠŦŽ"
+# Windows counts time from 1601-01-01 UTC, not from the Unix epoch
+# (1970-01-01). Windows keeps time from before the Unix epoch.
 # accountExpires counts 100 ns intervals since 1601-01-01 UTC; 0 and the
-# largest value both mean the account never expires.
+# largest value (0x7FFFFFFFFFFFFFFF) both mean the account never expires.
 FEIDE_PEOPLE_FILETIME_EPOCH: datetime.datetime = datetime.datetime(1601, 1, 1, tzinfo=datetime.timezone.utc)
 FEIDE_PEOPLE_FILETIME_NEVER: int = 0x7FFFFFFFFFFFFFFF
 FEIDE_PEOPLE_REQUIRED_ENV: tuple[str, ...] = ("FEIDE_PEOPLE_SOCKET", "FEIDE_PEOPLE_AD_CA", "AD_BIND_METHOD", "AD_SERVER", "DOMAIN", "BASE_DN", "AD_BASE_DN", "EDUPERSONAFFILIATION", "SIKT_BIND_DN", "FEIDE_PEOPLE_ACCOUNT_PATTERN", "DC", "NAVN", "ORGANISASJONSNUMMER", "NOREDUORGACRONYM", "NOREDUORGSCHEMAVERSION", "ORG_MAIL", "FEIDE_PEOPLE_SIKT_ADDRESSES")
