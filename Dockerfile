@@ -78,6 +78,15 @@ COPY --from=python-ldap /opt/python-ldap /usr/lib64/python3.14/site-packages/
 # ticket from the keytab and renews it; no kinit, no ccache to manage.
 ENV KRB5_CLIENT_KTNAME=/run/openldap/krb5.keytab
 
+# slapd worker threads. The entrypoint writes this value into the threads
+# line of slapd.conf. Each request to back-sock holds one worker thread
+# until feide_people.py has asked Active Directory and answered, so this
+# caps how many requests, and so how many Active Directory connections,
+# run at once. slapd defaults to 16, too few for Sikt's crawler and FEIDE
+# logins at the same time. To change it, set SLAPD_THREADS under
+# environment in compose.yaml.
+ENV SLAPD_THREADS=500
+
 # eduPerson and SCHAC come from REFEDS at build time, pinned to a commit
 # and checked against a SHA-256 sum, so a changed upstream file stops the
 # build instead of slipping in. OpenLDAP ships neither.

@@ -39,6 +39,13 @@ include                  /etc/openldap/schema/noredu.schema
 pidfile                  /run/openldap/slapd.pid
 argsfile                 /run/openldap/slapd.args
 
+# Worker threads. Each request to back-sock holds one slapd worker thread
+# until feide_people.py has asked Active Directory and answered, so this
+# number caps how many requests, and so how many Active Directory
+# connections, run at once. slapd defaults to 16. SLAPD_THREADS is set
+# in the Dockerfile (500) and can be changed in compose.yaml.
+threads                  ${SLAPD_THREADS}
+
 modulepath               /usr/lib64/openldap
 moduleload               back_sock.la
 
