@@ -48,9 +48,19 @@
 # Requires: curl, gnupg2, rpm (rpmkeys, rpm2cpio), cpio, dnf, xorriso,
 # squashfs-tools, lorax (mkksiso), util-linux (mount).
 #
+# Options:
+#   -r, --release <release>    AlmaLinux release to build from, such as 9.8;
+#                              the boot ISO and adcli both come from it
+#   -k, --kickstart <file>     kickstart to put on the ISO; it must hold the
+#                              %addon org_nvi_ad_join section
+#   -c, --cmdline <arguments>  extra kernel arguments for the boot menu,
+#                              such as "console=ttyS0,115200n8 inst.text"
+#   -h, --help                 print the options and exit
+# A long option takes its value after a space or after "=".
+#
 # Usage:
 #   sudo anaconda/build_iso.sh -r 9.8 -k config/feide.marsel.is.ks
-#   sudo anaconda/build_iso.sh -r 9.8 -k config/feide.marsel.is.ks -c "console=ttyS0,115200n8 inst.text"
+#   sudo anaconda/build_iso.sh --release=9.8 --kickstart=config/feide.marsel.is.ks --cmdline="console=ttyS0,115200n8 inst.text"
 #
 # The ISO is written to /var/lib/libvirt/iso/AlmaLinux-<release>-feide-x86_64-boot.iso
 # (BUILD_ISO_OUTDIR changes the directory). All work happens in
@@ -77,9 +87,13 @@ BUILD_ISO_DBUS_NAME="org.fedoraproject.Anaconda.Addons.AdJoin"
 BUILD_ISO_MOUNTED=""
 
 build_iso_usage() {
-	echo "usage: $0 -r <release> -k <kickstart> [-c <boot arguments>]" >&2
-	echo "example: $0 -r 9.8 -k config/feide.marsel.is.ks -c \"console=ttyS0,115200n8 inst.text\"" >&2
-	return 2
+	echo "usage: $0 -r <release> -k <kickstart> [-c <arguments>]" >&2
+	echo "  -r, --release <release>    AlmaLinux release to build from, such as 9.8" >&2
+	echo "  -k, --kickstart <file>     kickstart to put on the ISO (needs the %addon org_nvi_ad_join section)" >&2
+	echo "  -c, --cmdline <arguments>  extra kernel arguments for the boot menu" >&2
+	echo "  -h, --help                 print this and exit" >&2
+	echo "example: $0 --release=9.8 --kickstart=config/feide.marsel.is.ks --cmdline=\"console=ttyS0,115200n8 inst.text\"" >&2
+	echo "needs root to run" >&2
 }
 
 build_iso_log() {
@@ -289,12 +303,26 @@ build_iso_main() {
 	release=""
 	kickstart=""
 	cmdline=""
-	while getopts "r:k:c:" option; do
-		case "$option" in
-			r) release="$OPTARG" ;;
-			k) kickstart="$OPTARG" ;;
-			c) cmdline="$OPTARG" ;;
-			*) build_iso_usage; exit 2 ;;
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+			-r|--release|-k|--kickstart|-c|--cmdline)
+				if [[ $# -lt 2 ]]; then
+					build_iso_log "$1 needs a value"
+					build_iso_usage
+					exit 2
+				fi
+				case "$1" in
+					-r|--release) release="$2" ;;
+					-k|--kickstart) kickstart="$2" ;;
+					-c|--cmdline) cmdline="$2" ;;
+				esac
+				shift 2
+				;;
+			--release=*) release="${1#*=}"; shift ;;
+			--kickstart=*) kickstart="${1#*=}"; shift ;;
+			--cmdline=*) cmdline="${1#*=}"; shift ;;
+			-h|--help) build_iso_usage; exit 0 ;;
+			*) build_iso_log "unknown option $1"; build_iso_usage; exit 2 ;;
 		esac
 	done
 	[[ -n "$release" && -n "$kickstart" ]] || { build_iso_usage; exit 2; }
