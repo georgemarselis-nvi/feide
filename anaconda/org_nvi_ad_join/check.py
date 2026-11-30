@@ -28,26 +28,38 @@ AD_JOIN_ADCLI = "/usr/sbin/adcli"
 AD_JOIN_TIMEOUT = 60
 
 
+# adcli prints this when Active Directory refuses the user or the password
+# (KRB5KDC_ERR_PREAUTH_FAILED or KRB5KDC_ERR_C_PRINCIPAL_UNKNOWN in
+# library/adconn.c). Any other failure is the network, DNS or the domain
+# controller, not the password.
+AD_JOIN_REFUSED = "Couldn't authenticate as: "
+
+
 def ad_join_check(domain, user, password):
-    """Takes the domain, the join user and the password; returns (True, "")
-    when Active Directory accepts the login, or (False, reason)."""
+    """Takes the domain, the join user and the password; returns
+    (accepted, reason, refused): (True, "", False) when Active Directory
+    accepts the login, (False, reason, True) when it refuses the user or
+    the password, and (False, reason, False) when the login could not be
+    tried at all."""
     try:
         info = subprocess.run([AD_JOIN_ADCLI, "info", domain], capture_output=True, text=True, timeout=AD_JOIN_TIMEOUT, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
-        return False, "adcli info %s failed: %s" % (domain, error)
+        return False, "adcli info %s failed: %s" % (domain, error), False
     controller = ""
     for line in info.stdout.splitlines():
         name, _, value = line.partition("=")
         if name.strip() == "domain-controller":
             controller = value.strip()
     if info.returncode != 0 or not controller:
-        return False, "no domain controller found for %s" % domain
+        return False, "no domain controller found for %s (check DNS and the network)" % domain, False
     computer = controller.split(".")[0]
     try:
         show = subprocess.run([AD_JOIN_ADCLI, "show-computer", "--domain=" + domain, "--domain-controller=" + controller, "--login-user=" + user, "--stdin-password", computer], input=password + "\n", capture_output=True, text=True, timeout=AD_JOIN_TIMEOUT, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
-        return False, "adcli show-computer failed: %s" % error
+        return False, "adcli show-computer failed: %s" % error, False
     if show.returncode == 0:
-        return True, ""
-    lines = [line for line in (show.stderr + show.stdout).splitlines() if line.strip()]
-    return False, lines[-1] if lines else "adcli exit code %d" % show.returncode
+        return True, "", False
+    output = show.stderr + show.stdout
+    lines = [line for line in output.splitlines() if line.strip()]
+    reason = lines[-1] if lines else "adcli exit code %d" % show.returncode
+    return False, reason, AD_JOIN_REFUSED in output

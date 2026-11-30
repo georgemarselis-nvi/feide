@@ -49,7 +49,9 @@
 # host must be x86_64.
 #
 # Requires: curl, gnupg2, rpm (rpmkeys, rpm2cpio), cpio, dnf, xorriso,
-# squashfs-tools, lorax (mkksiso), mtools, util-linux (mount).
+# squashfs-tools, lorax (mkksiso), mtools, util-linux (mount). The script
+# checks for them first and, when any is missing, prints the dnf line that
+# installs them.
 #
 # Options:
 #   -r, --release <release>    AlmaLinux release to build from, such as 9.8;
@@ -130,6 +132,64 @@ build_iso_cleanup() {
 		BUILD_ISO_MOUNTED=""
 	fi
 	/usr/bin/rm -rf "$BUILD_ISO_STAGE"
+}
+
+# Every command the script runs on the build host, as "path package".
+BUILD_ISO_TOOLS=(
+	"/usr/bin/awk gawk"
+	"/usr/bin/basename coreutils"
+	"/usr/bin/chmod coreutils"
+	"/usr/bin/chown coreutils"
+	"/usr/bin/cp coreutils"
+	"/usr/bin/dirname coreutils"
+	"/usr/bin/id coreutils"
+	"/usr/bin/install coreutils"
+	"/usr/bin/mkdir coreutils"
+	"/usr/bin/mv coreutils"
+	"/usr/bin/readlink coreutils"
+	"/usr/bin/rm coreutils"
+	"/usr/bin/sha256sum coreutils"
+	"/usr/bin/uname coreutils"
+	"/usr/sbin/chroot coreutils"
+	"/usr/bin/cpio cpio"
+	"/usr/bin/curl curl"
+	"/usr/bin/dnf dnf"
+	"/usr/bin/find findutils"
+	"/usr/bin/gpg gnupg2"
+	"/usr/bin/grep grep"
+	"/usr/bin/mcopy mtools"
+	"/usr/bin/mkksiso lorax"
+	"/usr/bin/mount util-linux"
+	"/usr/bin/umount util-linux"
+	"/usr/bin/rpm2cpio rpm"
+	"/usr/bin/rpmkeys rpm"
+	"/usr/bin/sed sed"
+	"/usr/bin/xorriso xorriso"
+	"/usr/sbin/mksquashfs squashfs-tools"
+	"/usr/sbin/unsquashfs squashfs-tools"
+)
+
+# Takes nothing. Returns 1 when a command in BUILD_ISO_TOOLS is missing,
+# after naming each one and printing the dnf line that installs them.
+build_iso_check_tools() {
+	missing_tools=()
+	packages=()
+	for entry in "${BUILD_ISO_TOOLS[@]}"; do
+		path="${entry% *}"
+		package="${entry#* }"
+		if [[ ! -x "$path" ]]; then
+			missing_tools+=("$path")
+			if [[ " ${packages[*]} " != *" $package "* ]]; then
+				packages+=("$package")
+			fi
+		fi
+	done
+	if [[ ${#missing_tools[@]} -eq 0 ]]; then
+		return 0
+	fi
+	build_iso_log "missing: ${missing_tools[*]}"
+	build_iso_log "install them with: sudo dnf install ${packages[*]}"
+	return 1
 }
 
 build_iso_require_root() {
@@ -424,6 +484,7 @@ build_iso_main() {
 		esac
 	done
 	[[ -n "$release" && -n "$kickstart" ]] || { build_iso_usage; exit 2; }
+	build_iso_check_tools || exit 1
 	build_iso_require_root || exit 1
 	# Called on its own line, not with "|| exit 1": bash turns set -e off
 	# inside a function called that way, and a failed download would then

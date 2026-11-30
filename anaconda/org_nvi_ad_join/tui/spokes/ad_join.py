@@ -2,7 +2,9 @@
 # The text-mode spoke: three fields, "Enter Active Directory domain",
 # "Enter Active Directory join user" and the masked "Enter Active Directory
 # join password". The password is tested against Active Directory, with
-# the domain and user given, as soon as it is typed, with 3 tries. The spoke stays incomplete until a password
+# the domain and user given, as soon as it is typed. Only a refused user
+# or password uses up one of the 3 tries; a check that cannot reach Active
+# Directory (DNS, network) is reported and costs no try. The spoke stays incomplete until a password
 # passes, so Anaconda stops at its hub and waits even when a kickstart
 # drives the rest of the installation. After 3 failed tries the field is
 # locked and the installation cannot continue.
@@ -56,6 +58,7 @@ class AdJoinSpoke(NormalTUISpoke):
 
     def refresh(self, args=None):
         super().refresh(args)
+        self.window.add_with_separator(TextWidget("This machine joins Active Directory to get its keytab. Enter 1, 2 and 3 in turn; the password is checked against Active Directory, then 'c' returns to the main menu."))
         if self._message:
             self.window.add_with_separator(TextWidget(self._message))
         self._container = ListColumnContainer(columns=1)
@@ -68,7 +71,7 @@ class AdJoinSpoke(NormalTUISpoke):
 
     def _ask_domain(self, data):  # pylint: disable=unused-argument
         """Asks for the domain; a new domain voids an accepted password."""
-        screen = GetInputScreen("Enter Active Directory domain: ")
+        screen = GetInputScreen("Enter Active Directory domain")
         ScreenHandler.push_screen_modal(screen)
         if screen.value:
             self._ad_join.SetDomain(screen.value)
@@ -76,7 +79,7 @@ class AdJoinSpoke(NormalTUISpoke):
 
     def _ask_user(self, data):  # pylint: disable=unused-argument
         """Asks for the join user; a new user voids an accepted password."""
-        screen = GetInputScreen("Enter Active Directory join user: ")
+        screen = GetInputScreen("Enter Active Directory join user")
         ScreenHandler.push_screen_modal(screen)
         if screen.value:
             self._ad_join.SetUser(screen.value)
@@ -89,15 +92,18 @@ class AdJoinSpoke(NormalTUISpoke):
         if not self._ad_join.Domain or not self._ad_join.User:
             self._message = "Enter the domain and the join user first."
             return
-        screen = GetPasswordInputScreen("Enter Active Directory join password: ")
+        screen = GetPasswordInputScreen("Enter Active Directory join password")
         ScreenHandler.push_screen_modal(screen)
         password = screen.value
         if not password:
             return
-        accepted, reason = ad_join_check(self._ad_join.Domain, self._ad_join.User, password)
+        accepted, reason, refused = ad_join_check(self._ad_join.Domain, self._ad_join.User, password)
         if accepted:
             self._ad_join.SetPassword(password)
             self._message = "Password accepted by Active Directory."
+            return
+        if not refused:
+            self._message = "Could not check the password, no try used: %s" % reason
             return
         self._failed += 1
         self._message = "Try %d of %d failed: %s" % (self._failed, AD_JOIN_TRIES, reason)
@@ -128,4 +134,4 @@ class AdJoinSpoke(NormalTUISpoke):
             return "Password accepted for %s in %s" % (self._ad_join.User, self._ad_join.Domain)
         if self._failed >= AD_JOIN_TRIES:
             return "No tries left"
-        return "Domain, user and password required"
+        return "Required: select this entry and enter the AD domain, join user and password"
