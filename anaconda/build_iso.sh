@@ -60,6 +60,15 @@
 #                              always gets: "console=ttyS0,115200n8
 #                              inst.text" (installer in text mode on the
 #                              serial console, as on a VM with no screen)
+#   --join-domain <domain>     optional; written as --domain on the
+#                              %addon org_nvi_ad_join line, so the installer
+#                              does not ask for the domain
+#   --join-user <user>         optional; written as --user on that line, so
+#                              the installer does not ask for the join user
+#   --join-password <password> optional; written as --password on that line,
+#                              so the installer does not ask for it. The
+#                              password then sits in plain text in the ISO,
+#                              readable by anyone who has the ISO
 #   -h, --help                 print the options and exit
 # A long option takes its value after a space or after "=".
 #
@@ -98,6 +107,9 @@ build_iso_usage() {
 	echo "  -r, --release <release>    AlmaLinux release to build from, such as 9.8" >&2
 	echo "  -k, --kickstart <file>     kickstart to put on the ISO (needs the %addon org_nvi_ad_join section)" >&2
 	echo "  -c, --cmdline <arguments>  optional; more kernel arguments, added after \"$BUILD_ISO_CMDLINE\"" >&2
+	echo "  --join-domain <domain>     optional; fills in the AD domain on the %addon line" >&2
+	echo "  --join-user <user>         optional; fills in the AD join user on the %addon line" >&2
+	echo "  --join-password <password> optional; fills in the join password (plain text in the ISO)" >&2
 	echo "  -h, --help                 print this and exit" >&2
 	echo "example: $0 --release=9.8 --kickstart=config/feide.marsel.is.ks" >&2
 	echo "needs root to run" >&2
@@ -280,12 +292,51 @@ build_iso_rebuild_install_img() {
 	/usr/bin/xorriso -report_about SORRY -indev "$iso" -outdev "$BUILD_ISO_STAGE/stage.iso" -boot_image any replay -map "$BUILD_ISO_STAGE/install.new.img" /images/install.img
 }
 
-# Takes the release, the kickstart and the extra boot arguments. Builds
-# the final ISO into BUILD_ISO_OUTDIR.
+# Takes a value. Prints it in single quotes for a kickstart line, which
+# pykickstart splits like a shell does.
+build_iso_quote() {
+	printf "'%s'" "${1//\'/\'\\\'\'}"
+}
+
+# Takes the kickstart and the join domain, user and password (each may be
+# empty). Prints the path of the kickstart to put on the ISO: the original
+# when all three are empty, otherwise a copy in the work directory, with
+# the same file name, whose %addon org_nvi_ad_join line carries them.
+build_iso_join_kickstart() {
+	kickstart="$1"
+	domain="$2"
+	user="$3"
+	password="$4"
+	if [[ -z "$domain" && -z "$user" && -z "$password" ]]; then
+		echo "$kickstart"
+		return 0
+	fi
+	line="%addon $BUILD_ISO_ADDON"
+	[[ -n "$domain" ]] && line="$line --domain=$(build_iso_quote "$domain")"
+	[[ -n "$user" ]] && line="$line --user=$(build_iso_quote "$user")"
+	[[ -n "$password" ]] && line="$line --password=$(build_iso_quote "$password")"
+	/usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE/ks"
+	copy="$BUILD_ISO_STAGE/ks/$(/usr/bin/basename "$kickstart")"
+	while IFS= read -r ksline || [[ -n "$ksline" ]]; do
+		if [[ "$ksline" =~ ^%addon\ $BUILD_ISO_ADDON(\ |$) ]]; then
+			printf '%s\n' "$line"
+		else
+			printf '%s\n' "$ksline"
+		fi
+	done < "$kickstart" > "$copy"
+	/usr/bin/chmod 0600 "$copy"
+	echo "$copy"
+}
+
+# Takes the release, the kickstart, the extra boot arguments and the join
+# domain, user and password. Builds the final ISO into BUILD_ISO_OUTDIR.
 build_iso() {
 	release="$1"
 	kickstart="$(/usr/bin/readlink -f "$2")"
 	cmdline="$3"
+	join_domain="$4"
+	join_user="$5"
+	join_password="$6"
 	out="$BUILD_ISO_OUTDIR/AlmaLinux-$release-feide-x86_64-boot.iso"
 	build_iso_check_release "$release"
 	build_iso_check_kickstart "$kickstart"
@@ -297,7 +348,11 @@ build_iso() {
 	build_iso_rebuild_install_img "$release"
 	/usr/bin/install -d -m 0755 "$BUILD_ISO_OUTDIR"
 	/usr/bin/rm -f "$out"
-	/usr/bin/mkksiso --ks "$kickstart" -c "$BUILD_ISO_CMDLINE${cmdline:+ $cmdline}" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
+	iso_kickstart="$(build_iso_join_kickstart "$kickstart" "$join_domain" "$join_user" "$join_password")"
+	if [[ -n "$join_password" ]]; then
+		build_iso_log "WARNING: the join password is in plain text in the ISO; anyone who has the ISO can read it"
+	fi
+	/usr/bin/mkksiso --ks "$iso_kickstart" -c "$BUILD_ISO_CMDLINE${cmdline:+ $cmdline}" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
 	/usr/bin/chmod 0644 "$out"
 	build_iso_log "written: $out"
 }
@@ -306,9 +361,12 @@ build_iso_main() {
 	release=""
 	kickstart=""
 	cmdline=""
+	join_domain=""
+	join_user=""
+	join_password=""
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
-			-r|--release|-k|--kickstart|-c|--cmdline)
+			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password)
 				if [[ $# -lt 2 ]]; then
 					build_iso_log "$1 needs a value"
 					build_iso_usage
@@ -318,12 +376,18 @@ build_iso_main() {
 					-r|--release) release="$2" ;;
 					-k|--kickstart) kickstart="$2" ;;
 					-c|--cmdline) cmdline="$2" ;;
+					--join-domain) join_domain="$2" ;;
+					--join-user) join_user="$2" ;;
+					--join-password) join_password="$2" ;;
 				esac
 				shift 2
 				;;
 			--release=*) release="${1#*=}"; shift ;;
 			--kickstart=*) kickstart="${1#*=}"; shift ;;
 			--cmdline=*) cmdline="${1#*=}"; shift ;;
+			--join-domain=*) join_domain="${1#*=}"; shift ;;
+			--join-user=*) join_user="${1#*=}"; shift ;;
+			--join-password=*) join_password="${1#*=}"; shift ;;
 			-h|--help) build_iso_usage; exit 0 ;;
 			*) build_iso_log "unknown option $1"; build_iso_usage; exit 2 ;;
 		esac
@@ -333,7 +397,7 @@ build_iso_main() {
 	# Called on its own line, not with "|| exit 1": bash turns set -e off
 	# inside a function called that way, and a failed download would then
 	# go unnoticed.
-	build_iso "$release" "$kickstart" "$cmdline"
+	build_iso "$release" "$kickstart" "$cmdline" "$join_domain" "$join_user" "$join_password"
 }
 
 # Run main only when executed, not when sourced.

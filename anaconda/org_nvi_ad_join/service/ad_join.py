@@ -58,9 +58,17 @@ class AdJoin(KickstartService):
         return AdJoinKickstartSpecification
 
     def process_kickstart(self, data):
-        """Takes the parsed kickstart; notes whether the section is there."""
-        self._seen = data.addons.org_nvi_ad_join.seen
-        log.info("Active Directory join %s", "requested; domain, user and password asked at install time" if self._seen else "not requested")
+        """Takes the parsed kickstart; notes whether the section is there
+        and keeps the domain, user and password it gives, if any."""
+        section = data.addons.org_nvi_ad_join
+        self._seen = section.seen
+        self._domain = section.domain
+        self._user = section.user
+        self._password = section.password
+        if not self._seen:
+            log.info("Active Directory join not requested")
+            return
+        log.info("Active Directory join requested; domain %s, user %s, password %s", repr(self._domain) if self._domain else "asked", repr(self._user) if self._user else "asked", "from the kickstart" if self._password else "asked")
 
     def setup_kickstart(self, data):
         """Writes the bare section back for /root/anaconda-ks.cfg."""

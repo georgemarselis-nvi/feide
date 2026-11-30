@@ -1,8 +1,10 @@
 # anaconda/org_nvi_ad_join/service/kickstart.py
-# The %addon org_nvi_ad_join section of the kickstart. It takes no
-# options: its presence turns the AD join on, and the text-mode spoke asks
-# for the domain, the join user and the password at install time, so none
-# of them is ever in the kickstart.
+# The %addon org_nvi_ad_join section of the kickstart. Its presence turns
+# the AD join on. The text-mode spoke asks at install time for whatever
+# the section does not give: --domain, --user and --password are optional
+# and are normally left out, so none of them is in the repository.
+# anaconda/build_iso.sh writes them in when it is given --join-domain,
+# --join-user or --join-password.
 #
 #   %addon org_nvi_ad_join
 #   %end
@@ -29,18 +31,28 @@ from pyanaconda.core.kickstart.addon import AddonData
 
 
 class AdJoinData(AddonData):
-    """The %addon org_nvi_ad_join section: present or not."""
+    """The %addon org_nvi_ad_join section: present or not, plus the
+    optional domain, user and password."""
 
     def __init__(self):
         super().__init__()
         self.seen = False
+        self.domain = ""
+        self.user = ""
+        self.password = ""
 
     def handle_header(self, args, line_number=None):
-        """Takes the arguments on the %addon line; there are none, so any
-        argument is refused."""
-        op = KSOptionParser(prog="%addon org_nvi_ad_join", version=VERSION, description="Join the machine to Active Directory for its keytab; domain, user and password are asked at install time.")
-        op.parse_args(args=args, lineno=line_number)
+        """Takes the arguments on the %addon line: the optional --domain,
+        --user and --password."""
+        op = KSOptionParser(prog="%addon org_nvi_ad_join", version=VERSION, description="Join the machine to Active Directory for its keytab; what is not given here is asked at install time.")
+        op.add_argument("--domain", version=VERSION, dest="domain", default="", help="The Active Directory domain, for example vetinst.no.")
+        op.add_argument("--user", version=VERSION, dest="user", default="", help="The Active Directory user allowed to join machines.")
+        op.add_argument("--password", version=VERSION, dest="password", default="", help="The password of that user, in plain text.")
+        ns = op.parse_args(args=args, lineno=line_number)
         self.seen = True
+        self.domain = ns.domain
+        self.user = ns.user
+        self.password = ns.password
 
     def handle_line(self, line, line_number=None):  # pylint: disable=unused-argument
         """The section holds no lines; anything inside it is ignored."""
