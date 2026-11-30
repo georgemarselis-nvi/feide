@@ -8,7 +8,7 @@
 # After roll, from molly:
 # ssh -o StrictHostKeyChecking=accept-new alma@feide.marsel.is
 # Roll, from molly:
-# /usr/bin/time /usr/bin/virt-install --name feide.marsel.is --memory 4096 --vcpus 2 --disk pool=default,size=40,format=qcow2 --cdrom /var/lib/libvirt/iso/AlmaLinux-9.8-feide-x86_64-boot.iso --os-variant almalinux9 --boot uefi --network bridge=br-eno2,model=e1000 --graphics none --console pty,target_type=serial --wait=-1
+# /usr/bin/time /usr/bin/virt-install --name feide.marsel.is --memory 4096 --vcpus 2 --disk pool=default,size=40,format=qcow2 --location /var/lib/libvirt/iso/AlmaLinux-9.8-feide-x86_64-boot.iso --os-variant almalinux9 --boot uefi --network bridge=br-eno2,model=e1000 --graphics none --console pty,target_type=serial --extra-args="console=ttyS0,115200n8 inst.text inst.stage2=hd:LABEL=AlmaLinux-9-8-x86_64-dvd inst.ks=hd:LABEL=AlmaLinux-9-8-x86_64-dvd:/feide.marsel.is.ks ip=10.0.0.135::10.0.0.138:255.255.255.0:feide.marsel.is:ens1:none nameserver=1.1.1.1 rd.neednet=1" --wait=-1
 
 text
 reboot
