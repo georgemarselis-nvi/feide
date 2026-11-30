@@ -53,14 +53,17 @@
 #                              the boot ISO and adcli both come from it
 #   -k, --kickstart <file>     kickstart to put on the ISO; it must hold the
 #                              %addon org_nvi_ad_join section
-#   -c, --cmdline <arguments>  extra kernel arguments for the boot menu,
-#                              such as "console=ttyS0,115200n8 inst.text"
+#   -c, --cmdline <arguments>  optional; more kernel arguments for the boot
+#                              menu, added after the ones the boot menu
+#                              always gets: "console=ttyS0,115200n8
+#                              inst.text" (installer in text mode on the
+#                              serial console, as on a VM with no screen)
 #   -h, --help                 print the options and exit
 # A long option takes its value after a space or after "=".
 #
 # Usage:
 #   sudo anaconda/build_iso.sh -r 9.8 -k config/feide.marsel.is.ks
-#   sudo anaconda/build_iso.sh --release=9.8 --kickstart=config/feide.marsel.is.ks --cmdline="console=ttyS0,115200n8 inst.text"
+#   sudo anaconda/build_iso.sh --release=9.8 --kickstart=config/feide.marsel.is.ks --cmdline="ip=10.0.0.135::10.0.0.138:255.255.255.0:feide.marsel.is:ens1:none"
 #
 # The ISO is written to /var/lib/libvirt/iso/AlmaLinux-<release>-feide-x86_64-boot.iso
 # (BUILD_ISO_OUTDIR changes the directory). All work happens in
@@ -85,14 +88,16 @@ BUILD_ISO_KEY_FINGERPRINT="BF18AC2876178908D6E71267D36CB86CB86B3716"
 BUILD_ISO_ADDON="org_nvi_ad_join"
 BUILD_ISO_DBUS_NAME="org.fedoraproject.Anaconda.Addons.AdJoin"
 BUILD_ISO_MOUNTED=""
+# Kernel arguments the boot menu always gets; --cmdline adds more after them.
+BUILD_ISO_CMDLINE="console=ttyS0,115200n8 inst.text"
 
 build_iso_usage() {
 	echo "usage: $0 -r <release> -k <kickstart> [-c <arguments>]" >&2
 	echo "  -r, --release <release>    AlmaLinux release to build from, such as 9.8" >&2
 	echo "  -k, --kickstart <file>     kickstart to put on the ISO (needs the %addon org_nvi_ad_join section)" >&2
-	echo "  -c, --cmdline <arguments>  extra kernel arguments for the boot menu" >&2
+	echo "  -c, --cmdline <arguments>  optional; more kernel arguments, added after \"$BUILD_ISO_CMDLINE\"" >&2
 	echo "  -h, --help                 print this and exit" >&2
-	echo "example: $0 --release=9.8 --kickstart=config/feide.marsel.is.ks --cmdline=\"console=ttyS0,115200n8 inst.text\"" >&2
+	echo "example: $0 --release=9.8 --kickstart=config/feide.marsel.is.ks" >&2
 	echo "needs root to run" >&2
 }
 
@@ -290,11 +295,7 @@ build_iso() {
 	build_iso_rebuild_install_img "$release"
 	/usr/bin/install -d -m 0755 "$BUILD_ISO_OUTDIR"
 	/usr/bin/rm -f "$out"
-	if [[ -n "$cmdline" ]]; then
-		/usr/bin/mkksiso --ks "$kickstart" -c "$cmdline" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
-	else
-		/usr/bin/mkksiso --ks "$kickstart" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
-	fi
+	/usr/bin/mkksiso --ks "$kickstart" -c "$BUILD_ISO_CMDLINE${cmdline:+ $cmdline}" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
 	/usr/bin/chmod 0644 "$out"
 	build_iso_log "written: $out"
 }
