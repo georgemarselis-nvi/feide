@@ -1,7 +1,7 @@
 #!/usr/bin/bash
 # anaconda/build_iso.sh
 #
-# Builds almalinux-<release>-feide-x86_64-boot.iso: the AlmaLinux boot ISO
+# Builds AlmaLinux-<release>-feide-x86_64-boot.iso: the AlmaLinux boot ISO
 # of that release with the AD join addon, its D-Bus files and adcli laid
 # out inside the installer image, and a kickstart on the ISO that the boot
 # menu uses. Run it once for every new AlmaLinux release, and again when
@@ -41,9 +41,9 @@
 # kickstart, and the FEIDE repository is still cloned at first boot. The
 # ISO carries no password: the addon asks for it at install time.
 #
-# Run as root: unpacking install.img must keep file ownership, the ext4
-# rootfs.img is loop-mounted and mkksiso rebuilds efiboot.img. The host
-# must be x86_64.
+# Needs root to run: unpacking install.img must keep file ownership, the
+# ext4 rootfs.img is loop-mounted and mkksiso rebuilds efiboot.img. The
+# host must be x86_64.
 #
 # Requires: curl, gnupg2, rpm (rpmkeys, rpm2cpio), cpio, dnf, xorriso,
 # squashfs-tools, lorax (mkksiso), util-linux (mount).
@@ -52,9 +52,10 @@
 #   sudo anaconda/build_iso.sh -r 9.8 -k config/feide.marsel.is.ks
 #   sudo anaconda/build_iso.sh -r 9.8 -k config/feide.marsel.is.ks -c "console=ttyS0,115200n8 inst.text"
 #
-# The ISO is written to anaconda/almalinux-<release>-feide-x86_64-boot.iso
-# and handed to the user who ran sudo. All work happens in anaconda/build,
-# which is removed when the script ends, whether it worked or not.
+# The ISO is written to /var/lib/libvirt/iso/AlmaLinux-<release>-feide-x86_64-boot.iso
+# (BUILD_ISO_OUTDIR changes the directory). All work happens in
+# anaconda/build, which is removed when the script ends, whether it worked
+# or not.
 #
 # Usable two ways:
 #   - executed directly: builds the ISO, exit 1 on failure
@@ -65,6 +66,7 @@ set -euo pipefail
 
 BUILD_ISO_DIR="$(/usr/bin/dirname "$(/usr/bin/readlink -f "${BASH_SOURCE[0]}")")"
 BUILD_ISO_STAGE="$BUILD_ISO_DIR/build"
+BUILD_ISO_OUTDIR="${BUILD_ISO_OUTDIR:-/var/lib/libvirt/iso}"
 BUILD_ISO_MIRROR="${BUILD_ISO_MIRROR:-https://repo.almalinux.org/almalinux}"
 BUILD_ISO_KEY_URL="$BUILD_ISO_MIRROR/RPM-GPG-KEY-AlmaLinux-9"
 # Fingerprint of "AlmaLinux OS 9 <packager@almalinux.org>", as published
@@ -96,7 +98,7 @@ build_iso_cleanup() {
 
 build_iso_require_root() {
 	if [[ "$(/usr/bin/id -u)" -ne 0 ]]; then
-		build_iso_log "must run as root"
+		build_iso_log "needs root to run"
 		return 1
 	fi
 	if [[ "$(/usr/bin/uname -m)" != "x86_64" ]]; then
@@ -227,6 +229,12 @@ build_iso_rebuild_install_img() {
 	info="$(/usr/sbin/unsquashfs -s "$BUILD_ISO_STAGE/install.img")"
 	compression="$(echo "$info" | /usr/bin/awk '$1 == "Compression" && !found { print $2; found = 1 }')"
 	block="$(echo "$info" | /usr/bin/awk '$1 == "Block" && $2 == "size" && !found { print $3; found = 1 }')"
+	# The AlmaLinux image uses xz with the x86 filter; keep the filter so
+	# the new image compresses the same way.
+	filter=()
+	if [[ "$compression" == "xz" ]] && echo "$info" | /usr/bin/grep -q "Filters selected: x86"; then
+		filter=(-Xbcj x86)
+	fi
 	if [[ -z "$compression" || -z "$block" ]]; then
 		build_iso_log "cannot read the compression or block size of install.img"
 		return 1
@@ -247,17 +255,17 @@ build_iso_rebuild_install_img() {
 		build_iso_log "install.img holds neither LiveOS/rootfs.img nor usr/share/anaconda"
 		return 1
 	fi
-	/usr/sbin/mksquashfs "$BUILD_ISO_STAGE/squash" "$BUILD_ISO_STAGE/install.new.img" -comp "$compression" -b "$block" -noappend -quiet -no-progress
+	/usr/sbin/mksquashfs "$BUILD_ISO_STAGE/squash" "$BUILD_ISO_STAGE/install.new.img" -comp "$compression" "${filter[@]}" -b "$block" -noappend -quiet -no-progress
 	/usr/bin/xorriso -report_about SORRY -indev "$iso" -outdev "$BUILD_ISO_STAGE/stage.iso" -boot_image any replay -map "$BUILD_ISO_STAGE/install.new.img" /images/install.img
 }
 
 # Takes the release, the kickstart and the extra boot arguments. Builds
-# the final ISO and hands it to the user who ran sudo.
+# the final ISO into BUILD_ISO_OUTDIR.
 build_iso() {
 	release="$1"
 	kickstart="$(/usr/bin/readlink -f "$2")"
 	cmdline="$3"
-	out="$BUILD_ISO_DIR/almalinux-$release-feide-x86_64-boot.iso"
+	out="$BUILD_ISO_OUTDIR/AlmaLinux-$release-feide-x86_64-boot.iso"
 	build_iso_check_release "$release"
 	build_iso_check_kickstart "$kickstart"
 	build_iso_cleanup
@@ -266,15 +274,14 @@ build_iso() {
 	build_iso_fetch_iso "$release"
 	build_iso_fetch_adcli "$release"
 	build_iso_rebuild_install_img "$release"
+	/usr/bin/install -d -m 0755 "$BUILD_ISO_OUTDIR"
 	/usr/bin/rm -f "$out"
 	if [[ -n "$cmdline" ]]; then
 		/usr/bin/mkksiso --ks "$kickstart" -c "$cmdline" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
 	else
 		/usr/bin/mkksiso --ks "$kickstart" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
 	fi
-	if [[ -n "${SUDO_UID:-}" && -n "${SUDO_GID:-}" ]]; then
-		/usr/bin/chown "$SUDO_UID:$SUDO_GID" "$out"
-	fi
+	/usr/bin/chmod 0644 "$out"
 	build_iso_log "written: $out"
 }
 
