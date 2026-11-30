@@ -34,7 +34,10 @@
 #      on when adcli needs a library the installer lacks
 #   5. packs install.img again with the compression of the original and
 #      puts it back into the ISO
-#   6. adds the kickstart with mkksiso, which also points the boot menu at
+#   6. makes the first boot menu entry ("Install") the default with a 5 s
+#      timeout, in place of "Test this media" after 60 s, in grub.cfg,
+#      isolinux.cfg and the copy of grub.cfg inside efiboot.img
+#   7. adds the kickstart with mkksiso, which also points the boot menu at
 #      it (inst.ks=hd:LABEL=...) and rewrites the MD5 sum of the ISO
 #
 # The packages of the installed system still come from the mirrors in the
@@ -46,7 +49,7 @@
 # host must be x86_64.
 #
 # Requires: curl, gnupg2, rpm (rpmkeys, rpm2cpio), cpio, dnf, xorriso,
-# squashfs-tools, lorax (mkksiso), util-linux (mount).
+# squashfs-tools, lorax (mkksiso), mtools, util-linux (mount).
 #
 # Options:
 #   -r, --release <release>    AlmaLinux release to build from, such as 9.8;
@@ -292,6 +295,33 @@ build_iso_rebuild_install_img() {
 	/usr/bin/xorriso -report_about SORRY -indev "$iso" -outdev "$BUILD_ISO_STAGE/stage.iso" -boot_image any replay -map "$BUILD_ISO_STAGE/install.new.img" /images/install.img
 }
 
+# Takes nothing. Makes the first boot menu entry the default with a 5 s
+# timeout in stage.iso: in EFI/BOOT/grub.cfg (UEFI), isolinux/isolinux.cfg
+# (BIOS) and the copy of grub.cfg inside images/efiboot.img, which UEFI
+# boot from CD reads.
+build_iso_boot_menu() {
+	menu="$BUILD_ISO_STAGE/menu"
+	/usr/bin/install -d -m 0700 "$menu"
+	/usr/bin/xorriso -report_about SORRY -osirrox on -indev "$BUILD_ISO_STAGE/stage.iso" -extract /EFI/BOOT/grub.cfg "$menu/grub.cfg" -extract /isolinux/isolinux.cfg "$menu/isolinux.cfg" -extract /images/efiboot.img "$menu/efiboot.img"
+	/usr/bin/chmod u+w "$menu/grub.cfg" "$menu/isolinux.cfg" "$menu/efiboot.img"
+	/usr/bin/sed -i 's/^set default=.*/set default="0"/; s/^set timeout=.*/set timeout=5/' "$menu/grub.cfg"
+	# isolinux counts the timeout in tenths of a second.
+	/usr/bin/sed -i 's/^timeout .*/timeout 50/; /^[[:space:]]*menu default[[:space:]]*$/d' "$menu/isolinux.cfg"
+	/usr/bin/sed -i '0,/^label linux$/{/^label linux$/a\  menu default
+}' "$menu/isolinux.cfg"
+	if ! /usr/bin/grep -q '^set default="0"' "$menu/grub.cfg" || ! /usr/bin/grep -q '^set timeout=5' "$menu/grub.cfg"; then
+		build_iso_log "could not set the default entry and timeout in grub.cfg"
+		return 1
+	fi
+	if ! /usr/bin/grep -q '^timeout 50' "$menu/isolinux.cfg" || [[ "$(/usr/bin/grep -c 'menu default' "$menu/isolinux.cfg")" -ne 1 ]]; then
+		build_iso_log "could not set the default entry and timeout in isolinux.cfg"
+		return 1
+	fi
+	/usr/bin/mcopy -o -i "$menu/efiboot.img" "$menu/grub.cfg" ::/EFI/BOOT/grub.cfg
+	/usr/bin/xorriso -report_about SORRY -indev "$BUILD_ISO_STAGE/stage.iso" -outdev "$BUILD_ISO_STAGE/stage.menu.iso" -boot_image any replay -map "$menu/grub.cfg" /EFI/BOOT/grub.cfg -map "$menu/isolinux.cfg" /isolinux/isolinux.cfg -map "$menu/efiboot.img" /images/efiboot.img
+	/usr/bin/mv "$BUILD_ISO_STAGE/stage.menu.iso" "$BUILD_ISO_STAGE/stage.iso"
+}
+
 # Takes a value. Prints it in single quotes for a kickstart line, which
 # pykickstart splits like a shell does.
 build_iso_quote() {
@@ -346,6 +376,7 @@ build_iso() {
 	build_iso_fetch_iso "$release"
 	build_iso_fetch_adcli "$release"
 	build_iso_rebuild_install_img "$release"
+	build_iso_boot_menu
 	/usr/bin/install -d -m 0755 "$BUILD_ISO_OUTDIR"
 	/usr/bin/rm -f "$out"
 	iso_kickstart="$(build_iso_join_kickstart "$kickstart" "$join_domain" "$join_user" "$join_password")"
