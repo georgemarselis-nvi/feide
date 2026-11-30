@@ -1,0 +1,304 @@
+#!/usr/bin/bash
+# anaconda/build_iso.sh
+#
+# Builds almalinux-<release>-feide-x86_64-boot.iso: the AlmaLinux boot ISO
+# of that release with the AD join addon, its D-Bus files and adcli laid
+# out inside the installer image, and a kickstart on the ISO that the boot
+# menu uses. Run it once for every new AlmaLinux release, and again when
+# the addon or the kickstart changes.
+#
+# Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+#
+# What it does, in order:
+#   1. downloads the boot ISO and CHECKSUM of the release, checks the
+#      signature of CHECKSUM against the AlmaLinux 9 key (fingerprint
+#      pinned below) and the SHA256 of the ISO against CHECKSUM
+#   2. downloads adcli from BaseOS of the same release and checks its
+#      signature, so adcli fits the libraries of that installer
+#   3. takes images/install.img out of the ISO and unpacks it; the root of
+#      the installer is either directly in it or in LiveOS/rootfs.img
+#   4. copies in the addon, its D-Bus files and adcli, and refuses to go
+#      on when adcli needs a library the installer lacks
+#   5. packs install.img again with the compression of the original and
+#      puts it back into the ISO
+#   6. adds the kickstart with mkksiso, which also points the boot menu at
+#      it (inst.ks=hd:LABEL=...) and rewrites the MD5 sum of the ISO
+#
+# The packages of the installed system still come from the mirrors in the
+# kickstart, and the FEIDE repository is still cloned at first boot. The
+# ISO carries no password: the addon asks for it at install time.
+#
+# Run as root: unpacking install.img must keep file ownership, the ext4
+# rootfs.img is loop-mounted and mkksiso rebuilds efiboot.img. The host
+# must be x86_64.
+#
+# Requires: curl, gnupg2, rpm (rpmkeys, rpm2cpio), cpio, dnf, xorriso,
+# squashfs-tools, lorax (mkksiso), util-linux (mount).
+#
+# Usage:
+#   sudo anaconda/build_iso.sh -r 9.8 -k config/feide.marsel.is.ks
+#   sudo anaconda/build_iso.sh -r 9.8 -k config/feide.marsel.is.ks -c "console=ttyS0,115200n8 inst.text"
+#
+# The ISO is written to anaconda/almalinux-<release>-feide-x86_64-boot.iso
+# and handed to the user who ran sudo. All work happens in anaconda/build,
+# which is removed when the script ends, whether it worked or not.
+#
+# Usable two ways:
+#   - executed directly: builds the ISO, exit 1 on failure
+#   - sourced ("source build_iso.sh"): defines the functions below and
+#     does nothing else
+
+set -euo pipefail
+
+BUILD_ISO_DIR="$(/usr/bin/dirname "$(/usr/bin/readlink -f "${BASH_SOURCE[0]}")")"
+BUILD_ISO_STAGE="$BUILD_ISO_DIR/build"
+BUILD_ISO_MIRROR="${BUILD_ISO_MIRROR:-https://repo.almalinux.org/almalinux}"
+BUILD_ISO_KEY_URL="$BUILD_ISO_MIRROR/RPM-GPG-KEY-AlmaLinux-9"
+# Fingerprint of "AlmaLinux OS 9 <packager@almalinux.org>", as published
+# in the AlmaLinux installation guide.
+BUILD_ISO_KEY_FINGERPRINT="BF18AC2876178908D6E71267D36CB86CB86B3716"
+BUILD_ISO_ADDON="org_nvi_ad_join"
+BUILD_ISO_DBUS_NAME="org.fedoraproject.Anaconda.Addons.AdJoin"
+BUILD_ISO_MOUNTED=""
+
+build_iso_usage() {
+	echo "usage: $0 -r <release> -k <kickstart> [-c <boot arguments>]" >&2
+	echo "example: $0 -r 9.8 -k config/feide.marsel.is.ks -c \"console=ttyS0,115200n8 inst.text\"" >&2
+	return 2
+}
+
+build_iso_log() {
+	echo "$0: $*" >&2
+}
+
+# Takes nothing. Unmounts rootfs.img if it is mounted and removes the
+# work directory.
+build_iso_cleanup() {
+	if [[ -n "$BUILD_ISO_MOUNTED" ]]; then
+		/usr/bin/umount "$BUILD_ISO_MOUNTED" || build_iso_log "could not unmount $BUILD_ISO_MOUNTED"
+		BUILD_ISO_MOUNTED=""
+	fi
+	/usr/bin/rm -rf "$BUILD_ISO_STAGE"
+}
+
+build_iso_require_root() {
+	if [[ "$(/usr/bin/id -u)" -ne 0 ]]; then
+		build_iso_log "must run as root"
+		return 1
+	fi
+	if [[ "$(/usr/bin/uname -m)" != "x86_64" ]]; then
+		build_iso_log "the host must be x86_64, this one is $(/usr/bin/uname -m)"
+		return 1
+	fi
+}
+
+# Takes a release such as 9.8. Returns 1 unless it is 9 followed by a
+# point release.
+build_iso_check_release() {
+	if [[ ! "$1" =~ ^9\.[0-9]+$ ]]; then
+		build_iso_log "release must look like 9.8, got '$1'"
+		return 1
+	fi
+}
+
+# Takes the kickstart path. Returns 1 when it is missing or has no
+# %addon section for the AD join, since the addon would then ask for a
+# password with no domain and no user to test it against.
+build_iso_check_kickstart() {
+	if [[ ! -r "$1" ]]; then
+		build_iso_log "cannot read kickstart $1"
+		return 1
+	fi
+	if ! /usr/bin/grep -q "^%addon $BUILD_ISO_ADDON " "$1"; then
+		build_iso_log "$1 has no '%addon $BUILD_ISO_ADDON --domain=... --user=...' section"
+		return 1
+	fi
+}
+
+# Takes the release. Downloads the key, CHECKSUM and the boot ISO into
+# the work directory and checks all three; returns 1 on any mismatch.
+build_iso_fetch_iso() {
+	release="$1"
+	iso="AlmaLinux-$release-x86_64-boot.iso"
+	url="$BUILD_ISO_MIRROR/$release/isos/x86_64"
+	/usr/bin/curl -fsSL -o "$BUILD_ISO_STAGE/key" "$BUILD_ISO_KEY_URL"
+	/usr/bin/gpg --homedir "$BUILD_ISO_STAGE/gnupg" --batch --quiet --import "$BUILD_ISO_STAGE/key"
+	fingerprint="$(/usr/bin/gpg --homedir "$BUILD_ISO_STAGE/gnupg" --batch --with-colons --fingerprint | /usr/bin/awk -F: '$1 == "fpr" && !found { print $10; found = 1 }')"
+	if [[ "$fingerprint" != "$BUILD_ISO_KEY_FINGERPRINT" ]]; then
+		build_iso_log "the AlmaLinux key has fingerprint '$fingerprint', expected $BUILD_ISO_KEY_FINGERPRINT"
+		return 1
+	fi
+	/usr/bin/curl -fsSL -o "$BUILD_ISO_STAGE/CHECKSUM" "$url/CHECKSUM"
+	# --decrypt checks the signature and writes only the signed text, so
+	# nothing outside the signature is ever trusted.
+	if ! /usr/bin/gpg --homedir "$BUILD_ISO_STAGE/gnupg" --batch --quiet --output "$BUILD_ISO_STAGE/CHECKSUM.signed" --decrypt "$BUILD_ISO_STAGE/CHECKSUM"; then
+		build_iso_log "the signature of $url/CHECKSUM does not verify"
+		return 1
+	fi
+	expected="$(/usr/bin/awk -v name="($iso)" '$1 == "SHA256" && $2 == name { print $4 }' "$BUILD_ISO_STAGE/CHECKSUM.signed")"
+	if [[ -z "$expected" ]]; then
+		build_iso_log "$iso is not listed in the signed CHECKSUM"
+		return 1
+	fi
+	build_iso_log "downloading $url/$iso"
+	/usr/bin/curl -fL --progress-bar -o "$BUILD_ISO_STAGE/$iso" "$url/$iso"
+	actual="$(/usr/bin/sha256sum "$BUILD_ISO_STAGE/$iso" | /usr/bin/awk '{ print $1 }')"
+	if [[ "$actual" != "$expected" ]]; then
+		build_iso_log "SHA256 of $iso is $actual, CHECKSUM says $expected"
+		return 1
+	fi
+	build_iso_log "$iso matches the signed CHECKSUM"
+}
+
+# Takes the release. Downloads adcli from BaseOS of that release, checks
+# its signature and extracts /usr/sbin/adcli into the work directory.
+build_iso_fetch_adcli() {
+	release="$1"
+	/usr/bin/mkdir -p "$BUILD_ISO_STAGE/rpms" "$BUILD_ISO_STAGE/rpmdb" "$BUILD_ISO_STAGE/extract"
+	/usr/bin/dnf download --repofrompath="almabase,$BUILD_ISO_MIRROR/$release/BaseOS/x86_64/os/" --repo=almabase --destdir="$BUILD_ISO_STAGE/rpms" adcli
+	/usr/bin/rpmkeys --dbpath="$BUILD_ISO_STAGE/rpmdb" --import "$BUILD_ISO_STAGE/key"
+	for rpm in "$BUILD_ISO_STAGE"/rpms/*.rpm; do
+		if ! /usr/bin/rpmkeys --dbpath="$BUILD_ISO_STAGE/rpmdb" --checksig "$rpm"; then
+			build_iso_log "signature check failed for $rpm"
+			return 1
+		fi
+		(cd "$BUILD_ISO_STAGE/extract" && /usr/bin/rpm2cpio "$rpm" | /usr/bin/cpio -idm --quiet)
+	done
+	if [[ ! -x "$BUILD_ISO_STAGE/extract/usr/sbin/adcli" ]]; then
+		build_iso_log "the adcli package holds no /usr/sbin/adcli"
+		return 1
+	fi
+}
+
+# Takes the root of the unpacked installer. Copies in the addon, its
+# D-Bus files and adcli, then checks that adcli finds every library it
+# links against inside the installer.
+build_iso_lay_out() {
+	root="$1"
+	/usr/bin/install -d -m 0755 "$root/usr/share/anaconda/addons" "$root/usr/share/anaconda/dbus/services" "$root/usr/share/anaconda/dbus/confs"
+	/usr/bin/rm -rf "$root/usr/share/anaconda/addons/$BUILD_ISO_ADDON"
+	/usr/bin/cp -r "$BUILD_ISO_DIR/$BUILD_ISO_ADDON" "$root/usr/share/anaconda/addons/"
+	/usr/bin/find "$root/usr/share/anaconda/addons/$BUILD_ISO_ADDON" -name __pycache__ -prune -exec /usr/bin/rm -rf {} +
+	/usr/bin/chown -R 0:0 "$root/usr/share/anaconda/addons/$BUILD_ISO_ADDON"
+	/usr/bin/chmod -R u=rwX,go=rX "$root/usr/share/anaconda/addons/$BUILD_ISO_ADDON"
+	/usr/bin/install -m 0644 -o 0 -g 0 "$BUILD_ISO_DIR/data/$BUILD_ISO_DBUS_NAME.service" "$root/usr/share/anaconda/dbus/services/"
+	/usr/bin/install -m 0644 -o 0 -g 0 "$BUILD_ISO_DIR/data/$BUILD_ISO_DBUS_NAME.conf" "$root/usr/share/anaconda/dbus/confs/"
+	if [[ -e "$root/usr/sbin/adcli" ]]; then
+		build_iso_log "the installer already has /usr/sbin/adcli; keeping it"
+	else
+		/usr/bin/install -m 0755 -o 0 -g 0 "$BUILD_ISO_STAGE/extract/usr/sbin/adcli" "$root/usr/sbin/adcli"
+	fi
+	if [[ ! -x "$root/usr/bin/ldd" ]]; then
+		build_iso_log "the installer has no ldd; the libraries of adcli are not checked"
+		return 0
+	fi
+	if ! libraries="$(/usr/sbin/chroot "$root" /usr/bin/ldd /usr/sbin/adcli)"; then
+		build_iso_log "ldd could not read adcli inside the installer"
+		return 1
+	fi
+	missing="$(echo "$libraries" | /usr/bin/grep "not found" || true)"
+	if [[ -n "$missing" ]]; then
+		build_iso_log "adcli needs libraries the installer lacks:"
+		echo "$missing" >&2
+		return 1
+	fi
+}
+
+# Takes the release. Takes install.img out of the ISO, lays the files out
+# in it, packs it again and writes an ISO with the new install.img.
+build_iso_rebuild_install_img() {
+	release="$1"
+	iso="$BUILD_ISO_STAGE/AlmaLinux-$release-x86_64-boot.iso"
+	/usr/bin/xorriso -report_about SORRY -osirrox on -indev "$iso" -extract /images/install.img "$BUILD_ISO_STAGE/install.img"
+	/usr/bin/chmod u+w "$BUILD_ISO_STAGE/install.img"
+	info="$(/usr/sbin/unsquashfs -s "$BUILD_ISO_STAGE/install.img")"
+	compression="$(echo "$info" | /usr/bin/awk '$1 == "Compression" && !found { print $2; found = 1 }')"
+	block="$(echo "$info" | /usr/bin/awk '$1 == "Block" && $2 == "size" && !found { print $3; found = 1 }')"
+	if [[ -z "$compression" || -z "$block" ]]; then
+		build_iso_log "cannot read the compression or block size of install.img"
+		return 1
+	fi
+	/usr/sbin/unsquashfs -quiet -no-progress -d "$BUILD_ISO_STAGE/squash" "$BUILD_ISO_STAGE/install.img"
+	if [[ -f "$BUILD_ISO_STAGE/squash/LiveOS/rootfs.img" ]]; then
+		build_iso_log "install.img holds LiveOS/rootfs.img (ext4)"
+		/usr/bin/mkdir -p "$BUILD_ISO_STAGE/rootfs"
+		/usr/bin/mount -o loop "$BUILD_ISO_STAGE/squash/LiveOS/rootfs.img" "$BUILD_ISO_STAGE/rootfs"
+		BUILD_ISO_MOUNTED="$BUILD_ISO_STAGE/rootfs"
+		build_iso_lay_out "$BUILD_ISO_STAGE/rootfs"
+		/usr/bin/umount "$BUILD_ISO_STAGE/rootfs"
+		BUILD_ISO_MOUNTED=""
+	elif [[ -d "$BUILD_ISO_STAGE/squash/usr/share/anaconda" ]]; then
+		build_iso_log "install.img holds the installer root directly"
+		build_iso_lay_out "$BUILD_ISO_STAGE/squash"
+	else
+		build_iso_log "install.img holds neither LiveOS/rootfs.img nor usr/share/anaconda"
+		return 1
+	fi
+	/usr/sbin/mksquashfs "$BUILD_ISO_STAGE/squash" "$BUILD_ISO_STAGE/install.new.img" -comp "$compression" -b "$block" -noappend -quiet -no-progress
+	/usr/bin/xorriso -report_about SORRY -indev "$iso" -outdev "$BUILD_ISO_STAGE/stage.iso" -boot_image any replay -map "$BUILD_ISO_STAGE/install.new.img" /images/install.img
+}
+
+# Takes the release, the kickstart and the extra boot arguments. Builds
+# the final ISO and hands it to the user who ran sudo.
+build_iso() {
+	release="$1"
+	kickstart="$(/usr/bin/readlink -f "$2")"
+	cmdline="$3"
+	out="$BUILD_ISO_DIR/almalinux-$release-feide-x86_64-boot.iso"
+	build_iso_check_release "$release"
+	build_iso_check_kickstart "$kickstart"
+	build_iso_cleanup
+	/usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE" "$BUILD_ISO_STAGE/gnupg"
+	trap build_iso_cleanup EXIT
+	build_iso_fetch_iso "$release"
+	build_iso_fetch_adcli "$release"
+	build_iso_rebuild_install_img "$release"
+	/usr/bin/rm -f "$out"
+	if [[ -n "$cmdline" ]]; then
+		/usr/bin/mkksiso --ks "$kickstart" -c "$cmdline" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
+	else
+		/usr/bin/mkksiso --ks "$kickstart" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
+	fi
+	if [[ -n "${SUDO_UID:-}" && -n "${SUDO_GID:-}" ]]; then
+		/usr/bin/chown "$SUDO_UID:$SUDO_GID" "$out"
+	fi
+	build_iso_log "written: $out"
+}
+
+build_iso_main() {
+	release=""
+	kickstart=""
+	cmdline=""
+	while getopts "r:k:c:" option; do
+		case "$option" in
+			r) release="$OPTARG" ;;
+			k) kickstart="$OPTARG" ;;
+			c) cmdline="$OPTARG" ;;
+			*) build_iso_usage; exit 2 ;;
+		esac
+	done
+	[[ -n "$release" && -n "$kickstart" ]] || { build_iso_usage; exit 2; }
+	build_iso_require_root || exit 1
+	# Called on its own line, not with "|| exit 1": bash turns set -e off
+	# inside a function called that way, and a failed download would then
+	# go unnoticed.
+	build_iso "$release" "$kickstart" "$cmdline"
+}
+
+# Run main only when executed, not when sourced.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+	build_iso_main "$@"
+fi

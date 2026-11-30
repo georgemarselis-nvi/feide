@@ -5,3 +5,4 @@ feide.template
 anaconda/build/
 anaconda/ad_join_updates.img
 anaconda/adjoin.iso
+anaconda/almalinux-*-feide-x86_64-boot.iso
