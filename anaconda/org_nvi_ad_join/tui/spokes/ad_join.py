@@ -1,7 +1,8 @@
 # anaconda/org_nvi_ad_join/tui/spokes/ad_join.py
-# The text-mode spoke: one masked field, "Enter Active Directory join
-# password". The password is tested against Active Directory as soon as
-# it is typed, with 3 tries. The spoke stays incomplete until a password
+# The text-mode spoke: three fields, "Enter Active Directory domain",
+# "Enter Active Directory join user" and the masked "Enter Active Directory
+# join password". The password is tested against Active Directory, with
+# the domain and user given, as soon as it is typed, with 3 tries. The spoke stays incomplete until a password
 # passes, so Anaconda stops at its hub and waits even when a kickstart
 # drives the rest of the installation. After 3 failed tries the field is
 # locked and the installation cannot continue.
@@ -21,7 +22,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-from simpleline.render.adv_widgets import GetPasswordInputScreen
+from simpleline.render.adv_widgets import GetInputScreen, GetPasswordInputScreen
 from simpleline.render.containers import ListColumnContainer
 from simpleline.render.screen import InputState
 from simpleline.render.screen_handler import ScreenHandler
@@ -40,7 +41,8 @@ AD_JOIN_TRIES = 3
 
 
 class AdJoinSpoke(NormalTUISpoke):
-    """Asks for the Active Directory join password and tests it."""
+    """Asks for the Active Directory domain, join user and password, and
+    tests them together."""
 
     category = SystemCategory
 
@@ -54,19 +56,40 @@ class AdJoinSpoke(NormalTUISpoke):
 
     def refresh(self, args=None):
         super().refresh(args)
-        self.window.add_with_separator(TextWidget("Domain: %s\nUser: %s" % (self._ad_join.Domain, self._ad_join.User)))
         if self._message:
             self.window.add_with_separator(TextWidget(self._message))
         self._container = ListColumnContainer(columns=1)
         self.window.add(self._container)
+        self._container.add(EntryWidget(title="Enter Active Directory domain", value=self._ad_join.Domain), callback=self._ask_domain)
+        self._container.add(EntryWidget(title="Enter Active Directory join user", value=self._ad_join.User), callback=self._ask_user)
         if self._failed < AD_JOIN_TRIES:
             self._container.add(EntryWidget(title="Enter Active Directory join password", value="accepted" if self._ad_join.PasswordSet else ""), callback=self._ask_password)
         self.window.add_separator()
 
+    def _ask_domain(self, data):  # pylint: disable=unused-argument
+        """Asks for the domain; a new domain voids an accepted password."""
+        screen = GetInputScreen("Enter Active Directory domain: ")
+        ScreenHandler.push_screen_modal(screen)
+        if screen.value:
+            self._ad_join.SetDomain(screen.value)
+            self._message = ""
+
+    def _ask_user(self, data):  # pylint: disable=unused-argument
+        """Asks for the join user; a new user voids an accepted password."""
+        screen = GetInputScreen("Enter Active Directory join user: ")
+        ScreenHandler.push_screen_modal(screen)
+        if screen.value:
+            self._ad_join.SetUser(screen.value)
+            self._message = ""
+
     def _ask_password(self, data):  # pylint: disable=unused-argument
-        """Asks for the password with hidden input, tests it and sends it to
-        the service only when Active Directory accepts it."""
-        screen = GetPasswordInputScreen("Enter Active Directory join password")
+        """Asks for the password with hidden input, tests it with the domain
+        and user and sends it to the service only when Active Directory
+        accepts it."""
+        if not self._ad_join.Domain or not self._ad_join.User:
+            self._message = "Enter the domain and the join user first."
+            return
+        screen = GetPasswordInputScreen("Enter Active Directory join password: ")
         ScreenHandler.push_screen_modal(screen)
         password = screen.value
         if not password:
@@ -87,17 +110,22 @@ class AdJoinSpoke(NormalTUISpoke):
         return super().input(args=args, key=key)
 
     def apply(self):
-        """The password goes to the service as soon as it passes; nothing left to apply."""
+        """Every value goes to the service as soon as it is typed; nothing left to apply."""
         return
 
     @property
+    def showable(self):
+        """Shown only when the kickstart holds the %addon org_nvi_ad_join section."""
+        return self._ad_join.Requested
+
+    @property
     def completed(self):
-        return self._ad_join.PasswordSet
+        return not self._ad_join.Requested or self._ad_join.PasswordSet
 
     @property
     def status(self):
         if self._ad_join.PasswordSet:
-            return "Password accepted for %s" % self._ad_join.User
+            return "Password accepted for %s in %s" % (self._ad_join.User, self._ad_join.Domain)
         if self._failed >= AD_JOIN_TRIES:
             return "No tries left"
-        return "Password required"
+        return "Domain, user and password required"

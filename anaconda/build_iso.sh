@@ -52,7 +52,9 @@
 #   -r, --release <release>    AlmaLinux release to build from, such as 9.8;
 #                              the boot ISO and adcli both come from it
 #   -k, --kickstart <file>     kickstart to put on the ISO; it must hold the
-#                              %addon org_nvi_ad_join section
+#                              %addon org_nvi_ad_join section (no options:
+#                              domain, user and password are asked at
+#                              install time)
 #   -c, --cmdline <arguments>  optional; more kernel arguments for the boot
 #                              menu, added after the ones the boot menu
 #                              always gets: "console=ttyS0,115200n8
@@ -136,15 +138,15 @@ build_iso_check_release() {
 }
 
 # Takes the kickstart path. Returns 1 when it is missing or has no
-# %addon section for the AD join, since the addon would then ask for a
-# password with no domain and no user to test it against.
+# %addon section for the AD join: without the section the addon stays off
+# and the host is installed without joining the domain.
 build_iso_check_kickstart() {
 	if [[ ! -r "$1" ]]; then
 		build_iso_log "cannot read kickstart $1"
 		return 1
 	fi
-	if ! /usr/bin/grep -q "^%addon $BUILD_ISO_ADDON " "$1"; then
-		build_iso_log "$1 has no '%addon $BUILD_ISO_ADDON --domain=... --user=...' section"
+	if ! /usr/bin/grep -Eq "^%addon $BUILD_ISO_ADDON( |$)" "$1"; then
+		build_iso_log "$1 has no '%addon $BUILD_ISO_ADDON' section"
 		return 1
 	fi
 }

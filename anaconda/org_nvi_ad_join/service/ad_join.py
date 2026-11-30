@@ -1,7 +1,7 @@
 # anaconda/org_nvi_ad_join/service/ad_join.py
-# The D-Bus service of the addon: holds the domain and user from the
-# kickstart and the password the spoke sends, and hands them to the
-# join task at the end of the installation.
+# The D-Bus service of the addon: holds the domain, the join user and the
+# password the spoke sends, and hands them to the join task at the end of
+# the installation.
 #
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
 #
@@ -35,13 +35,16 @@ log = logging.getLogger(__name__)
 
 
 class AdJoin(KickstartService):
-    """Holds the join settings; the password lives only in memory."""
+    """Holds the join settings; all three live only in memory."""
 
     def __init__(self):
         super().__init__()
+        self._seen = False
         self._domain = ""
         self._user = ""
         self._password = ""
+        self.domain_changed = Signal()
+        self.user_changed = Signal()
         self.password_set_changed = Signal()
 
     def publish(self):
@@ -55,15 +58,18 @@ class AdJoin(KickstartService):
         return AdJoinKickstartSpecification
 
     def process_kickstart(self, data):
-        """Takes the parsed kickstart; keeps domain and user."""
-        self._domain = data.addons.org_nvi_ad_join.domain
-        self._user = data.addons.org_nvi_ad_join.user
-        log.info("Active Directory join: domain %r, user %r", self._domain, self._user)
+        """Takes the parsed kickstart; notes whether the section is there."""
+        self._seen = data.addons.org_nvi_ad_join.seen
+        log.info("Active Directory join %s", "requested; domain, user and password asked at install time" if self._seen else "not requested")
 
     def setup_kickstart(self, data):
-        """Writes domain and user back for /root/anaconda-ks.cfg; never the password."""
-        data.addons.org_nvi_ad_join.domain = self._domain
-        data.addons.org_nvi_ad_join.user = self._user
+        """Writes the bare section back for /root/anaconda-ks.cfg."""
+        data.addons.org_nvi_ad_join.seen = self._seen
+
+    @property
+    def requested(self):
+        """True when the kickstart holds the %addon org_nvi_ad_join section."""
+        return self._seen
 
     @property
     def domain(self):
@@ -72,6 +78,22 @@ class AdJoin(KickstartService):
     @property
     def user(self):
         return self._user
+
+    def set_domain(self, domain):
+        """A new domain makes the accepted password void."""
+        self._domain = domain.strip()
+        self._password = ""
+        self.domain_changed.emit()
+        self.password_set_changed.emit()
+        log.info("Active Directory join domain set to %r", self._domain)
+
+    def set_user(self, user):
+        """A new user makes the accepted password void."""
+        self._user = user.strip()
+        self._password = ""
+        self.user_changed.emit()
+        self.password_set_changed.emit()
+        log.info("Active Directory join user set to %r", self._user)
 
     @property
     def password_set(self):
@@ -84,7 +106,10 @@ class AdJoin(KickstartService):
         log.info("Active Directory join password set")
 
     def install_with_tasks(self):
-        """Returns the join task, run at the end of the installation."""
+        """Returns the join task, run at the end of the installation; no
+        task when the kickstart did not ask for the join."""
+        if not self._seen:
+            return []
         task = AdJoinInstallationTask(conf.target.system_root, self._domain, self._user, self._password)
         self._password = ""
         return [task]

@@ -1,12 +1,14 @@
 # Version: 0.1
 # Host: feide.marsel.is
 # Purpose: the regular test machine for FEIDE-in-a-box, on AlmaLinux 9.8.
+# Build the ISO (this kickstart goes inside it), from molly:
+# sudo /home/gmarselis/src/feide/anaconda/build_iso.sh --release=9.8 --kickstart=/home/gmarselis/src/feide/config/feide.marsel.is.ks
 # Tear down, from molly:
 # virsh destroy feide.marsel.is; virsh undefine feide.marsel.is --nvram --remove-all-storage
 # After roll, from molly:
 # ssh -o StrictHostKeyChecking=accept-new alma@feide.marsel.is
 # Roll, from molly:
-# /usr/bin/time /usr/bin/virt-install --name feide.marsel.is --memory 4096 --vcpus 2 --disk pool=default,size=40,format=qcow2 --location https://repo.almalinux.org/almalinux/9.8/BaseOS/x86_64/os/ --os-variant almalinux9 --boot uefi --network bridge=br-eno2,model=e1000 --graphics none --console pty,target_type=serial --initrd-inject /home/gmarselis/src/feide/config/feide.marsel.is.ks --extra-args="console=ttyS0,115200n8 inst.text inst.ks=file:/feide.marsel.is.ks ip=10.0.0.135::10.0.0.138:255.255.255.0:feide.marsel.is:ens1:none nameserver=1.1.1.1 rd.neednet=1" --wait=-1
+# /usr/bin/time /usr/bin/virt-install --name feide.marsel.is --memory 4096 --vcpus 2 --disk pool=default,size=40,format=qcow2 --cdrom /var/lib/libvirt/iso/AlmaLinux-9.8-feide-x86_64-boot.iso --os-variant almalinux9 --boot uefi --network bridge=br-eno2,model=e1000 --graphics none --console pty,target_type=serial --wait=-1
 
 text
 reboot
@@ -78,6 +80,12 @@ jq
 %end
 
 %addon com_redhat_kdump --disable
+%end
+
+# AD join: the installer asks for the domain, the join user and the
+# password, and joins the machine for its keytab (anaconda/org_nvi_ad_join,
+# built into the ISO)
+%addon org_nvi_ad_join
 %end
 
 # Post-install
