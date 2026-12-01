@@ -10,6 +10,9 @@
 #   @NAMESERVERS@  from --nameserver, one or more addresses separated by commas
 #   @SSHKEY@       from --sshkey, a public key file; the line holding it is
 #                  repeated once for every key in every file given
+#   @NTPSERVER@    from --ntp-server, optional; the line holding it is
+#                  repeated once for every server given and dropped when
+#                  none is given, which leaves the public NTP pool
 # Build the ISO (this template goes inside it, filled in):
 # sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub
 # Roll, on the hypervisor:
@@ -28,6 +31,8 @@ keyboard us
 
 # Clock
 timezone Europe/Oslo --utc
+# Anaconda replaces the pool and server lines of chrony.conf with these.
+timesource --ntp-server=@NTPSERVER@
 
 # Network
 network --bootproto=static --ip=@IP@ --netmask=@NETMASK@ --gateway=@GATEWAY@ --nameserver=@NAMESERVERS@ --hostname=@HOSTNAME@
