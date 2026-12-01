@@ -73,6 +73,8 @@ realmd
 sssd-ad
 sssd-tools
 adcli
+# klist, to read the machine keytab
+krb5-workstation
 # orchestrator.sh: dig and jq
 bind-utils
 jq
