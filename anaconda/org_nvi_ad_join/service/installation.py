@@ -7,6 +7,11 @@
 # or in a log. No sssd configuration is written: the machine joins only
 # for the keytab, and without sssd no Active Directory user can log in.
 #
+# The computer account is named after the host name of the installed
+# system (/etc/hostname, from the kickstart network line), passed to adcli
+# as --host-fqdn. Without it adcli takes the name from the host name of
+# the installer or from reverse DNS, which can be another machine's.
+#
 # With --add-rc4 the installed system gets the RC4 crypto policy for the
 # join only and its own policy back afterwards, whether the join worked or
 # not: only the login of the join user needs RC4, and adcli gives the new
@@ -36,6 +41,7 @@ from pyanaconda.core.util import startProgram
 from pyanaconda.modules.common.errors.installation import InstallationError
 from pyanaconda.modules.common.task import Task
 
+from org_nvi_ad_join.check import ad_join_reason
 from org_nvi_ad_join.constants import AD_JOIN_KEYTAB, AD_JOIN_RC4_POLICY, AD_JOIN_UPDATE_CRYPTO_POLICIES
 
 log = logging.getLogger(__name__)
@@ -72,11 +78,26 @@ class AdJoinInstallationTask(Task):
         output, _ = proc.communicate()
         return proc.returncode, ad_join_text(output).strip()
 
+    def _host_fqdn(self):
+        """Returns the full host name of the installed system from its
+        /etc/hostname; raises InstallationError when there is none or it
+        has no domain part."""
+        path = os.path.join(self._sysroot, "etc/hostname")
+        try:
+            with open(path, encoding="utf-8") as hostname_file:
+                fqdn = hostname_file.read().strip()
+        except OSError as error:
+            raise InstallationError("Active Directory join needs the host name of the installed system, but %s cannot be read: %s" % (path, error)) from error
+        if "." not in fqdn:
+            raise InstallationError("Active Directory join needs a full host name, such as feide.example.no, in %s; found '%s' (set --hostname on the kickstart network line)" % (path, fqdn))
+        return fqdn
+
     def run(self):
         """Joins the domain; raises InstallationError when the join fails,
         which stops the installation: a machine without a keytab is no use."""
         if not self._domain or not self._user or not self._password:
             raise InstallationError("Active Directory join skipped: domain, user or password missing")
+        fqdn = self._host_fqdn()
         # adcli finds the domain controllers through DNS. The installed
         # system may not have a resolv.conf yet, so the one of the
         # installer is copied in for the join and removed afterwards.
@@ -89,15 +110,16 @@ class AdJoinInstallationTask(Task):
             code, policy = self._crypto_policy("--show")
             if code != 0 or not policy:
                 raise InstallationError("cannot read the crypto policy of the installed system: %s" % policy)
-            code, output = self._crypto_policy("--set", AD_JOIN_RC4_POLICY)
+            code, policy_output = self._crypto_policy("--set", AD_JOIN_RC4_POLICY)
             if code != 0:
-                raise InstallationError("cannot set the crypto policy %s for the join: %s" % (AD_JOIN_RC4_POLICY, output))
+                raise InstallationError("cannot set the crypto policy %s for the join: %s" % (AD_JOIN_RC4_POLICY, policy_output))
             log.info("Crypto policy %s set for the join, was %s", AD_JOIN_RC4_POLICY, policy)
         if not os.path.exists(resolv) and os.path.exists("/etc/resolv.conf"):
             shutil.copy2("/etc/resolv.conf", resolv)
             copied = True
         try:
-            proc = startProgram(["adcli", "join", "--domain=" + self._domain, "--login-user=" + self._user, "--stdin-password", "--host-keytab=" + AD_JOIN_KEYTAB, "--verbose"], root=self._sysroot, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            log.info("Joining %s as %s for host %s", self._domain, self._user, fqdn)
+            proc = startProgram(["adcli", "join", "--domain=" + self._domain, "--login-user=" + self._user, "--stdin-password", "--host-fqdn=" + fqdn, "--host-keytab=" + AD_JOIN_KEYTAB, "--verbose"], root=self._sysroot, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             secret = self._password + "\n"
             output, _ = proc.communicate(secret if proc.text_mode else secret.encode("utf-8"))
             secret = ""
@@ -106,12 +128,13 @@ class AdJoinInstallationTask(Task):
             if copied:
                 os.unlink(resolv)
             if policy:
-                code, output = self._crypto_policy("--set", policy)
+                code, policy_output = self._crypto_policy("--set", policy)
                 if code != 0:
-                    raise InstallationError("cannot set the crypto policy of the installed system back to %s: %s" % (policy, output))
+                    raise InstallationError("cannot set the crypto policy of the installed system back to %s: %s" % (policy, policy_output))
                 log.info("Crypto policy set back to %s", policy)
-        for line in ad_join_text(output).splitlines():
+        text = ad_join_text(output)
+        for line in text.splitlines():
             log.info("adcli: %s", line)
         if proc.returncode != 0:
-            raise InstallationError("Active Directory join of %s as %s failed (adcli exit code %d); the machine has no keytab" % (self._domain, self._user, proc.returncode))
-        log.info("Joined %s; keytab at %s", self._domain, AD_JOIN_KEYTAB)
+            raise InstallationError("Active Directory join of %s as %s failed: %s; the machine has no keytab" % (fqdn, self._user, ad_join_reason(text, proc.returncode)))
+        log.info("Joined %s to %s; keytab at %s", fqdn, self._domain, AD_JOIN_KEYTAB)

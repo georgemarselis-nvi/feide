@@ -1,7 +1,7 @@
 # anaconda/org_nvi_ad_join/check.py
 # Tests the join password in the installer, before the installation
-# starts, so a wrong password can be typed again. adcli comes from the
-# updates image (anaconda/Makefile puts it in /usr/sbin).
+# starts, so a wrong password can be typed again. adcli is laid out in
+# the installer by anaconda/build_iso.sh.
 #
 # The test changes nothing in Active Directory: adcli info finds a domain
 # controller without logging in, then adcli show-computer logs in as the
@@ -35,6 +35,22 @@ AD_JOIN_TIMEOUT = 60
 AD_JOIN_REFUSED = "Couldn't authenticate as: "
 
 
+def ad_join_reason(output, returncode):
+    """Takes the output of adcli and its exit code; returns the line that
+    says what went wrong. adcli ends its errors with a help link
+    ("Please check ... to get help for common issues."), so the last line
+    is not the error: its error line starts with "adcli: ", and its
+    verbose failure lines start with "!"."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    for line in reversed(lines):
+        if line.startswith("adcli: "):
+            return line[len("adcli: "):]
+    for line in reversed(lines):
+        if line.startswith("!"):
+            return line[1:].strip()
+    return "adcli exit code %d" % returncode
+
+
 def ad_join_check(domain, user, password):
     """Takes the domain, the join user and the password; returns
     (accepted, reason, refused): (True, "", False) when Active Directory
@@ -60,6 +76,4 @@ def ad_join_check(domain, user, password):
     if show.returncode == 0:
         return True, "", False
     output = show.stderr + show.stdout
-    lines = [line for line in output.splitlines() if line.strip()]
-    reason = lines[-1] if lines else "adcli exit code %d" % show.returncode
-    return False, reason, AD_JOIN_REFUSED in output
+    return False, ad_join_reason(output, show.returncode), AD_JOIN_REFUSED in output
