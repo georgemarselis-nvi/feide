@@ -39,7 +39,10 @@
 #   6. makes the first boot menu entry ("Install") the default with a 5 s
 #      timeout, in place of "Test this media" after 60 s, in grub.cfg,
 #      isolinux.cfg and the copy of grub.cfg inside efiboot.img
-#   7. adds the kickstart with mkksiso, which also points the boot menu at
+#   7. fills in the kickstart template when the kickstart has @NAME@
+#      values (config/feide.ks.template), so the repository holds no host
+#      names, addresses or keys
+#   8. adds the kickstart with mkksiso, which also points the boot menu at
 #      it (inst.ks=hd:LABEL=...) and rewrites the MD5 sum of the ISO
 #
 # The packages of the installed system still come from the mirrors in the
@@ -59,10 +62,14 @@
 #   -r, --release <release>    AlmaLinux release to build from, such as 9.8;
 #                              the boot ISO and the packages laid out
 #                              in it all come from it
-#   -k, --kickstart <file>     kickstart to put on the ISO; it must hold the
-#                              %addon org_nvi_ad_join section (no options:
-#                              domain, user and password are asked at
-#                              install time)
+#   -k, --kickstart <file>     kickstart or kickstart template to put on the
+#                              ISO; it must hold the %addon org_nvi_ad_join
+#                              section (no options: domain, user and
+#                              password are asked at install time). A
+#                              template (values marked @NAME@) needs all of
+#                              --hostname, --ip, --netmask, --gateway,
+#                              --nameserver and --sshkey; a plain kickstart
+#                              takes none of them
 #   -c, --cmdline <arguments>  optional; more kernel arguments for the boot
 #                              menu, added after the ones the boot menu
 #                              always gets: "console=ttyS0,115200n8
@@ -77,12 +84,22 @@
 #                              so the installer does not ask for it. The
 #                              password then sits in plain text in the ISO,
 #                              readable by anyone who has the ISO
+#   --hostname <name>          full host name, fills @HOSTNAME@
+#   --ip <address>             IPv4 address of the host, fills @IP@
+#   --netmask <mask>           IPv4 netmask, such as 255.255.255.0, fills
+#                              @NETMASK@
+#   --gateway <address>        IPv4 gateway, fills @GATEWAY@
+#   --nameserver <addresses>   one or more IPv4 DNS servers separated by
+#                              commas, fills @NAMESERVERS@
+#   --sshkey <file>            public key file for the alma user; give it
+#                              more than once for more files. Every key in
+#                              every file gets its own sshkey line
 #   -h, --help                 print the options and exit
 # A long option takes its value after a space or after "=".
 #
 # Usage:
-#   sudo anaconda/build_iso.sh -r 9.8 -k config/feide.marsel.is.ks
-#   sudo anaconda/build_iso.sh --release=9.8 --kickstart=config/feide.marsel.is.ks --cmdline="ip=10.0.0.135::10.0.0.138:255.255.255.0:feide.marsel.is:ens1:none"
+#   sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub
+#   sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53,192.0.2.54 --sshkey ~/.ssh/id_ed25519.pub --sshkey /tmp/colleague.pub --join-domain example.no --join-user joinuser
 #
 # The ISO is written to /var/lib/libvirt/iso/AlmaLinux-<release>-feide-x86_64-boot.iso
 # (BUILD_ISO_OUTDIR changes the directory). All work happens in
@@ -117,15 +134,21 @@ BUILD_ISO_PROGRAMS=(/usr/sbin/adcli /usr/bin/nmap)
 BUILD_ISO_CMDLINE="console=ttyS0,115200n8 inst.text"
 
 build_iso_usage() {
-	echo "usage: $0 -r <release> -k <kickstart> [-c <arguments>]" >&2
+	echo "usage: $0 -r <release> -k <kickstart> [options]" >&2
 	echo "  -r, --release <release>    AlmaLinux release to build from, such as 9.8" >&2
-	echo "  -k, --kickstart <file>     kickstart to put on the ISO (needs the %addon org_nvi_ad_join section)" >&2
+	echo "  -k, --kickstart <file>     kickstart or template to put on the ISO (needs the %addon org_nvi_ad_join section)" >&2
 	echo "  -c, --cmdline <arguments>  optional; more kernel arguments, added after \"$BUILD_ISO_CMDLINE\"" >&2
 	echo "  --join-domain <domain>     optional; fills in the AD domain on the %addon line" >&2
 	echo "  --join-user <user>         optional; fills in the AD join user on the %addon line" >&2
 	echo "  --join-password <password> optional; fills in the join password (plain text in the ISO)" >&2
+	echo "  --hostname <name>          template only; full host name" >&2
+	echo "  --ip <address>             template only; IPv4 address of the host" >&2
+	echo "  --netmask <mask>           template only; IPv4 netmask" >&2
+	echo "  --gateway <address>        template only; IPv4 gateway" >&2
+	echo "  --nameserver <addresses>   template only; IPv4 DNS servers, separated by commas" >&2
+	echo "  --sshkey <file>            template only; public key file for alma, may be given more than once" >&2
 	echo "  -h, --help                 print this and exit" >&2
-	echo "example: $0 --release=9.8 --kickstart=config/feide.marsel.is.ks" >&2
+	echo "example: $0 --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub" >&2
 	echo "needs root to run" >&2
 }
 
@@ -173,6 +196,7 @@ BUILD_ISO_TOOLS=(
 	"/usr/bin/rpm2cpio rpm"
 	"/usr/bin/rpmkeys rpm"
 	"/usr/bin/sed sed"
+	"/usr/bin/sort coreutils"
 	"/usr/bin/xorriso xorriso"
 	"/usr/sbin/mksquashfs squashfs-tools"
 	"/usr/sbin/unsquashfs squashfs-tools"
@@ -425,6 +449,123 @@ build_iso_quote() {
 	printf "'%s'" "${1//\'/\'\\\'\'}"
 }
 
+# Takes a name for the message and a value. Returns 1 unless the value
+# is an IPv4 address.
+build_iso_check_ipv4() {
+	if [[ ! "$2" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+		build_iso_log "$1 must be an IPv4 address, got '$2'"
+		return 1
+	fi
+	for octet in "${BASH_REMATCH[@]:1}"; do
+		if (( 10#$octet > 255 )); then
+			build_iso_log "$1 must be an IPv4 address, got '$2'"
+			return 1
+		fi
+	done
+}
+
+# Takes a kickstart. Returns 0 when it is a template: a line that is not a
+# comment holds a value marked @NAME@.
+build_iso_is_template() {
+	/usr/bin/grep -v '^[[:space:]]*#' "$1" | /usr/bin/grep -Eq '@[A-Z]+@'
+}
+
+# Takes the kickstart, the release, host name, IP, netmask, gateway, DNS
+# servers and then the public key files. Prints the path of the kickstart
+# to use: the original when it is not a template, otherwise a filled-in
+# copy in the work directory named after the host. Comment lines are
+# copied as they are. Returns 1 when a value is missing or malformed, or
+# when a value marked @NAME@ is left over.
+build_iso_fill_kickstart() {
+	kickstart="$1"
+	release="$2"
+	hostname="$3"
+	ip="$4"
+	netmask="$5"
+	gateway="$6"
+	nameservers="$7"
+	shift 7
+	keyfiles=("$@")
+	if ! build_iso_is_template "$kickstart"; then
+		if [[ -n "$hostname$ip$netmask$gateway$nameservers" || ${#keyfiles[@]} -gt 0 ]]; then
+			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver and --sshkey are for templates only"
+			return 1
+		fi
+		echo "$kickstart"
+		return 0
+	fi
+	missing=()
+	[[ -n "$hostname" ]] || missing+=(--hostname)
+	[[ -n "$ip" ]] || missing+=(--ip)
+	[[ -n "$netmask" ]] || missing+=(--netmask)
+	[[ -n "$gateway" ]] || missing+=(--gateway)
+	[[ -n "$nameservers" ]] || missing+=(--nameserver)
+	[[ ${#keyfiles[@]} -gt 0 ]] || missing+=(--sshkey)
+	if [[ ${#missing[@]} -gt 0 ]]; then
+		build_iso_log "$kickstart is a template and needs: ${missing[*]}"
+		return 1
+	fi
+	if [[ ! "$hostname" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
+		build_iso_log "--hostname must be a full host name in lower case, such as feide.example.no, got '$hostname'"
+		return 1
+	fi
+	build_iso_check_ipv4 --ip "$ip" || return 1
+	build_iso_check_ipv4 --netmask "$netmask" || return 1
+	build_iso_check_ipv4 --gateway "$gateway" || return 1
+	IFS=, read -r -a servers <<< "$nameservers"
+	for server in "${servers[@]}"; do
+		build_iso_check_ipv4 --nameserver "$server" || return 1
+	done
+	key_pattern='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+=*( [^"]*)?$'
+	keys=()
+	for keyfile in "${keyfiles[@]}"; do
+		if [[ ! -r "$keyfile" ]]; then
+			build_iso_log "cannot read --sshkey $keyfile"
+			return 1
+		fi
+		while IFS= read -r key || [[ -n "$key" ]]; do
+			[[ -z "$key" || "$key" == \#* ]] && continue
+			if [[ ! "$key" =~ $key_pattern ]]; then
+				build_iso_log "$keyfile holds a line that is not an OpenSSH public key"
+				return 1
+			fi
+			keys+=("$key")
+		done < "$keyfile"
+	done
+	if [[ ${#keys[@]} -eq 0 ]]; then
+		build_iso_log "the --sshkey files hold no public key"
+		return 1
+	fi
+	/usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE/fill"
+	filled="$BUILD_ISO_STAGE/fill/$hostname.ks"
+	while IFS= read -r ksline || [[ -n "$ksline" ]]; do
+		if [[ "$ksline" =~ ^[[:space:]]*# ]]; then
+			printf '%s\n' "$ksline"
+			continue
+		fi
+		ksline="${ksline//@RELEASE@/$release}"
+		ksline="${ksline//@HOSTNAME@/$hostname}"
+		ksline="${ksline//@IP@/$ip}"
+		ksline="${ksline//@NETMASK@/$netmask}"
+		ksline="${ksline//@GATEWAY@/$gateway}"
+		ksline="${ksline//@NAMESERVERS@/$nameservers}"
+		if [[ "$ksline" == *@SSHKEY@* ]]; then
+			for key in "${keys[@]}"; do
+				printf '%s\n' "${ksline//@SSHKEY@/\"$key\"}"
+			done
+		else
+			printf '%s\n' "$ksline"
+		fi
+	done < "$kickstart" > "$filled"
+	/usr/bin/chmod 0600 "$filled"
+	if build_iso_is_template "$filled"; then
+		build_iso_log "$kickstart has values build_iso.sh does not know:"
+		/usr/bin/grep -v '^[[:space:]]*#' "$filled" | /usr/bin/grep -Eo '@[A-Z]+@' | /usr/bin/sort -u >&2
+		return 1
+	fi
+	echo "$filled"
+}
+
 # Takes the kickstart and the join domain, user and password (each may be
 # empty). Prints the path of the kickstart to put on the ISO: the original
 # when all three are empty, otherwise a copy in the work directory, with
@@ -455,8 +596,10 @@ build_iso_join_kickstart() {
 	echo "$copy"
 }
 
-# Takes the release, the kickstart, the extra boot arguments and the join
-# domain, user and password. Builds the final ISO into BUILD_ISO_OUTDIR.
+# Takes the release, the kickstart, the extra boot arguments, the join
+# domain, user and password, the host name, IP, netmask, gateway and DNS
+# servers, and then the public key files. Builds the final ISO into
+# BUILD_ISO_OUTDIR.
 build_iso() {
 	release="$1"
 	kickstart="$(/usr/bin/readlink -f "$2")"
@@ -464,19 +607,29 @@ build_iso() {
 	join_domain="$4"
 	join_user="$5"
 	join_password="$6"
+	hostname="$7"
+	ip="$8"
+	netmask="$9"
+	gateway="${10}"
+	nameservers="${11}"
+	shift 11
+	keyfiles=("$@")
 	out="$BUILD_ISO_OUTDIR/AlmaLinux-$release-feide-x86_64-boot.iso"
 	build_iso_check_release "$release"
 	build_iso_check_kickstart "$kickstart"
 	build_iso_cleanup
 	/usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE" "$BUILD_ISO_STAGE/gnupg"
 	trap build_iso_cleanup EXIT
+	# Filled in first, so a missing or bad value stops the build before
+	# any download.
+	filled_kickstart="$(build_iso_fill_kickstart "$kickstart" "$release" "$hostname" "$ip" "$netmask" "$gateway" "$nameservers" ${keyfiles[@]+"${keyfiles[@]}"})"
 	build_iso_fetch_iso "$release"
 	build_iso_fetch_packages "$release"
 	build_iso_rebuild_install_img "$release"
 	build_iso_boot_menu
 	/usr/bin/install -d -m 0755 "$BUILD_ISO_OUTDIR"
 	/usr/bin/rm -f "$out"
-	iso_kickstart="$(build_iso_join_kickstart "$kickstart" "$join_domain" "$join_user" "$join_password")"
+	iso_kickstart="$(build_iso_join_kickstart "$filled_kickstart" "$join_domain" "$join_user" "$join_password")"
 	if [[ -n "$join_password" ]]; then
 		build_iso_log "WARNING: the join password is in plain text in the ISO; anyone who has the ISO can read it"
 	fi
@@ -492,9 +645,15 @@ build_iso_main() {
 	join_domain=""
 	join_user=""
 	join_password=""
+	hostname=""
+	ip=""
+	netmask=""
+	gateway=""
+	nameservers=""
+	keyfiles=()
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
-			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password)
+			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--sshkey)
 				if [[ $# -lt 2 ]]; then
 					build_iso_log "$1 needs a value"
 					build_iso_usage
@@ -507,6 +666,12 @@ build_iso_main() {
 					--join-domain) join_domain="$2" ;;
 					--join-user) join_user="$2" ;;
 					--join-password) join_password="$2" ;;
+					--hostname) hostname="$2" ;;
+					--ip) ip="$2" ;;
+					--netmask) netmask="$2" ;;
+					--gateway) gateway="$2" ;;
+					--nameserver) nameservers="$2" ;;
+					--sshkey) keyfiles+=("$2") ;;
 				esac
 				shift 2
 				;;
@@ -516,6 +681,12 @@ build_iso_main() {
 			--join-domain=*) join_domain="${1#*=}"; shift ;;
 			--join-user=*) join_user="${1#*=}"; shift ;;
 			--join-password=*) join_password="${1#*=}"; shift ;;
+			--hostname=*) hostname="${1#*=}"; shift ;;
+			--ip=*) ip="${1#*=}"; shift ;;
+			--netmask=*) netmask="${1#*=}"; shift ;;
+			--gateway=*) gateway="${1#*=}"; shift ;;
+			--nameserver=*) nameservers="${1#*=}"; shift ;;
+			--sshkey=*) keyfiles+=("${1#*=}"); shift ;;
 			-h|--help) build_iso_usage; exit 0 ;;
 			*) build_iso_log "unknown option $1"; build_iso_usage; exit 2 ;;
 		esac
@@ -526,7 +697,7 @@ build_iso_main() {
 	# Called on its own line, not with "|| exit 1": bash turns set -e off
 	# inside a function called that way, and a failed download would then
 	# go unnoticed.
-	build_iso "$release" "$kickstart" "$cmdline" "$join_domain" "$join_user" "$join_password"
+	build_iso "$release" "$kickstart" "$cmdline" "$join_domain" "$join_user" "$join_password" "$hostname" "$ip" "$netmask" "$gateway" "$nameservers" ${keyfiles[@]+"${keyfiles[@]}"}
 }
 
 # Run main only when executed, not when sourced.

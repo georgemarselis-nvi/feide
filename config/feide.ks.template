@@ -1,14 +1,23 @@
-# Version: 0.1
-# Host: feide.marsel.is
-# Purpose: the regular test machine for FEIDE-in-a-box, on AlmaLinux 9.8.
-# Build the ISO (this kickstart goes inside it), from molly:
-# sudo /home/gmarselis/src/feide/anaconda/build_iso.sh --release=9.8 --kickstart=/home/gmarselis/src/feide/config/feide.marsel.is.ks
-# Tear down, from molly:
-# virsh destroy feide.marsel.is; virsh undefine feide.marsel.is --nvram --remove-all-storage
-# After roll, from molly:
-# ssh -o StrictHostKeyChecking=accept-new alma@feide.marsel.is
-# Roll, from molly:
-# /usr/bin/time /usr/bin/virt-install --name feide.marsel.is --memory 4096 --vcpus 2 --disk pool=default,size=40,format=qcow2 --location /var/lib/libvirt/iso/AlmaLinux-9.8-feide-x86_64-boot.iso --os-variant almalinux9 --boot uefi --network bridge=br-eno2,model=e1000 --graphics none --console pty,target_type=serial --extra-args="console=ttyS0,115200n8 inst.text inst.stage2=hd:LABEL=AlmaLinux-9-8-x86_64-dvd inst.ks=hd:LABEL=AlmaLinux-9-8-x86_64-dvd:/feide.marsel.is.ks ip=10.0.0.135::10.0.0.138:255.255.255.0:feide.marsel.is:ens1:none nameserver=1.1.1.1 rd.neednet=1" --wait=-1
+# Version: 0.2
+# Template for a FEIDE-in-a-box host on AlmaLinux 9. Not a kickstart by
+# itself: anaconda/build_iso.sh fills in the values marked @NAME@ and puts
+# the result on the ISO. It refuses to build when a value is missing.
+#   @RELEASE@      from --release, such as 9.8
+#   @HOSTNAME@     from --hostname, the full name of the host
+#   @IP@           from --ip
+#   @NETMASK@      from --netmask, such as 255.255.255.0
+#   @GATEWAY@      from --gateway
+#   @NAMESERVERS@  from --nameserver, one or more addresses separated by commas
+#   @SSHKEY@       from --sshkey, a public key file; the line holding it is
+#                  repeated once for every key in every file given
+# Build the ISO (this template goes inside it, filled in):
+# sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub
+# Roll, on the hypervisor:
+# /usr/bin/time /usr/bin/virt-install --name feide.example.no --memory 4096 --vcpus 2 --disk pool=default,size=40,format=qcow2 --cdrom /var/lib/libvirt/iso/AlmaLinux-9.8-feide-x86_64-boot.iso --os-variant almalinux9 --boot uefi --network bridge=br0,model=e1000 --graphics none --console pty,target_type=serial --wait=-1
+# After roll:
+# ssh -o StrictHostKeyChecking=accept-new alma@feide.example.no
+# Tear down, on the hypervisor:
+# virsh destroy feide.example.no; virsh undefine feide.example.no --nvram --remove-all-storage
 
 text
 reboot
@@ -21,11 +30,11 @@ keyboard us
 timezone Europe/Oslo --utc
 
 # Network
-network --bootproto=static --ip=10.0.0.135 --netmask=255.255.255.0 --gateway=10.0.0.138 --nameserver=1.1.1.1 --hostname=feide.marsel.is
+network --bootproto=static --ip=@IP@ --netmask=@NETMASK@ --gateway=@GATEWAY@ --nameserver=@NAMESERVERS@ --hostname=@HOSTNAME@
 
 # Mirror
-url --url=https://repo.almalinux.org/almalinux/9.8/BaseOS/x86_64/os/
-repo --name=AppStream --baseurl=https://repo.almalinux.org/almalinux/9.8/AppStream/x86_64/os/
+url --url=https://repo.almalinux.org/almalinux/@RELEASE@/BaseOS/x86_64/os/
+repo --name=AppStream --baseurl=https://repo.almalinux.org/almalinux/@RELEASE@/AppStream/x86_64/os/
 
 # Partitioning
 bootloader --timeout=1 --append="console=ttyS0,115200n8"
@@ -41,8 +50,7 @@ rootpw --lock
 
 # User
 user --name=alma --groups=wheel --password=! --iscrypted
-sshkey --username=alma "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL5G39vHZAQFo6BuFfJtIFUR/4DyQtf9KIIy4jJlcBQt gmarselis@molly.vetinst.no"
-sshkey --username=alma "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDFEXqWvm+k3k+UNq+c66di1Dav5bOact+DzstO8vrjX gmarselis@3jane.vetinst.no"
+sshkey --username=alma @SSHKEY@
 
 # Packages
 %packages
@@ -93,7 +101,7 @@ jq
 echo "%wheel ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/alma
 /usr/bin/chmod 440 /etc/sudoers.d/alma
 # make sure the machine is named before anything else
-/usr/bin/hostnamectl --static feide.marsel.is
+/usr/bin/hostnamectl --static @HOSTNAME@
 /usr/bin/hostnamectl --pretty feide
 # disable services
 /usr/bin/systemctl disable fwupd.service
