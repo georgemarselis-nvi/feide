@@ -97,12 +97,12 @@
 #   --sshkey <file>            public key file for the alma user; give it
 #                              more than once for more files. Every key in
 #                              every file gets its own sshkey line
-#   --ad-rc4                   optional; lets Kerberos use RC4, for a join
+#   --add-rc4                  optional; lets Kerberos use RC4, for a join
 #                              user that has no AES keys in Active
 #                              Directory (the password check then fails
 #                              with "KDC has no support for encryption
 #                              type"). The installer gets the crypto policy
-#                              DEFAULT:AD-SUPPORT-LEGACY, and --ad-rc4 is
+#                              DEFAULT:AD-SUPPORT-LEGACY, and --add-rc4 is
 #                              written on the %addon org_nvi_ad_join line,
 #                              so the installed system gets that policy for
 #                              the join only. The lasting fix is on the AD
@@ -146,10 +146,10 @@ BUILD_ISO_MOUNTED=""
 BUILD_ISO_PACKAGES=(adcli cyrus-sasl-gssapi krb5-workstation nmap libpcap)
 BUILD_ISO_FILES=(/usr/sbin/adcli "/usr/lib64/sasl2/libgssapiv2.so*" /usr/bin/klist /usr/bin/nmap /usr/share/nmap "/usr/lib64/libpcap.so.1*")
 BUILD_ISO_PROGRAMS=(/usr/sbin/adcli /usr/lib64/sasl2/libgssapiv2.so /usr/bin/klist /usr/bin/nmap)
-# Crypto policy for --ad-rc4: lets Kerberos use RC4. Empty BUILD_ISO_AD_RC4
+# Crypto policy for --add-rc4: lets Kerberos use RC4. Empty BUILD_ISO_ADD_RC4
 # leaves the installer at its own policy.
 BUILD_ISO_RC4_POLICY="DEFAULT:AD-SUPPORT-LEGACY"
-BUILD_ISO_AD_RC4=""
+BUILD_ISO_ADD_RC4=""
 # Kernel arguments the boot menu always gets; --cmdline adds more after them.
 BUILD_ISO_CMDLINE="console=ttyS0,115200n8 inst.text"
 
@@ -167,7 +167,7 @@ build_iso_usage() {
 	echo "  --gateway <address>        template only; IPv4 gateway" >&2
 	echo "  --nameserver <addresses>   template only; IPv4 DNS servers, separated by commas" >&2
 	echo "  --sshkey <file>            template only; public key file for alma, may be given more than once" >&2
-	echo "  --ad-rc4                   optional; lets Kerberos use RC4 for a join user with no AES keys in AD" >&2
+	echo "  --add-rc4                  optional; lets Kerberos use RC4 for a join user with no AES keys in AD" >&2
 	echo "  -h, --help                 print this and exit" >&2
 	echo "example: $0 --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub" >&2
 	echo "needs root to run" >&2
@@ -356,7 +356,7 @@ build_iso_expand() {
 
 # Takes the root of the unpacked installer. Copies in the addon, its
 # D-Bus files and the files in BUILD_ISO_FILES, sets the RC4 crypto policy
-# when BUILD_ISO_AD_RC4 is set, then checks that every
+# when BUILD_ISO_ADD_RC4 is set, then checks that every
 # program in BUILD_ISO_PROGRAMS finds the libraries it links against
 # inside the installer.
 build_iso_lay_out() {
@@ -380,7 +380,7 @@ build_iso_lay_out() {
 			/usr/bin/chown -h -R 0:0 "$root$path"
 		done < <(build_iso_expand "$BUILD_ISO_STAGE/extract" "$pattern")
 	done
-	if [[ -n "$BUILD_ISO_AD_RC4" ]]; then
+	if [[ -n "$BUILD_ISO_ADD_RC4" ]]; then
 		if ! /usr/sbin/chroot "$root" /usr/bin/update-crypto-policies --set "$BUILD_ISO_RC4_POLICY" > /dev/null; then
 			build_iso_log "could not set the crypto policy $BUILD_ISO_RC4_POLICY in the installer"
 			return 1
@@ -389,7 +389,7 @@ build_iso_lay_out() {
 			build_iso_log "the installer did not take the crypto policy $BUILD_ISO_RC4_POLICY"
 			return 1
 		fi
-		build_iso_log "installer crypto policy set to $BUILD_ISO_RC4_POLICY (--ad-rc4)"
+		build_iso_log "installer crypto policy set to $BUILD_ISO_RC4_POLICY (--add-rc4)"
 	fi
 	if [[ ! -x "$root/usr/bin/ldd" ]]; then
 		build_iso_log "the installer has no ldd; the libraries of ${BUILD_ISO_PROGRAMS[*]} are not checked"
@@ -600,7 +600,7 @@ build_iso_fill_kickstart() {
 }
 
 # Takes the kickstart, the join domain, user and password (each may be
-# empty) and "yes" or "" for --ad-rc4. Prints the path of the kickstart to
+# empty) and "yes" or "" for --add-rc4. Prints the path of the kickstart to
 # put on the ISO: the original when all four are empty, otherwise a copy
 # in the work directory, with the same file name, whose
 # %addon org_nvi_ad_join line carries them.
@@ -609,8 +609,8 @@ build_iso_join_kickstart() {
 	domain="$2"
 	user="$3"
 	password="$4"
-	ad_rc4="$5"
-	if [[ -z "$domain" && -z "$user" && -z "$password" && -z "$ad_rc4" ]]; then
+	add_rc4="$5"
+	if [[ -z "$domain" && -z "$user" && -z "$password" && -z "$add_rc4" ]]; then
 		echo "$kickstart"
 		return 0
 	fi
@@ -618,7 +618,7 @@ build_iso_join_kickstart() {
 	[[ -n "$domain" ]] && line="$line --domain=$(build_iso_quote "$domain")"
 	[[ -n "$user" ]] && line="$line --user=$(build_iso_quote "$user")"
 	[[ -n "$password" ]] && line="$line --password=$(build_iso_quote "$password")"
-	[[ -n "$ad_rc4" ]] && line="$line --ad-rc4"
+	[[ -n "$add_rc4" ]] && line="$line --add-rc4"
 	/usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE/ks"
 	copy="$BUILD_ISO_STAGE/ks/$(/usr/bin/basename "$kickstart")"
 	while IFS= read -r ksline || [[ -n "$ksline" ]]; do
@@ -665,12 +665,12 @@ build_iso() {
 	build_iso_boot_menu
 	/usr/bin/install -d -m 0755 "$BUILD_ISO_OUTDIR"
 	/usr/bin/rm -f "$out"
-	iso_kickstart="$(build_iso_join_kickstart "$filled_kickstart" "$join_domain" "$join_user" "$join_password" "$BUILD_ISO_AD_RC4")"
+	iso_kickstart="$(build_iso_join_kickstart "$filled_kickstart" "$join_domain" "$join_user" "$join_password" "$BUILD_ISO_ADD_RC4")"
 	if [[ -n "$join_password" ]]; then
 		build_iso_log "WARNING: the join password is in plain text in the ISO; anyone who has the ISO can read it"
 	fi
-	if [[ -n "$BUILD_ISO_AD_RC4" ]]; then
-		build_iso_log "WARNING: --ad-rc4: the installer and the join use RC4, a weak Kerberos encryption type; give the join user AES keys in Active Directory and drop --ad-rc4"
+	if [[ -n "$BUILD_ISO_ADD_RC4" ]]; then
+		build_iso_log "WARNING: --add-rc4: the installer and the join use RC4, a weak Kerberos encryption type; give the join user AES keys in Active Directory and drop --add-rc4"
 	fi
 	/usr/bin/mkksiso --ks "$iso_kickstart" -c "$BUILD_ISO_CMDLINE${cmdline:+ $cmdline}" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
 	/usr/bin/chmod 0644 "$out"
@@ -726,7 +726,7 @@ build_iso_main() {
 			--gateway=*) gateway="${1#*=}"; shift ;;
 			--nameserver=*) nameservers="${1#*=}"; shift ;;
 			--sshkey=*) keyfiles+=("${1#*=}"); shift ;;
-			--ad-rc4) BUILD_ISO_AD_RC4="yes"; shift ;;
+			--add-rc4) BUILD_ISO_ADD_RC4="yes"; shift ;;
 			-h|--help) build_iso_usage; exit 0 ;;
 			*) build_iso_log "unknown option $1"; build_iso_usage; exit 2 ;;
 		esac

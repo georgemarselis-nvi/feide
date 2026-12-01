@@ -42,8 +42,8 @@ class AdJoinInterface(KickstartModuleInterface):
         return self.implementation.requested
 
     @property
-    def AdRc4(self) -> Bool:
-        return self.implementation.ad_rc4
+    def AddRc4(self) -> Bool:
+        return self.implementation.add_rc4
 
     @property
     def Domain(self) -> Str:

@@ -7,7 +7,7 @@
 # or in a log. No sssd configuration is written: the machine joins only
 # for the keytab, and without sssd no Active Directory user can log in.
 #
-# With --ad-rc4 the installed system gets the RC4 crypto policy for the
+# With --add-rc4 the installed system gets the RC4 crypto policy for the
 # join only and its own policy back afterwards, whether the join worked or
 # not: only the login of the join user needs RC4, and adcli gives the new
 # computer account its own password and AES keys.
@@ -52,13 +52,13 @@ def ad_join_text(value):
 class AdJoinInstallationTask(Task):
     """Runs adcli join in the installed system with the typed password."""
 
-    def __init__(self, sysroot, domain, user, password, ad_rc4=False):
+    def __init__(self, sysroot, domain, user, password, add_rc4=False):
         super().__init__()
         self._sysroot = sysroot
         self._domain = domain
         self._user = user
         self._password = password
-        self._ad_rc4 = ad_rc4
+        self._add_rc4 = add_rc4
 
     @property
     def name(self):
@@ -83,9 +83,9 @@ class AdJoinInstallationTask(Task):
         resolv = os.path.join(self._sysroot, "etc/resolv.conf")
         copied = False
         policy = ""
-        if self._ad_rc4:
+        if self._add_rc4:
             if not os.path.exists(os.path.join(self._sysroot, AD_JOIN_UPDATE_CRYPTO_POLICIES.lstrip("/"))):
-                raise InstallationError("Active Directory join needs RC4 (--ad-rc4) but the installed system has no %s (package crypto-policies-scripts)" % AD_JOIN_UPDATE_CRYPTO_POLICIES)
+                raise InstallationError("Active Directory join needs RC4 (--add-rc4) but the installed system has no %s (package crypto-policies-scripts)" % AD_JOIN_UPDATE_CRYPTO_POLICIES)
             code, policy = self._crypto_policy("--show")
             if code != 0 or not policy:
                 raise InstallationError("cannot read the crypto policy of the installed system: %s" % policy)

@@ -43,7 +43,7 @@ class AdJoin(KickstartService):
         self._domain = ""
         self._user = ""
         self._password = ""
-        self._ad_rc4 = False
+        self._add_rc4 = False
         self.domain_changed = Signal()
         self.user_changed = Signal()
         self.password_set_changed = Signal()
@@ -66,16 +66,16 @@ class AdJoin(KickstartService):
         self._domain = section.domain
         self._user = section.user
         self._password = section.password
-        self._ad_rc4 = section.ad_rc4
+        self._add_rc4 = section.add_rc4
         if not self._seen:
             log.info("Active Directory join not requested")
             return
-        log.info("Active Directory join requested; domain %s, user %s, password %s, RC4 %s", repr(self._domain) if self._domain else "asked", repr(self._user) if self._user else "asked", "from the kickstart" if self._password else "asked", "allowed" if self._ad_rc4 else "not allowed")
+        log.info("Active Directory join requested; domain %s, user %s, password %s, RC4 %s", repr(self._domain) if self._domain else "asked", repr(self._user) if self._user else "asked", "from the kickstart" if self._password else "asked", "allowed" if self._add_rc4 else "not allowed")
 
     def setup_kickstart(self, data):
         """Writes the bare section back for /root/anaconda-ks.cfg."""
         data.addons.org_nvi_ad_join.seen = self._seen
-        data.addons.org_nvi_ad_join.ad_rc4 = self._ad_rc4
+        data.addons.org_nvi_ad_join.add_rc4 = self._add_rc4
 
     @property
     def requested(self):
@@ -83,9 +83,9 @@ class AdJoin(KickstartService):
         return self._seen
 
     @property
-    def ad_rc4(self):
+    def add_rc4(self):
         """True when the kickstart lets Kerberos use RC4 for the join."""
-        return self._ad_rc4
+        return self._add_rc4
 
     @property
     def domain(self):
@@ -126,6 +126,6 @@ class AdJoin(KickstartService):
         task when the kickstart did not ask for the join."""
         if not self._seen:
             return []
-        task = AdJoinInstallationTask(conf.target.system_root, self._domain, self._user, self._password, self._ad_rc4)
+        task = AdJoinInstallationTask(conf.target.system_root, self._domain, self._user, self._password, self._add_rc4)
         self._password = ""
         return [task]

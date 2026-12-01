@@ -31,6 +31,6 @@ AD_JOIN = DBusServiceIdentifier(
 AD_JOIN_KEYTAB = "/etc/krb5.keytab"
 
 # The crypto policy that lets Kerberos use RC4, for a join user that has
-# no AES keys in Active Directory (%addon org_nvi_ad_join --ad-rc4).
+# no AES keys in Active Directory (%addon org_nvi_ad_join --add-rc4).
 AD_JOIN_RC4_POLICY = "DEFAULT:AD-SUPPORT-LEGACY"
 AD_JOIN_UPDATE_CRYPTO_POLICIES = "/usr/bin/update-crypto-policies"

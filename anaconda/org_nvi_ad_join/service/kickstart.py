@@ -4,7 +4,7 @@
 # the section does not give: --domain, --user and --password are optional
 # and are normally left out, so none of them is in the repository.
 # anaconda/build_iso.sh writes them in when it is given --join-domain,
-# --join-user or --join-password. --ad-rc4 (build_iso.sh --ad-rc4) lets
+# --join-user or --join-password. --add-rc4 (build_iso.sh --add-rc4) lets
 # Kerberos use RC4 for the join, for a join user with no AES keys in
 # Active Directory.
 #
@@ -42,22 +42,22 @@ class AdJoinData(AddonData):
         self.domain = ""
         self.user = ""
         self.password = ""
-        self.ad_rc4 = False
+        self.add_rc4 = False
 
     def handle_header(self, args, line_number=None):
         """Takes the arguments on the %addon line: the optional --domain,
-        --user, --password and --ad-rc4."""
+        --user, --password and --add-rc4."""
         op = KSOptionParser(prog="%addon org_nvi_ad_join", version=VERSION, description="Join the machine to Active Directory for its keytab; what is not given here is asked at install time.")
         op.add_argument("--domain", version=VERSION, dest="domain", default="", help="The Active Directory domain, for example vetinst.no.")
         op.add_argument("--user", version=VERSION, dest="user", default="", help="The Active Directory user allowed to join machines.")
         op.add_argument("--password", version=VERSION, dest="password", default="", help="The password of that user, in plain text.")
-        op.add_argument("--ad-rc4", version=VERSION, dest="ad_rc4", action="store_true", default=False, help="Let Kerberos use RC4 during the join, for a join user that has no AES keys in Active Directory.")
+        op.add_argument("--add-rc4", version=VERSION, dest="add_rc4", action="store_true", default=False, help="Let Kerberos use RC4 during the join, for a join user that has no AES keys in Active Directory.")
         ns = op.parse_args(args=args, lineno=line_number)
         self.seen = True
         self.domain = ns.domain
         self.user = ns.user
         self.password = ns.password
-        self.ad_rc4 = ns.ad_rc4
+        self.add_rc4 = ns.add_rc4
 
     def handle_line(self, line, line_number=None):  # pylint: disable=unused-argument
         """The section holds no lines; anything inside it is ignored."""
@@ -65,11 +65,11 @@ class AdJoinData(AddonData):
 
     def __str__(self):
         """The section as it is written to /root/anaconda-ks.cfg: the bare
-        section plus --ad-rc4 when it was given, never the domain, the user
+        section plus --add-rc4 when it was given, never the domain, the user
         or the password."""
         if not self.seen:
             return ""
-        return "\n%%addon org_nvi_ad_join%s\n%%end\n" % (" --ad-rc4" if self.ad_rc4 else "")
+        return "\n%%addon org_nvi_ad_join%s\n%%end\n" % (" --add-rc4" if self.add_rc4 else "")
 
 
 class AdJoinKickstartSpecification(KickstartSpecification):
