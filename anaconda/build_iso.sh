@@ -2,9 +2,9 @@
 # anaconda/build_iso.sh
 #
 # Builds AlmaLinux-<release>-feide-x86_64-boot.iso: the AlmaLinux boot ISO
-# of that release with the AD join addon, its D-Bus files and adcli laid
-# out inside the installer image, and a kickstart on the ISO that the boot
-# menu uses. Run it once for every new AlmaLinux release, and again when
+# of that release with the AD join addon, its D-Bus files, adcli and nmap
+# laid out inside the installer image, and a kickstart on the ISO that the
+# boot menu uses. Run it once for every new AlmaLinux release, and again when
 # the addon or the kickstart changes.
 #
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
@@ -26,12 +26,14 @@
 #   1. downloads the boot ISO and CHECKSUM of the release, checks the
 #      signature of CHECKSUM against the AlmaLinux 9 key (fingerprint
 #      pinned below) and the SHA256 of the ISO against CHECKSUM
-#   2. downloads adcli from BaseOS of the same release and checks its
-#      signature, so adcli fits the libraries of that installer
+#   2. downloads adcli, nmap and libpcap from BaseOS and AppStream of the
+#      same release and checks their signatures, so they fit the libraries
+#      of that installer; nmap is there to test from the installer shell
+#      (Ctrl+B 2) which ports of the domain controllers answer
 #   3. takes images/install.img out of the ISO and unpacks it; the root of
 #      the installer is either directly in it or in LiveOS/rootfs.img
-#   4. copies in the addon, its D-Bus files and adcli, and refuses to go
-#      on when adcli needs a library the installer lacks
+#   4. copies in the addon, its D-Bus files, adcli and nmap, and refuses to
+#      go on when adcli or nmap needs a library the installer lacks
 #   5. packs install.img again with the compression of the original and
 #      puts it back into the ISO
 #   6. makes the first boot menu entry ("Install") the default with a 5 s
@@ -55,7 +57,8 @@
 #
 # Options:
 #   -r, --release <release>    AlmaLinux release to build from, such as 9.8;
-#                              the boot ISO and adcli both come from it
+#                              the boot ISO and the packages laid out
+#                              in it all come from it
 #   -k, --kickstart <file>     kickstart to put on the ISO; it must hold the
 #                              %addon org_nvi_ad_join section (no options:
 #                              domain, user and password are asked at
@@ -104,6 +107,12 @@ BUILD_ISO_KEY_FINGERPRINT="BF18AC2876178908D6E71267D36CB86CB86B3716"
 BUILD_ISO_ADDON="org_nvi_ad_join"
 BUILD_ISO_DBUS_NAME="org.fedoraproject.Anaconda.Addons.AdJoin"
 BUILD_ISO_MOUNTED=""
+# Packages downloaded for the installer, the files taken from them and the
+# programs whose libraries are checked inside the installer. A path may end
+# in a glob; a file the installer already has is kept.
+BUILD_ISO_PACKAGES=(adcli nmap libpcap)
+BUILD_ISO_FILES=(/usr/sbin/adcli /usr/bin/nmap /usr/share/nmap "/usr/lib64/libpcap.so.1*")
+BUILD_ISO_PROGRAMS=(/usr/sbin/adcli /usr/bin/nmap)
 # Kernel arguments the boot menu always gets; --cmdline adds more after them.
 BUILD_ISO_CMDLINE="console=ttyS0,115200n8 inst.text"
 
@@ -261,12 +270,13 @@ build_iso_fetch_iso() {
 	build_iso_log "$iso matches the signed CHECKSUM"
 }
 
-# Takes the release. Downloads adcli from BaseOS of that release, checks
-# its signature and extracts /usr/sbin/adcli into the work directory.
-build_iso_fetch_adcli() {
+# Takes the release. Downloads the packages in BUILD_ISO_PACKAGES from
+# BaseOS and AppStream of that release, checks their signatures and
+# extracts them into the work directory.
+build_iso_fetch_packages() {
 	release="$1"
 	/usr/bin/mkdir -p "$BUILD_ISO_STAGE/rpms" "$BUILD_ISO_STAGE/rpmdb" "$BUILD_ISO_STAGE/extract"
-	/usr/bin/dnf download --repofrompath="almabase,$BUILD_ISO_MIRROR/$release/BaseOS/x86_64/os/" --repo=almabase --destdir="$BUILD_ISO_STAGE/rpms" adcli
+	/usr/bin/dnf download --repofrompath="almabase,$BUILD_ISO_MIRROR/$release/BaseOS/x86_64/os/" --repofrompath="almaapp,$BUILD_ISO_MIRROR/$release/AppStream/x86_64/os/" --repo=almabase --repo=almaapp --destdir="$BUILD_ISO_STAGE/rpms" "${BUILD_ISO_PACKAGES[@]}"
 	/usr/bin/rpmkeys --dbpath="$BUILD_ISO_STAGE/rpmdb" --import "$BUILD_ISO_STAGE/key"
 	for rpm in "$BUILD_ISO_STAGE"/rpms/*.rpm; do
 		if ! /usr/bin/rpmkeys --dbpath="$BUILD_ISO_STAGE/rpmdb" --checksig "$rpm"; then
@@ -275,15 +285,34 @@ build_iso_fetch_adcli() {
 		fi
 		(cd "$BUILD_ISO_STAGE/extract" && /usr/bin/rpm2cpio "$rpm" | /usr/bin/cpio -idm --quiet)
 	done
-	if [[ ! -x "$BUILD_ISO_STAGE/extract/usr/sbin/adcli" ]]; then
-		build_iso_log "the adcli package holds no /usr/sbin/adcli"
-		return 1
-	fi
+	for pattern in "${BUILD_ISO_FILES[@]}"; do
+		if ! build_iso_expand "$BUILD_ISO_STAGE/extract" "$pattern" > /dev/null; then
+			build_iso_log "no downloaded package holds $pattern"
+			return 1
+		fi
+	done
+}
+
+# Takes a directory and a path that may end in a glob. Prints every match
+# under the directory, one per line, without the directory in front;
+# returns 1 when nothing matches.
+build_iso_expand() {
+	base="$1"
+	pattern="$2"
+	found=1
+	for match in "$base"$pattern; do
+		if [[ -e "$match" || -L "$match" ]]; then
+			echo "${match#"$base"}"
+			found=0
+		fi
+	done
+	return "$found"
 }
 
 # Takes the root of the unpacked installer. Copies in the addon, its
-# D-Bus files and adcli, then checks that adcli finds every library it
-# links against inside the installer.
+# D-Bus files and the files in BUILD_ISO_FILES, then checks that every
+# program in BUILD_ISO_PROGRAMS finds the libraries it links against
+# inside the installer.
 build_iso_lay_out() {
 	root="$1"
 	/usr/bin/install -d -m 0755 "$root/usr/share/anaconda/addons" "$root/usr/share/anaconda/dbus/services" "$root/usr/share/anaconda/dbus/confs"
@@ -294,25 +323,33 @@ build_iso_lay_out() {
 	/usr/bin/chmod -R u=rwX,go=rX "$root/usr/share/anaconda/addons/$BUILD_ISO_ADDON"
 	/usr/bin/install -m 0644 -o 0 -g 0 "$BUILD_ISO_DIR/data/$BUILD_ISO_DBUS_NAME.service" "$root/usr/share/anaconda/dbus/services/"
 	/usr/bin/install -m 0644 -o 0 -g 0 "$BUILD_ISO_DIR/data/$BUILD_ISO_DBUS_NAME.conf" "$root/usr/share/anaconda/dbus/confs/"
-	if [[ -e "$root/usr/sbin/adcli" ]]; then
-		build_iso_log "the installer already has /usr/sbin/adcli; keeping it"
-	else
-		/usr/bin/install -m 0755 -o 0 -g 0 "$BUILD_ISO_STAGE/extract/usr/sbin/adcli" "$root/usr/sbin/adcli"
-	fi
+	for pattern in "${BUILD_ISO_FILES[@]}"; do
+		while read -r path; do
+			if [[ -e "$root$path" || -L "$root$path" ]]; then
+				build_iso_log "the installer already has $path; keeping it"
+				continue
+			fi
+			/usr/bin/mkdir -p "$root$(/usr/bin/dirname "$path")"
+			/usr/bin/cp -a "$BUILD_ISO_STAGE/extract$path" "$root$path"
+			/usr/bin/chown -h -R 0:0 "$root$path"
+		done < <(build_iso_expand "$BUILD_ISO_STAGE/extract" "$pattern")
+	done
 	if [[ ! -x "$root/usr/bin/ldd" ]]; then
-		build_iso_log "the installer has no ldd; the libraries of adcli are not checked"
+		build_iso_log "the installer has no ldd; the libraries of ${BUILD_ISO_PROGRAMS[*]} are not checked"
 		return 0
 	fi
-	if ! libraries="$(/usr/sbin/chroot "$root" /usr/bin/ldd /usr/sbin/adcli)"; then
-		build_iso_log "ldd could not read adcli inside the installer"
-		return 1
-	fi
-	missing="$(echo "$libraries" | /usr/bin/grep "not found" || true)"
-	if [[ -n "$missing" ]]; then
-		build_iso_log "adcli needs libraries the installer lacks:"
-		echo "$missing" >&2
-		return 1
-	fi
+	for program in "${BUILD_ISO_PROGRAMS[@]}"; do
+		if ! libraries="$(/usr/sbin/chroot "$root" /usr/bin/ldd "$program")"; then
+			build_iso_log "ldd could not read $program inside the installer"
+			return 1
+		fi
+		missing="$(echo "$libraries" | /usr/bin/grep "not found" || true)"
+		if [[ -n "$missing" ]]; then
+			build_iso_log "$program needs libraries the installer lacks:"
+			echo "$missing" >&2
+			return 1
+		fi
+	done
 }
 
 # Takes the release. Takes install.img out of the ISO, lays the files out
@@ -434,7 +471,7 @@ build_iso() {
 	/usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE" "$BUILD_ISO_STAGE/gnupg"
 	trap build_iso_cleanup EXIT
 	build_iso_fetch_iso "$release"
-	build_iso_fetch_adcli "$release"
+	build_iso_fetch_packages "$release"
 	build_iso_rebuild_install_img "$release"
 	build_iso_boot_menu
 	/usr/bin/install -d -m 0755 "$BUILD_ISO_OUTDIR"
