@@ -41,6 +41,14 @@ from org_nvi_ad_join.constants import AD_JOIN_KEYTAB, AD_JOIN_RC4_POLICY, AD_JOI
 log = logging.getLogger(__name__)
 
 
+def ad_join_text(value):
+    """Takes the output of a program as startProgram returned it, bytes or
+    text depending on the anaconda version; returns it as text."""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return value or ""
+
+
 class AdJoinInstallationTask(Task):
     """Runs adcli join in the installed system with the typed password."""
 
@@ -62,7 +70,7 @@ class AdJoinInstallationTask(Task):
         trailing line break."""
         proc = startProgram([AD_JOIN_UPDATE_CRYPTO_POLICIES, *args], root=self._sysroot, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         output, _ = proc.communicate()
-        return proc.returncode, output.decode("utf-8", "replace").strip()
+        return proc.returncode, ad_join_text(output).strip()
 
     def run(self):
         """Joins the domain; raises InstallationError when the join fails,
@@ -90,7 +98,9 @@ class AdJoinInstallationTask(Task):
             copied = True
         try:
             proc = startProgram(["adcli", "join", "--domain=" + self._domain, "--login-user=" + self._user, "--stdin-password", "--host-keytab=" + AD_JOIN_KEYTAB, "--verbose"], root=self._sysroot, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            output, _ = proc.communicate((self._password + "\n").encode("utf-8"))
+            secret = self._password + "\n"
+            output, _ = proc.communicate(secret if proc.text_mode else secret.encode("utf-8"))
+            secret = ""
         finally:
             self._password = ""
             if copied:
@@ -100,7 +110,7 @@ class AdJoinInstallationTask(Task):
                 if code != 0:
                     raise InstallationError("cannot set the crypto policy of the installed system back to %s: %s" % (policy, output))
                 log.info("Crypto policy set back to %s", policy)
-        for line in output.decode("utf-8", "replace").splitlines():
+        for line in ad_join_text(output).splitlines():
             log.info("adcli: %s", line)
         if proc.returncode != 0:
             raise InstallationError("Active Directory join of %s as %s failed (adcli exit code %d); the machine has no keytab" % (self._domain, self._user, proc.returncode))
