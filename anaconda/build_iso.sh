@@ -26,7 +26,8 @@
 #   1. downloads the boot ISO and CHECKSUM of the release, checks the
 #      signature of CHECKSUM against the AlmaLinux 9 key (fingerprint
 #      pinned below) and the SHA256 of the ISO against CHECKSUM
-#   2. downloads adcli, nmap and libpcap from BaseOS and AppStream of the
+#   2. downloads adcli, cyrus-sasl-gssapi (the SASL plugin adcli needs to
+#      bind to LDAP), nmap and libpcap from BaseOS and AppStream of the
 #      same release and checks their signatures, so they fit the libraries
 #      of that installer; nmap is there to test from the installer shell
 #      (Ctrl+B 2) which ports of the domain controllers answer
@@ -125,11 +126,12 @@ BUILD_ISO_ADDON="org_nvi_ad_join"
 BUILD_ISO_DBUS_NAME="org.fedoraproject.Anaconda.Addons.AdJoin"
 BUILD_ISO_MOUNTED=""
 # Packages downloaded for the installer, the files taken from them and the
-# programs whose libraries are checked inside the installer. A path may end
+# programs and plugins whose libraries are checked inside the installer.
+# cyrus-sasl-gssapi holds the SASL plugin adcli binds to LDAP with. A path may end
 # in a glob; a file the installer already has is kept.
-BUILD_ISO_PACKAGES=(adcli nmap libpcap)
-BUILD_ISO_FILES=(/usr/sbin/adcli /usr/bin/nmap /usr/share/nmap "/usr/lib64/libpcap.so.1*")
-BUILD_ISO_PROGRAMS=(/usr/sbin/adcli /usr/bin/nmap)
+BUILD_ISO_PACKAGES=(adcli cyrus-sasl-gssapi nmap libpcap)
+BUILD_ISO_FILES=(/usr/sbin/adcli "/usr/lib64/sasl2/libgssapiv2.so*" /usr/bin/nmap /usr/share/nmap "/usr/lib64/libpcap.so.1*")
+BUILD_ISO_PROGRAMS=(/usr/sbin/adcli /usr/lib64/sasl2/libgssapiv2.so /usr/bin/nmap)
 # Kernel arguments the boot menu always gets; --cmdline adds more after them.
 BUILD_ISO_CMDLINE="console=ttyS0,115200n8 inst.text"
 
