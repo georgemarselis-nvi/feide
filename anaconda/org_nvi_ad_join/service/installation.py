@@ -7,6 +7,11 @@
 # or in a log. No sssd configuration is written: the machine joins only
 # for the keytab, and without sssd no Active Directory user can log in.
 #
+# With --ad-rc4 the installed system gets the RC4 crypto policy for the
+# join only and its own policy back afterwards, whether the join worked or
+# not: only the login of the join user needs RC4, and adcli gives the new
+# computer account its own password and AES keys.
+#
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
 #
 # This program is free software: you can redistribute it and/or modify
@@ -31,7 +36,7 @@ from pyanaconda.core.util import startProgram
 from pyanaconda.modules.common.errors.installation import InstallationError
 from pyanaconda.modules.common.task import Task
 
-from org_nvi_ad_join.constants import AD_JOIN_KEYTAB
+from org_nvi_ad_join.constants import AD_JOIN_KEYTAB, AD_JOIN_RC4_POLICY, AD_JOIN_UPDATE_CRYPTO_POLICIES
 
 log = logging.getLogger(__name__)
 
@@ -39,16 +44,25 @@ log = logging.getLogger(__name__)
 class AdJoinInstallationTask(Task):
     """Runs adcli join in the installed system with the typed password."""
 
-    def __init__(self, sysroot, domain, user, password):
+    def __init__(self, sysroot, domain, user, password, ad_rc4=False):
         super().__init__()
         self._sysroot = sysroot
         self._domain = domain
         self._user = user
         self._password = password
+        self._ad_rc4 = ad_rc4
 
     @property
     def name(self):
         return "Join Active Directory"
+
+    def _crypto_policy(self, *args):
+        """Runs update-crypto-policies in the installed system with the
+        arguments; returns its exit code and its output without the
+        trailing line break."""
+        proc = startProgram([AD_JOIN_UPDATE_CRYPTO_POLICIES, *args], root=self._sysroot, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        output, _ = proc.communicate()
+        return proc.returncode, output.decode("utf-8", "replace").strip()
 
     def run(self):
         """Joins the domain; raises InstallationError when the join fails,
@@ -60,6 +74,17 @@ class AdJoinInstallationTask(Task):
         # installer is copied in for the join and removed afterwards.
         resolv = os.path.join(self._sysroot, "etc/resolv.conf")
         copied = False
+        policy = ""
+        if self._ad_rc4:
+            if not os.path.exists(os.path.join(self._sysroot, AD_JOIN_UPDATE_CRYPTO_POLICIES.lstrip("/"))):
+                raise InstallationError("Active Directory join needs RC4 (--ad-rc4) but the installed system has no %s (package crypto-policies-scripts)" % AD_JOIN_UPDATE_CRYPTO_POLICIES)
+            code, policy = self._crypto_policy("--show")
+            if code != 0 or not policy:
+                raise InstallationError("cannot read the crypto policy of the installed system: %s" % policy)
+            code, output = self._crypto_policy("--set", AD_JOIN_RC4_POLICY)
+            if code != 0:
+                raise InstallationError("cannot set the crypto policy %s for the join: %s" % (AD_JOIN_RC4_POLICY, output))
+            log.info("Crypto policy %s set for the join, was %s", AD_JOIN_RC4_POLICY, policy)
         if not os.path.exists(resolv) and os.path.exists("/etc/resolv.conf"):
             shutil.copy2("/etc/resolv.conf", resolv)
             copied = True
@@ -70,6 +95,11 @@ class AdJoinInstallationTask(Task):
             self._password = ""
             if copied:
                 os.unlink(resolv)
+            if policy:
+                code, output = self._crypto_policy("--set", policy)
+                if code != 0:
+                    raise InstallationError("cannot set the crypto policy of the installed system back to %s: %s" % (policy, output))
+                log.info("Crypto policy set back to %s", policy)
         for line in output.decode("utf-8", "replace").splitlines():
             log.info("adcli: %s", line)
         if proc.returncode != 0:

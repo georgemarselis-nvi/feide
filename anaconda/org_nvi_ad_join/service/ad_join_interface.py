@@ -1,7 +1,7 @@
 # anaconda/org_nvi_ad_join/service/ad_join_interface.py
 # What the spoke may ask the service over D-Bus: read and set the domain
-# and the user, see whether a password is set, and set the password. There
-# is no way to read the password back.
+# and the user, see whether a password is set, set the password and see
+# whether RC4 is allowed. There is no way to read the password back.
 #
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
 #
@@ -40,6 +40,10 @@ class AdJoinInterface(KickstartModuleInterface):
     @property
     def Requested(self) -> Bool:
         return self.implementation.requested
+
+    @property
+    def AdRc4(self) -> Bool:
+        return self.implementation.ad_rc4
 
     @property
     def Domain(self) -> Str:
