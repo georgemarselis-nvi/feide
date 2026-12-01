@@ -27,10 +27,12 @@
 #      signature of CHECKSUM against the AlmaLinux 9 key (fingerprint
 #      pinned below) and the SHA256 of the ISO against CHECKSUM
 #   2. downloads adcli, cyrus-sasl-gssapi (the SASL plugin adcli needs to
-#      bind to LDAP), nmap and libpcap from BaseOS and AppStream of the
-#      same release and checks their signatures, so they fit the libraries
-#      of that installer; nmap is there to test from the installer shell
-#      (Ctrl+B 2) which ports of the domain controllers answer
+#      bind to LDAP), krb5-workstation (klist), nmap and libpcap from
+#      BaseOS and AppStream of the same release and checks their
+#      signatures, so they fit the libraries of that installer; klist and
+#      nmap are there to test from the installer shell (Ctrl+B 2): klist
+#      reads a test keytab, nmap shows which ports of the domain
+#      controllers answer
 #   3. takes images/install.img out of the ISO and unpacks it; the root of
 #      the installer is either directly in it or in LiveOS/rootfs.img
 #   4. copies in the addon, its D-Bus files, adcli and nmap, and refuses to
@@ -138,11 +140,12 @@ BUILD_ISO_DBUS_NAME="org.fedoraproject.Anaconda.Addons.AdJoin"
 BUILD_ISO_MOUNTED=""
 # Packages downloaded for the installer, the files taken from them and the
 # programs and plugins whose libraries are checked inside the installer.
-# cyrus-sasl-gssapi holds the SASL plugin adcli binds to LDAP with. A path may end
+# cyrus-sasl-gssapi holds the SASL plugin adcli binds to LDAP with;
+# krb5-workstation gives klist, to read a test keytab in the installer. A path may end
 # in a glob; a file the installer already has is kept.
-BUILD_ISO_PACKAGES=(adcli cyrus-sasl-gssapi nmap libpcap)
-BUILD_ISO_FILES=(/usr/sbin/adcli "/usr/lib64/sasl2/libgssapiv2.so*" /usr/bin/nmap /usr/share/nmap "/usr/lib64/libpcap.so.1*")
-BUILD_ISO_PROGRAMS=(/usr/sbin/adcli /usr/lib64/sasl2/libgssapiv2.so /usr/bin/nmap)
+BUILD_ISO_PACKAGES=(adcli cyrus-sasl-gssapi krb5-workstation nmap libpcap)
+BUILD_ISO_FILES=(/usr/sbin/adcli "/usr/lib64/sasl2/libgssapiv2.so*" /usr/bin/klist /usr/bin/nmap /usr/share/nmap "/usr/lib64/libpcap.so.1*")
+BUILD_ISO_PROGRAMS=(/usr/sbin/adcli /usr/lib64/sasl2/libgssapiv2.so /usr/bin/klist /usr/bin/nmap)
 # Crypto policy for --ad-rc4: lets Kerberos use RC4. Empty BUILD_ISO_AD_RC4
 # leaves the installer at its own policy.
 BUILD_ISO_RC4_POLICY="DEFAULT:AD-SUPPORT-LEGACY"
