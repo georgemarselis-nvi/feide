@@ -192,6 +192,51 @@ EOF
 /usr/bin/git clone '@REPO@' /opt/feide
 
 #
+# FEIDE proxy at boot: feide-build builds the image once docker is up;
+# feide-start starts the container after it, but only once /etc/feide/env
+# (orchestrator.sh) and the AD CA certificate exist. Until then it is
+# skipped; start it by hand with systemctl start feide-start.service.
+/usr/bin/cat > /etc/systemd/system/feide-build.service << 'EOF'
+[Unit]
+Description=Build the FEIDE proxy image
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/feide/compose.yaml
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/feide
+ExecStart=/usr/bin/docker compose build
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+/usr/bin/cat > /etc/systemd/system/feide-start.service << 'EOF'
+[Unit]
+Description=Start the FEIDE proxy container
+Requires=feide-build.service
+After=feide-build.service
+ConditionPathExists=/etc/feide/env
+ConditionPathExists=/etc/pki/tls/certs/ad-ca.crt
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/feide
+ExecStart=/usr/bin/docker compose up -d
+ExecStop=/usr/bin/docker compose down
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+/usr/bin/systemctl enable feide-build.service feide-start.service
+
+#
 # Journal forwarding, off by default. Everything on this host, slapd and
 # the container included, lands in the journal, so shipping the journal
 # ships all of it. To turn it on, uncomment the block below, set URL to
