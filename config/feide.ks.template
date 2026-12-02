@@ -1,4 +1,4 @@
-# Version: 0.2
+# Version: 0.3
 # Template for a FEIDE-in-a-box host on AlmaLinux 9. Not a kickstart by
 # itself: anaconda/build_iso.sh fills in the values marked @NAME@ and puts
 # the result on the ISO. It refuses to build when a value is missing.
@@ -13,6 +13,9 @@
 #   @NTPSERVER@    from --ntp-server, optional; the line holding it is
 #                  repeated once for every server given and dropped when
 #                  none is given, which leaves the public NTP pool
+#   @REPO@         from --repo, optional; the repository cloned into
+#                  /opt/feide, https://github.com/georgemarselis-nvi/feide
+#                  when not given
 # Build the ISO (this template goes inside it, filled in):
 # sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub
 # Roll, on the hypervisor:
@@ -80,6 +83,8 @@ sssd-tools
 adcli
 # klist, to read the machine keytab
 krb5-workstation
+# clones the FEIDE repository into /opt/feide
+git
 # orchestrator.sh: dig and jq
 bind-utils
 jq
@@ -181,6 +186,10 @@ EOF
 /usr/bin/chown ldap:ldap /etc/pki/tls/private/feide.key
 /usr/bin/chmod 0400 /etc/pki/tls/private/feide.key
 /usr/bin/mkdir -p /etc/feide
+
+#
+# FEIDE repository: cloned into /opt/feide, owned by root
+/usr/bin/git clone '@REPO@' /opt/feide
 
 #
 # Journal forwarding, off by default. Everything on this host, slapd and

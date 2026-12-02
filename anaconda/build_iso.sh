@@ -49,8 +49,9 @@
 #      it (inst.ks=hd:LABEL=...) and rewrites the MD5 sum of the ISO
 #
 # The packages of the installed system still come from the mirrors in the
-# kickstart, and the FEIDE repository is still cloned at first boot. The
-# ISO carries no password: the addon asks for it at install time.
+# kickstart, and the kickstart clones the FEIDE repository (--repo) into
+# /opt/feide at the end of the installation. The ISO carries no password:
+# the addon asks for it at install time.
 #
 # Needs root to run: unpacking install.img must keep file ownership, the
 # ext4 rootfs.img is loop-mounted and mkksiso rebuilds efiboot.img. The
@@ -102,6 +103,10 @@
 #                              it more than once for more servers. Without
 #                              it the host keeps the public NTP pool, which
 #                              a firewall may block
+#   --repo <url>               optional; https URL of the FEIDE repository
+#                              the installed host clones into /opt/feide,
+#                              filling @REPO@. Without it the host clones
+#                              https://github.com/georgemarselis-nvi/feide
 #   --add-rc4                  optional; lets Kerberos use RC4, for a join
 #                              user that has no AES keys in Active
 #                              Directory (the password check then fails
@@ -157,6 +162,9 @@ BUILD_ISO_RC4_POLICY="DEFAULT:AD-SUPPORT-LEGACY"
 BUILD_ISO_ADD_RC4=""
 # Kernel arguments the boot menu always gets; --cmdline adds more after them.
 BUILD_ISO_CMDLINE="console=ttyS0,115200n8 inst.text"
+# Repository the installed host clones into /opt/feide when --repo is not
+# given.
+BUILD_ISO_REPO_DEFAULT="https://github.com/georgemarselis-nvi/feide"
 
 build_iso_usage() {
 	echo "usage: $0 -r <release> -k <kickstart> [options]" >&2
@@ -173,6 +181,7 @@ build_iso_usage() {
 	echo "  --nameserver <addresses>   template only; IPv4 DNS servers, separated by commas" >&2
 	echo "  --sshkey <file>            template only; public key file for alma, may be given more than once" >&2
 	echo "  --ntp-server <host>        template only, optional; NTP server, may be given more than once" >&2
+	echo "  --repo <url>               template only, optional; https URL of the repository cloned into /opt/feide (default $BUILD_ISO_REPO_DEFAULT)" >&2
 	echo "  --add-rc4                  optional; lets Kerberos use RC4 for a join user with no AES keys in AD" >&2
 	echo "  -h, --help                 print this and exit" >&2
 	echo "example: $0 --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub" >&2
@@ -510,7 +519,8 @@ build_iso_is_template() {
 }
 
 # Takes the kickstart, the release, host name, IP, netmask, gateway, DNS
-# servers, the NTP servers separated by commas (may be empty) and then the
+# servers, the NTP servers separated by commas (may be empty), the
+# repository URL (may be empty, then BUILD_ISO_REPO_DEFAULT) and then the
 # public key files. Prints the path of the kickstart
 # to use: the original when it is not a template, otherwise a filled-in
 # copy in the work directory named after the host. Comment lines are
@@ -525,11 +535,12 @@ build_iso_fill_kickstart() {
 	gateway="$6"
 	nameservers="$7"
 	ntpservers="$8"
-	shift 8
+	repo="$9"
+	shift 9
 	keyfiles=("$@")
 	if ! build_iso_is_template "$kickstart"; then
-		if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers" || ${#keyfiles[@]} -gt 0 ]]; then
-			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server and --sshkey are for templates only"
+		if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo" || ${#keyfiles[@]} -gt 0 ]]; then
+			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo and --sshkey are for templates only"
 			return 1
 		fi
 		echo "$kickstart"
@@ -567,6 +578,11 @@ build_iso_fill_kickstart() {
 			return 1
 		fi
 	done
+	repo="${repo:-$BUILD_ISO_REPO_DEFAULT}"
+	if [[ ! "$repo" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+$ ]]; then
+		build_iso_log "--repo must be an https URL with no spaces or quotes, such as $BUILD_ISO_REPO_DEFAULT, got '$repo'"
+		return 1
+	fi
 	key_pattern='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+=*( [^"]*)?$'
 	keys=()
 	for keyfile in "${keyfiles[@]}"; do
@@ -600,6 +616,7 @@ build_iso_fill_kickstart() {
 		ksline="${ksline//@NETMASK@/$netmask}"
 		ksline="${ksline//@GATEWAY@/$gateway}"
 		ksline="${ksline//@NAMESERVERS@/$nameservers}"
+		ksline="${ksline//@REPO@/$repo}"
 		if [[ "$ksline" == *@NTPSERVER@* ]]; then
 			for ntp in "${ntps[@]}"; do
 				printf '%s\n' "${ksline//@NTPSERVER@/$ntp}"
@@ -656,7 +673,8 @@ build_iso_join_kickstart() {
 
 # Takes the release, the kickstart, the extra boot arguments, the join
 # domain, user and password, the host name, IP, netmask, gateway, DNS
-# servers and NTP servers, and then the public key files. Builds the final ISO into
+# servers, NTP servers and repository URL, and then the public key files.
+# Builds the final ISO into
 # BUILD_ISO_OUTDIR.
 build_iso() {
 	release="$1"
@@ -671,7 +689,8 @@ build_iso() {
 	gateway="${10}"
 	nameservers="${11}"
 	ntpservers="${12}"
-	shift 12
+	repo="${13}"
+	shift 13
 	keyfiles=("$@")
 	out="$BUILD_ISO_OUTDIR/AlmaLinux-$release-feide-x86_64-boot.iso"
 	build_iso_check_release "$release"
@@ -681,7 +700,7 @@ build_iso() {
 	trap build_iso_cleanup EXIT
 	# Filled in first, so a missing or bad value stops the build before
 	# any download.
-	filled_kickstart="$(build_iso_fill_kickstart "$kickstart" "$release" "$hostname" "$ip" "$netmask" "$gateway" "$nameservers" "$ntpservers" ${keyfiles[@]+"${keyfiles[@]}"})"
+	filled_kickstart="$(build_iso_fill_kickstart "$kickstart" "$release" "$hostname" "$ip" "$netmask" "$gateway" "$nameservers" "$ntpservers" "$repo" ${keyfiles[@]+"${keyfiles[@]}"})"
 	build_iso_fetch_iso "$release"
 	build_iso_fetch_packages "$release"
 	build_iso_rebuild_install_img "$release"
@@ -713,10 +732,11 @@ build_iso_main() {
 	gateway=""
 	nameservers=""
 	ntpservers=""
+	repo=""
 	keyfiles=()
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
-			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--sshkey)
+			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--sshkey)
 				if [[ $# -lt 2 ]]; then
 					build_iso_log "$1 needs a value"
 					build_iso_usage
@@ -735,6 +755,7 @@ build_iso_main() {
 					--gateway) gateway="$2" ;;
 					--nameserver) nameservers="$2" ;;
 					--ntp-server) ntpservers="${ntpservers:+$ntpservers,}$2" ;;
+					--repo) repo="$2" ;;
 					--sshkey) keyfiles+=("$2") ;;
 				esac
 				shift 2
@@ -751,6 +772,7 @@ build_iso_main() {
 			--gateway=*) gateway="${1#*=}"; shift ;;
 			--nameserver=*) nameservers="${1#*=}"; shift ;;
 			--ntp-server=*) ntpservers="${ntpservers:+$ntpservers,}${1#*=}"; shift ;;
+			--repo=*) repo="${1#*=}"; shift ;;
 			--sshkey=*) keyfiles+=("${1#*=}"); shift ;;
 			--add-rc4) BUILD_ISO_ADD_RC4="yes"; shift ;;
 			-h|--help) build_iso_usage; exit 0 ;;
@@ -763,7 +785,7 @@ build_iso_main() {
 	# Called on its own line, not with "|| exit 1": bash turns set -e off
 	# inside a function called that way, and a failed download would then
 	# go unnoticed.
-	build_iso "$release" "$kickstart" "$cmdline" "$join_domain" "$join_user" "$join_password" "$hostname" "$ip" "$netmask" "$gateway" "$nameservers" "$ntpservers" ${keyfiles[@]+"${keyfiles[@]}"}
+	build_iso "$release" "$kickstart" "$cmdline" "$join_domain" "$join_user" "$join_password" "$hostname" "$ip" "$netmask" "$gateway" "$nameservers" "$ntpservers" "$repo" ${keyfiles[@]+"${keyfiles[@]}"}
 }
 
 # Run main only when executed, not when sourced.
