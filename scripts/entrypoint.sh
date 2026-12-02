@@ -205,14 +205,21 @@ entrypoint_summary() {
 }
 
 # Starts feide_people.py in the background and waits up to ten seconds
-# for its socket; slapd cannot answer anything without it.
+# for its socket; slapd cannot answer anything without it. When the socket
+# does not appear, says whether feide_people.py exited or is still running.
 entrypoint_start_people() {
 	/usr/bin/python3.14 "$ENTRYPOINT_PEOPLE" &
+	people_pid=$!
 	for second in 1 2 3 4 5 6 7 8 9 10; do
 		[[ -S "$ENTRYPOINT_PEOPLE_SOCKET" ]] && return 0
+		if ! kill -0 "$people_pid" 2> /dev/null; then
+			people_status=0
+			wait "$people_pid" || people_status=$?
+			entrypoint_fail "feide_people.py exited with code $people_status before opening $ENTRYPOINT_PEOPLE_SOCKET; the lines above say why"
+		fi
 		/usr/bin/sleep 1
 	done
-	entrypoint_fail "feide_people.py did not open $ENTRYPOINT_PEOPLE_SOCKET"
+	entrypoint_fail "feide_people.py is still running after 10 seconds without opening $ENTRYPOINT_PEOPLE_SOCKET; its startup check is most likely still waiting for Active Directory on $AD_SERVER port 636"
 }
 
 # Asks the LDAP test tool of Sikt to check the proxy from the outside and
