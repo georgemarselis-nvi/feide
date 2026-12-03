@@ -71,6 +71,11 @@
 #   Backspace                                 up one directory
 #   Esc                                       back to the form
 #
+# The compiled modules go to feide-pycache-<uid> in the temp directory of
+# the system (/tmp unless TMPDIR says otherwise), never to
+# scripts/__pycache__. Nothing is cached when that directory is not owned
+# by the user or can be written by others.
+#
 # Requires: python3 (standard library only), feide_registration.py in the
 # same directory, bind-utils (dig), curl and jq (for discover_domain.sh
 # and brreg_lookup.sh). Run from anywhere: the scripts next to it are
@@ -81,12 +86,44 @@
 
 import curses
 import os
+import stat
 import sys
+import tempfile
 import textwrap
 from typing import List, Optional, Tuple
 
-import feide_registration
-from feide_registration import Field
+
+def register_org_with_sikt_cache() -> None:
+    """Sends the compiled modules to a directory of its own in the temp
+    directory of the system, not to scripts/__pycache__. The directory is
+    named after the user id and nothing else, so no input reaches the
+    path. It holds at most one file per imported module and Python
+    version. When the directory belongs to someone else, is a link or can
+    be written by others, nothing is cached at all: another user could
+    otherwise plant compiled code there."""
+    cache = os.path.join(tempfile.gettempdir(), "feide-pycache-%d" % os.getuid())
+    try:
+        os.mkdir(cache, 0o700)
+    except FileExistsError:
+        pass
+    except OSError:
+        sys.dont_write_bytecode = True
+        return
+    try:
+        info = os.lstat(cache)
+    except OSError:
+        sys.dont_write_bytecode = True
+        return
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        sys.dont_write_bytecode = True
+        return
+    sys.pycache_prefix = cache
+
+
+register_org_with_sikt_cache()
+
+import feide_registration  # noqa: E402
+from feide_registration import Field  # noqa: E402
 
 REGISTER_ORG_WITH_SIKT_RULE = "-" * 72
 REGISTER_ORG_WITH_SIKT_KEYS = "Up/Down: move fields |  F10 or Ctrl+D: done | Esc: quit"
@@ -506,7 +543,7 @@ def register_org_with_sikt_main() -> int:
     print()
     print(REGISTER_ORG_WITH_SIKT_RULE)
     print()
-    print(style.strong("If you use libvirt, copy and paste the following command to create the VM:"))
+    print(style.strong("If you use libvirt, copy and paste the following command to create the host:"))
     print(feide_registration.feide_registration_virt_install_command(values))
     print()
     print(feide_registration.feide_registration_boot_step())
