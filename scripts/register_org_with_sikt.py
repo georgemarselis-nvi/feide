@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-# scripts/register_orgi_with_sikt.py
+# scripts/register_org_with_sikt.py
 #
 # Registration form for a new FEIDE-in-a-box organisation. Runs on the
 # build host, before the ISO is built.
@@ -28,10 +28,10 @@
 #      the SSH public key of the user who runs it
 #   2. shows a form with every value, the discovered ones filled in, and
 #      asks for the rest; required values are marked with *
-#   3. prints the build_iso.sh command and the steps that follow it
-#   4. prepares the registration email to Sikt: written to
+#   3. prepares the registration email to Sikt: written to
 #      feide_registration_<domain>.eml in the current directory, ready to
 #      open in a mail client, and printed to the terminal
+#   4. prints the next steps, then the build_iso.sh command last
 #
 # Nothing is sent and nothing on the system is changed apart from the
 # .eml file. The AD join password is never asked for: the installer asks
@@ -49,7 +49,7 @@
 # scripts next to it are found from its own path.
 #
 # Usage:
-#   scripts/register_org.py
+#   scripts/register_org_with_sikt.py
 
 import curses
 import email.message
@@ -64,10 +64,10 @@ import subprocess
 import sys
 from typing import Callable, Dict, List, Optional
 
-REGISTER_ORG_DIR = os.path.dirname(os.path.realpath(__file__))
-REGISTER_ORG_SIKT_TO = "kontakt@sikt.no"
-REGISTER_ORG_SUBJECT = "[feide-in-a-box] New org registration"
-REGISTER_ORG_DEFAULT_RELEASE = "9.8"
+REGISTER_ORG_WITH_SIKT_DIR = os.path.dirname(os.path.realpath(__file__))
+REGISTER_ORG_WITH_SIKT_SIKT_TO = "kontakt@sikt.no"
+REGISTER_ORG_WITH_SIKT_SUBJECT = "[feide-in-a-box] New org registration"
+REGISTER_ORG_WITH_SIKT_DEFAULT_RELEASE = "9.8"
 
 Validator = Callable[[str], Optional[str]]
 
@@ -88,7 +88,7 @@ class Field:
 # Discovery
 # ---------------------------------------------------------------------------
 
-def register_org_run(argv: List[str], timeout: int = 30) -> Optional[str]:
+def register_org_with_sikt_run(argv: List[str], timeout: int = 30) -> Optional[str]:
     """Takes a command; returns its standard output, or None when it fails,
     times out or does not exist. Standard input is closed, so a script that
     asks a question gets end of file and gives up."""
@@ -101,36 +101,36 @@ def register_org_run(argv: List[str], timeout: int = 30) -> Optional[str]:
     return result.stdout
 
 
-def register_org_discover_domain() -> str:
+def register_org_with_sikt_discover_domain() -> str:
     """Returns the domain of the organisation from discover_domain.sh, or
     from the domain part of the host name of the build host."""
-    out = register_org_run([os.path.join(REGISTER_ORG_DIR, "discover_domain.sh")])
+    out = register_org_with_sikt_run([os.path.join(REGISTER_ORG_WITH_SIKT_DIR, "discover_domain.sh")])
     if out and out.strip():
         return out.strip().lower()
-    fqdn = (register_org_run(["/usr/bin/hostname", "-f"]) or "").strip().lower()
+    fqdn = (register_org_with_sikt_run(["/usr/bin/hostname", "-f"]) or "").strip().lower()
     if "." in fqdn:
         return fqdn.split(".", 1)[1]
     return ""
 
 
-def register_org_discover_brreg(domain: str) -> List[str]:
+def register_org_with_sikt_discover_brreg(domain: str) -> List[str]:
     """Takes a domain; returns [organisation number, name] from
     brreg_lookup.sh, or two empty strings when brreg has no single match."""
     if not domain:
         return ["", ""]
-    out = register_org_run([os.path.join(REGISTER_ORG_DIR, "brreg_lookup.sh"), domain])
+    out = register_org_with_sikt_run([os.path.join(REGISTER_ORG_WITH_SIKT_DIR, "brreg_lookup.sh"), domain])
     lines = (out or "").splitlines()
     if len(lines) >= 2 and re.fullmatch(r"[0-9]{9}", lines[0]):
         return [lines[0], lines[1]]
     return ["", ""]
 
 
-def register_org_discover_dcs(domain: str) -> List[str]:
+def register_org_with_sikt_discover_dcs(domain: str) -> List[str]:
     """Takes a domain; returns its domain controllers from the
     _ldap._tcp.dc._msdcs SRV record, lowest priority first."""
     if not domain:
         return []
-    out = register_org_run(["/usr/bin/dig", "+short", "SRV", "_ldap._tcp.dc._msdcs." + domain])
+    out = register_org_with_sikt_run(["/usr/bin/dig", "+short", "SRV", "_ldap._tcp.dc._msdcs." + domain])
     records = []
     for line in (out or "").splitlines():
         parts = line.split()
@@ -144,21 +144,21 @@ def register_org_discover_dcs(domain: str) -> List[str]:
     return hosts
 
 
-def register_org_discover_nameservers() -> List[str]:
+def register_org_with_sikt_discover_nameservers() -> List[str]:
     """Returns the IPv4 DNS servers of the build host from /etc/resolv.conf."""
     servers: List[str] = []
     try:
         with open("/etc/resolv.conf", encoding="utf-8") as resolv:
             for line in resolv:
                 parts = line.split()
-                if len(parts) >= 2 and parts[0] == "nameserver" and register_org_check_ipv4(parts[1]) is None:
+                if len(parts) >= 2 and parts[0] == "nameserver" and register_org_with_sikt_check_ipv4(parts[1]) is None:
                     servers.append(parts[1])
     except OSError:
         pass
     return servers
 
 
-def register_org_discover_release() -> str:
+def register_org_with_sikt_discover_release() -> str:
     """Returns the AlmaLinux release of the build host, such as 9.8, or the
     default when the build host is not AlmaLinux 9."""
     info: Dict[str, str] = {}
@@ -173,10 +173,10 @@ def register_org_discover_release() -> str:
     version = info.get("VERSION_ID", "")
     if info.get("ID") == "almalinux" and re.fullmatch(r"9\.[0-9]+", version):
         return version
-    return REGISTER_ORG_DEFAULT_RELEASE
+    return REGISTER_ORG_WITH_SIKT_DEFAULT_RELEASE
 
 
-def register_org_discover_sshkey() -> str:
+def register_org_with_sikt_discover_sshkey() -> str:
     """Returns the first SSH public key file of the user who runs the
     script (the user behind sudo, when run with sudo)."""
     user = os.environ.get("SUDO_USER") or ""
@@ -188,11 +188,11 @@ def register_org_discover_sshkey() -> str:
     return keys[0] if keys else ""
 
 
-def register_org_discover_sikt_addresses() -> str:
+def register_org_with_sikt_discover_sikt_addresses() -> str:
     """Returns the addresses Sikt connects from, as orchestrator.sh lists
     them."""
     try:
-        with open(os.path.join(REGISTER_ORG_DIR, "orchestrator.sh"), encoding="utf-8") as script:
+        with open(os.path.join(REGISTER_ORG_WITH_SIKT_DIR, "orchestrator.sh"), encoding="utf-8") as script:
             match = re.search(r'^ORCHESTRATOR_DEFAULT_SIKT_ADDRESSES="([^"]*)"', script.read(), re.MULTILINE)
     except OSError:
         return ""
@@ -203,16 +203,16 @@ def register_org_discover_sikt_addresses() -> str:
 # Checks: each takes a value and returns an error message or None
 # ---------------------------------------------------------------------------
 
-REGISTER_ORG_HOSTNAME = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+"
+REGISTER_ORG_WITH_SIKT_HOSTNAME = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+"
 
 
-def register_org_check_hostname(value: str) -> Optional[str]:
-    if not re.fullmatch(REGISTER_ORG_HOSTNAME, value):
+def register_org_with_sikt_check_hostname(value: str) -> Optional[str]:
+    if not re.fullmatch(REGISTER_ORG_WITH_SIKT_HOSTNAME, value):
         return "must be a full host name in lower case, such as feide.example.no"
     return None
 
 
-def register_org_check_ipv4(value: str) -> Optional[str]:
+def register_org_with_sikt_check_ipv4(value: str) -> Optional[str]:
     try:
         ipaddress.IPv4Address(value)
     except ValueError:
@@ -220,7 +220,7 @@ def register_org_check_ipv4(value: str) -> Optional[str]:
     return None
 
 
-def register_org_check_netmask(value: str) -> Optional[str]:
+def register_org_with_sikt_check_netmask(value: str) -> Optional[str]:
     try:
         ipaddress.IPv4Network("0.0.0.0/" + value)
     except ValueError:
@@ -228,14 +228,14 @@ def register_org_check_netmask(value: str) -> Optional[str]:
     return None
 
 
-def register_org_check_ipv4_list(value: str) -> Optional[str]:
+def register_org_with_sikt_check_ipv4_list(value: str) -> Optional[str]:
     for part in value.split(","):
-        if register_org_check_ipv4(part.strip()) is not None:
+        if register_org_with_sikt_check_ipv4(part.strip()) is not None:
             return "must be IPv4 addresses separated by commas"
     return None
 
 
-def register_org_check_hosts(value: str) -> Optional[str]:
+def register_org_with_sikt_check_hosts(value: str) -> Optional[str]:
     for part in value.split(","):
         part = part.strip()
         if part and not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*", part):
@@ -243,20 +243,20 @@ def register_org_check_hosts(value: str) -> Optional[str]:
     return None
 
 
-def register_org_check_orgnr(value: str) -> Optional[str]:
+def register_org_with_sikt_check_orgnr(value: str) -> Optional[str]:
     if not re.fullmatch(r"[0-9]{9}", value):
         return "must be nine digits"
     return None
 
 
-def register_org_check_mail(value: str) -> Optional[str]:
+def register_org_with_sikt_check_mail(value: str) -> Optional[str]:
     for part in value.split():
         if not re.fullmatch(r"[^@\s]+@[a-z0-9.-]+\.[a-z]{2,}", part):
             return "must be email addresses separated by spaces"
     return None
 
 
-def register_org_check_regex(value: str) -> Optional[str]:
+def register_org_with_sikt_check_regex(value: str) -> Optional[str]:
     try:
         re.compile(value)
     except re.error as error:
@@ -264,25 +264,25 @@ def register_org_check_regex(value: str) -> Optional[str]:
     return None
 
 
-def register_org_check_file(value: str) -> Optional[str]:
+def register_org_with_sikt_check_file(value: str) -> Optional[str]:
     if not os.path.isfile(os.path.expanduser(value)):
         return "no such file"
     return None
 
 
-def register_org_check_release(value: str) -> Optional[str]:
+def register_org_with_sikt_check_release(value: str) -> Optional[str]:
     if not re.fullmatch(r"9\.[0-9]+", value):
         return "must look like 9.8"
     return None
 
 
-def register_org_check_account(value: str) -> Optional[str]:
+def register_org_with_sikt_check_account(value: str) -> Optional[str]:
     if not re.fullmatch(r"[A-Za-z0-9._-]+", value):
         return "must be an account name: letters, digits, dot, underscore and hyphen"
     return None
 
 
-def register_org_check_yes_no(value: str) -> Optional[str]:
+def register_org_with_sikt_check_yes_no(value: str) -> Optional[str]:
     if value not in ("yes", "no"):
         return "must be yes or no"
     return None
@@ -292,38 +292,38 @@ def register_org_check_yes_no(value: str) -> Optional[str]:
 # Form
 # ---------------------------------------------------------------------------
 
-def register_org_fields() -> List[Field]:
+def register_org_with_sikt_fields() -> List[Field]:
     """Runs the discovery and returns the form fields, the discovered
     values filled in."""
     print("Discovering the domain...", flush=True)
-    domain = register_org_discover_domain()
+    domain = register_org_with_sikt_discover_domain()
     print("Looking up the organisation in Brønnøysundregisteret...", flush=True)
-    orgnr, name = register_org_discover_brreg(domain)
+    orgnr, name = register_org_with_sikt_discover_brreg(domain)
     print("Looking up the domain controllers...", flush=True)
-    dcs = register_org_discover_dcs(domain)
+    dcs = register_org_with_sikt_discover_dcs(domain)
     return [
         Field("name", "Organisation name", name, True, "Legal name, as in Brønnøysundregisteret"),
-        Field("orgnr", "Organisation number", orgnr, True, "Nine digits, from Brønnøysundregisteret", register_org_check_orgnr),
-        Field("domain", "Domain", domain, True, "Domain of the organisation and of Active Directory, such as example.no", register_org_check_hostname),
-        Field("org_mail", "FEIDE contact addresses", "", True, "Where Sikt and FEIDE users reach the organisation; space separated", register_org_check_mail),
-        Field("account_pattern", "People account pattern", "", True, "Regular expression every person's sAMAccountName matches, such as ab[0-9]{4}", register_org_check_regex),
-        Field("ldap_hostname", "Public name of the proxy", "ldap." + domain if domain else "", True, "The name Sikt connects to on 636; needs a DNS record and a public certificate", register_org_check_hostname),
-        Field("hostname", "Host name of the VM", "feide." + domain if domain else "", True, "Full host name of the FEIDE host", register_org_check_hostname),
-        Field("ip", "IPv4 address of the VM", "", True, "Static address of the FEIDE host", register_org_check_ipv4),
-        Field("netmask", "Netmask", "", True, "Such as 255.255.255.0", register_org_check_netmask),
-        Field("gateway", "Gateway", "", True, "Default gateway of the FEIDE host", register_org_check_ipv4),
-        Field("nameservers", "DNS servers", ",".join(register_org_discover_nameservers()), True, "IPv4 addresses separated by commas; from /etc/resolv.conf of this host", register_org_check_ipv4_list),
-        Field("ntp", "NTP servers", ",".join(dcs[:2]), False, "Separated by commas; the domain controllers found in DNS", register_org_check_hosts),
-        Field("sshkey", "SSH public key file", register_org_discover_sshkey(), True, "Public key file for the alma user on the FEIDE host", register_org_check_file),
-        Field("join_user", "AD join user", "", True, "Account allowed to join computers to Active Directory; the installer asks for its password", register_org_check_account),
-        Field("sikt_account", "Sikt account in AD", "feide", True, "The AD account Sikt logs in with; it must be inside the OU of the organisation", register_org_check_account),
-        Field("add_rc4", "Join user has only RC4 keys", "no", True, "yes or no; yes when the join user has no AES keys in Active Directory", register_org_check_yes_no),
-        Field("release", "AlmaLinux release", register_org_discover_release(), True, "Release the ISO is built from, such as 9.8", register_org_check_release),
-        Field("debug", "Debug build", "no", True, "yes or no; yes answers any address and uses a throwaway AD CA. Never in production", register_org_check_yes_no),
+        Field("orgnr", "Organisation number", orgnr, True, "Nine digits, from Brønnøysundregisteret", register_org_with_sikt_check_orgnr),
+        Field("domain", "Domain", domain, True, "Domain of the organisation and of Active Directory, such as example.no", register_org_with_sikt_check_hostname),
+        Field("org_mail", "FEIDE contact addresses", "", True, "Where Sikt and FEIDE users reach the organisation; space separated", register_org_with_sikt_check_mail),
+        Field("account_pattern", "People account pattern", "", True, "Regular expression every person's sAMAccountName matches, such as ab[0-9]{4}", register_org_with_sikt_check_regex),
+        Field("ldap_hostname", "Public name of the proxy", "ldap." + domain if domain else "", True, "The name Sikt connects to on 636; needs a DNS record and a public certificate", register_org_with_sikt_check_hostname),
+        Field("hostname", "Host name of the VM", "feide." + domain if domain else "", True, "Full host name of the FEIDE host", register_org_with_sikt_check_hostname),
+        Field("ip", "IPv4 address of the VM", "", True, "Static address of the FEIDE host", register_org_with_sikt_check_ipv4),
+        Field("netmask", "Netmask", "", True, "Such as 255.255.255.0", register_org_with_sikt_check_netmask),
+        Field("gateway", "Gateway", "", True, "Default gateway of the FEIDE host", register_org_with_sikt_check_ipv4),
+        Field("nameservers", "DNS servers", ",".join(register_org_with_sikt_discover_nameservers()), True, "IPv4 addresses separated by commas; from /etc/resolv.conf of this host", register_org_with_sikt_check_ipv4_list),
+        Field("ntp", "NTP servers", ",".join(dcs[:2]), False, "Separated by commas; the domain controllers found in DNS", register_org_with_sikt_check_hosts),
+        Field("sshkey", "SSH public key file", register_org_with_sikt_discover_sshkey(), True, "Public key file for the alma user on the FEIDE host", register_org_with_sikt_check_file),
+        Field("join_user", "AD join user", "", True, "Account allowed to join computers to Active Directory; the installer asks for its password", register_org_with_sikt_check_account),
+        Field("sikt_account", "Sikt account in AD", "feide", True, "The AD account Sikt logs in with; it must be inside the OU of the organisation", register_org_with_sikt_check_account),
+        Field("add_rc4", "Join user has only RC4 keys", "no", True, "yes or no; yes when the join user has no AES keys in Active Directory", register_org_with_sikt_check_yes_no),
+        Field("release", "AlmaLinux release", register_org_with_sikt_discover_release(), True, "Release the ISO is built from, such as 9.8", register_org_with_sikt_check_release),
+        Field("debug", "Debug build", "no", True, "yes or no; yes answers any address and uses a throwaway AD CA. Never in production", register_org_with_sikt_check_yes_no),
     ]
 
 
-def register_org_error(field: Field) -> Optional[str]:
+def register_org_with_sikt_error(field: Field) -> Optional[str]:
     """Takes a field; returns what is wrong with its value, or None."""
     value = field.value.strip()
     if not value:
@@ -371,7 +371,7 @@ class Form:
             marker = "*" if field.required else " "
             self.screen.addnstr(y, 1, marker, 1, curses.color_pair(3) | curses.A_BOLD)
             self.screen.addnstr(y, 3, field.label, self.label_width - 3)
-            error = register_org_error(field)
+            error = register_org_with_sikt_error(field)
             attribute = curses.color_pair(2) if index == self.current else curses.A_UNDERLINE
             shown = field.value
             if index == self.current and self.cursor > value_width - 1:
@@ -381,7 +381,7 @@ class Form:
                 state = " !" if error else " ok" if field.value.strip() else ""
                 self.screen.addnstr(y, self.label_width + value_width, state, max(0, width - self.label_width - value_width - 1), curses.color_pair(3 if error else 4))
         field = self.fields[self.current]
-        error = register_org_error(field)
+        error = register_org_with_sikt_error(field)
         help_line = field.help_text if not error else field.label + " " + error
         self.screen.addnstr(height - 3, 1, help_line.ljust(width - 2), width - 2, curses.color_pair(3) if error else curses.A_DIM)
         if self.message:
@@ -432,7 +432,7 @@ class Form:
             elif key == "\x1b":
                 return False
             elif key in (curses.KEY_F10, "\x04"):
-                bad = [index for index, item in enumerate(self.fields) if register_org_error(item)]
+                bad = [index for index, item in enumerate(self.fields) if register_org_with_sikt_error(item)]
                 if not bad:
                     return True
                 self.current = bad[0]
@@ -449,11 +449,11 @@ class Form:
 # Output
 # ---------------------------------------------------------------------------
 
-def register_org_values(fields: List[Field]) -> Dict[str, str]:
+def register_org_with_sikt_values(fields: List[Field]) -> Dict[str, str]:
     return {field.key: field.value.strip() for field in fields}
 
 
-def register_org_build_command(values: Dict[str, str]) -> str:
+def register_org_with_sikt_build_command(values: Dict[str, str]) -> str:
     """Takes the form values; returns the build_iso.sh command on one line."""
     args = ["sudo", "scripts/build_iso.sh",
             "--release", values["release"],
@@ -477,50 +477,47 @@ def register_org_build_command(values: Dict[str, str]) -> str:
     return " ".join(shlex.quote(arg) for arg in args)
 
 
-def register_org_base_dn(domain: str) -> str:
+def register_org_with_sikt_base_dn(domain: str) -> str:
     return ",".join("dc=" + label for label in domain.split("."))
 
 
-def register_org_instructions(values: Dict[str, str]) -> str:
-    """Takes the form values; returns what the operator does next."""
-    base_dn = register_org_base_dn(values["domain"])
-    addresses = register_org_discover_sikt_addresses()
+def register_org_with_sikt_instructions(values: Dict[str, str], eml: str) -> str:
+    """Takes the form values and the path of the .eml file; returns what the
+    operator does next. The build_iso.sh command is not in it: it is
+    printed last, on its own."""
+    addresses = register_org_with_sikt_discover_sikt_addresses()
     lines = [
         "Next steps",
         "",
-        "1. Build the ISO, from the root of the feide repository, on the build host:",
+        "1. Send the registration email to %s: open %s in a mail client, or copy it from above." % (REGISTER_ORG_WITH_SIKT_SIKT_TO, eml),
         "",
-        register_org_build_command(values),
-        "",
-        "2. Roll the VM from /var/lib/libvirt/iso/AlmaLinux-%s-feide-x86_64-boot.iso; the installer asks for the password of %s." % (values["release"], values["join_user"]),
-        "",
-        "3. In Active Directory:",
+        "2. In Active Directory:",
         "   - create the account %s inside the OU of the organisation, not in CN=Users; orchestrator.sh finds the OU through it" % values["sikt_account"],
         "   - give the domain controllers certificates with keys of 2048 bits or more; weaker keys fail with \"EE certificate key too weak\"",
         "",
-        "4. On the FEIDE host:",
-        "   - put the CA certificate of the domain controllers at /etc/pki/tls/certs/ad-ca.crt",
-        "   - put a public certificate for %s at /etc/pki/tls/certs/feide.crt and its key at /etc/pki/tls/private/feide.key (ldap:ldap, mode 0400)" % values["ldap_hostname"],
-        "   - restart the proxy: systemctl restart feide-orchestrator feide-start",
-        "",
-        "5. In DNS and the firewall:",
+        "3. In DNS and the firewall:",
         "   - point %s at the public address of the FEIDE host" % values["ldap_hostname"],
         "   - let the Sikt addresses reach port 636: %s" % addresses,
         "",
-        "6. Send the registration email to %s (below, and in the .eml file)." % REGISTER_ORG_SIKT_TO,
+        "4. Build the ISO with the command at the end, from the root of the feide repository, on the build host.",
         "",
-        "The base DN of the proxy is %s." % base_dn,
+        "5. Roll the VM from /var/lib/libvirt/iso/AlmaLinux-%s-feide-x86_64-boot.iso; the installer asks for the password of %s." % (values["release"], values["join_user"]),
+        "",
+        "6. On the FEIDE host:",
+        "   - put the CA certificate of the domain controllers at /etc/pki/tls/certs/ad-ca.crt",
+        "   - put a public certificate for %s at /etc/pki/tls/certs/feide.crt and its key at /etc/pki/tls/private/feide.key (ldap:ldap, mode 0400)" % values["ldap_hostname"],
+        "   - restart the proxy: systemctl restart feide-orchestrator feide-start",
     ]
     return "\n".join(lines)
 
 
-def register_org_email(values: Dict[str, str]) -> email.message.EmailMessage:
+def register_org_with_sikt_email(values: Dict[str, str]) -> email.message.EmailMessage:
     """Takes the form values; returns the registration email to Sikt."""
-    base_dn = register_org_base_dn(values["domain"])
+    base_dn = register_org_with_sikt_base_dn(values["domain"])
     message = email.message.EmailMessage()
-    message["To"] = REGISTER_ORG_SIKT_TO
+    message["To"] = REGISTER_ORG_WITH_SIKT_SIKT_TO
     message["From"] = values["org_mail"].split()[0]
-    message["Subject"] = REGISTER_ORG_SUBJECT
+    message["Subject"] = REGISTER_ORG_WITH_SIKT_SUBJECT
     message["Date"] = email.utils.formatdate(localtime=True)
     body = "\n".join([
         "Hey,",
@@ -544,31 +541,34 @@ def register_org_email(values: Dict[str, str]) -> email.message.EmailMessage:
     return message
 
 
-def register_org_main() -> int:
+def register_org_with_sikt_main() -> int:
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         print("%s: needs a terminal" % sys.argv[0], file=sys.stderr)
         return 2
-    fields = register_org_fields()
+    fields = register_org_with_sikt_fields()
     os.environ.setdefault("ESCDELAY", "25")
     done = curses.wrapper(lambda screen: Form(screen, fields).run())
     if not done:
         print("%s: quit; nothing written" % sys.argv[0], file=sys.stderr)
         return 1
-    values = register_org_values(fields)
-    message = register_org_email(values)
+    values = register_org_with_sikt_values(fields)
+    message = register_org_with_sikt_email(values)
     path = os.path.abspath("feide_registration_%s.eml" % values["domain"])
     with open(path, "wb") as eml:
         eml.write(bytes(message))
-    print(register_org_instructions(values))
-    print()
     print("Registration email, written to %s:" % path)
     print()
     print("To: %s" % message["To"])
     print("Subject: %s" % message["Subject"])
     print()
     print(message.get_content())
+    print(register_org_with_sikt_instructions(values, path))
+    print()
+    print("Build the ISO:")
+    print()
+    print(register_org_with_sikt_build_command(values))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(register_org_main())
+    sys.exit(register_org_with_sikt_main())
