@@ -5,7 +5,7 @@
 # already there, so copy this file to /etc/feide/env, set the values
 # marked "set by hand" and run orchestrator.sh for the rest.
 # scripts/prefill_env.sh sets the values marked "set by hand" from the
-# command line; anaconda/build_iso.sh runs it at install time.
+# command line; scripts/build_iso.sh runs it at install time.
 #
 # Values are single quoted and on one line each; orchestrator.sh refuses
 # line breaks. An empty value means "not set". Where a default is given, an

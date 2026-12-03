@@ -19,7 +19,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 #
-# anaconda/build_iso.sh puts a call to this script in the kickstart, with
+# scripts/build_iso.sh puts a call to this script in the kickstart, with
 # the values given to build_iso.sh; the installer runs it at the end of the
 # installation. It can also be run by hand on the host.
 #

@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# anaconda/build_iso.sh
+# scripts/build_iso.sh
 #
 # Builds AlmaLinux-<release>-feide-x86_64-boot.iso: the AlmaLinux boot ISO
 # of that release with the AD join addon, its D-Bus files, adcli and nmap
@@ -154,9 +154,9 @@
 # A long option takes its value after a space or after "=".
 #
 # Usage:
-#   sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub
-#   sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53,192.0.2.54 --sshkey ~/.ssh/id_ed25519.pub --sshkey /tmp/colleague.pub --join-domain example.no --join-user joinuser
-#   sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no --organization 123456789 --org-name 'Example' --org-mail feide@example.no --account-pattern 'ab[0-9]{4}' --debug
+#   sudo scripts/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub
+#   sudo scripts/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53,192.0.2.54 --sshkey ~/.ssh/id_ed25519.pub --sshkey /tmp/colleague.pub --join-domain example.no --join-user joinuser
+#   sudo scripts/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no --organization 123456789 --org-name 'Example' --org-mail feide@example.no --account-pattern 'ab[0-9]{4}' --debug
 #
 # The ISO is written to /var/lib/libvirt/iso/AlmaLinux-<release>-feide-x86_64-boot.iso
 # (BUILD_ISO_OUTDIR changes the directory). All work happens in
@@ -170,7 +170,9 @@
 
 set -euo pipefail
 
-BUILD_ISO_DIR="$(/usr/bin/dirname "$(/usr/bin/readlink -f "${BASH_SOURCE[0]}")")"
+# Runs on the build host, unlike the other scripts here. The addon, its
+# D-Bus files and the work directory are in anaconda/ of the repository.
+BUILD_ISO_DIR="$(/usr/bin/readlink -f "$(/usr/bin/dirname "$(/usr/bin/readlink -f "${BASH_SOURCE[0]}")")/../anaconda")"
 BUILD_ISO_STAGE="$BUILD_ISO_DIR/build"
 BUILD_ISO_OUTDIR="${BUILD_ISO_OUTDIR:-/var/lib/libvirt/iso}"
 BUILD_ISO_MIRROR="${BUILD_ISO_MIRROR:-https://repo.almalinux.org/almalinux}"

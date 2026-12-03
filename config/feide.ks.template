@@ -1,6 +1,6 @@
 # Version: 0.4
 # Template for a FEIDE-in-a-box host on AlmaLinux 9. Not a kickstart by
-# itself: anaconda/build_iso.sh fills in the values marked @NAME@ and puts
+# itself: scripts/build_iso.sh fills in the values marked @NAME@ and puts
 # the result on the ISO. It refuses to build when a value is missing.
 #   @RELEASE@      from --release, such as 9.8
 #   @HOSTNAME@     from --hostname, the full name of the host
@@ -22,7 +22,7 @@
 #                  --debug, as arguments of scripts/prefill_env.sh
 #   @DEBUG@        yes with --debug, no without
 # Build the ISO (this template goes inside it, filled in):
-# sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no --org-mail feide@example.no --account-pattern 'ab[0-9]{4}'
+# sudo scripts/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no --org-mail feide@example.no --account-pattern 'ab[0-9]{4}'
 # Roll, on the hypervisor:
 # /usr/bin/time /usr/bin/virt-install --name feide.example.no --memory 4096 --vcpus 2 --disk pool=default,size=40,format=qcow2 --cdrom /var/lib/libvirt/iso/AlmaLinux-9.8-feide-x86_64-boot.iso --os-variant almalinux9 --boot uefi --network bridge=br0,model=e1000 --graphics none --console pty,target_type=serial --wait=-1
 # After roll:
