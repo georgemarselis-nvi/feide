@@ -57,6 +57,7 @@
 #   Up, Down, Tab, Shift+Tab   move between fields
 #   Left, Right, Home, End     move inside a field
 #   Backspace, Delete          delete a character
+#   Ctrl+W                     empty the field
 #   Enter, Left, Right         switch a yes/no field
 #   Enter                      on the SSH key field: pick a file. The
 #                              picker starts in the directory typed in
@@ -149,6 +150,7 @@ class TerminalStyle(feide_registration.Style):
         self.bold = "\033[1m" if enabled else ""
         self.cyan = "\033[36m" if enabled else ""
         self.inverse = "\033[7m" if enabled else ""
+        self.italic = "\033[3m" if enabled else ""
         self.reset = "\033[0m" if enabled else ""
 
     def strong(self, text: str) -> str:
@@ -163,16 +165,20 @@ class TerminalStyle(feide_registration.Style):
     def heading(self, text: str) -> str:
         return self.bold + self.inverse + text + self.reset
 
+    def emphasis(self, text: str) -> str:
+        return self.italic + text + self.reset
 
-def register_org_with_sikt_wrap(text: str, width: int) -> List[List[Tuple[str, bool]]]:
+
+def register_org_with_sikt_wrap(text: str, width: int) -> List[List[Tuple[str, str]]]:
     """Takes a help text and a width; returns its lines, each a list of
-    (text, bold) pieces. A line break in the text starts a new line, the
-    lines under a bullet ("- ") are indented and text between two ** is
-    bold."""
-    lines: List[List[Tuple[str, bool]]] = []
+    (text, style) pieces, the style being "bold", "italic" or "". A line
+    break in the text starts a new line, the lines under a bullet ("- ")
+    are indented, text between two ** is bold and text between two __ is
+    italic."""
+    lines: List[List[Tuple[str, str]]] = []
     for paragraph in text.split("\n"):
         indent = "  " if paragraph.startswith("- ") else ""
-        words: List[Tuple[str, bool]] = []
+        words: List[Tuple[str, str]] = []
         spaced = True
         for piece, bold in feide_registration.feide_registration_marked(paragraph):
             # A piece that starts right after the piece before it, with
@@ -183,7 +189,7 @@ def register_org_with_sikt_wrap(text: str, width: int) -> List[List[Tuple[str, b
                 elif word:
                     words.append((word, bold))
             spaced = piece.endswith(" ")
-        line: List[Tuple[str, bool]] = []
+        line: List[Tuple[str, str]] = []
         length = 0
         for word, bold in words:
             glued = word.startswith("\x00")
@@ -191,7 +197,7 @@ def register_org_with_sikt_wrap(text: str, width: int) -> List[List[Tuple[str, b
             gap = "" if glued or not line else " "
             if line and length + len(gap) + len(word) > width:
                 lines.append(line)
-                line = [(indent, False)] if indent else []
+                line = [(indent, "")] if indent else []
                 length = len(indent)
                 gap = ""
             line.append((gap + word, bold))
@@ -348,7 +354,7 @@ class Form:
         help_text = error if show_error else feide_registration.feide_registration_help(field)
         help_lines = register_org_with_sikt_wrap(help_text or "", max(10, width - 3))
         if field.warning and not show_error:
-            help_lines.append([(field.warning, True)])
+            help_lines.append([(field.warning, "bold")])
         help_y = height - 2 - REGISTER_ORG_WITH_SIKT_HELP_ROWS
         for row, line in enumerate(help_lines[:REGISTER_ORG_WITH_SIKT_HELP_ROWS]):
             warning = bool(field.warning) and not show_error and row == len(help_lines) - 1
@@ -361,7 +367,7 @@ class Form:
                 elif show_error:
                     attribute = curses.color_pair(3)
                 else:
-                    attribute = curses.A_BOLD if bold else curses.A_DIM
+                    attribute = curses.A_BOLD if bold == "bold" else getattr(curses, "A_ITALIC", curses.A_UNDERLINE) if bold == "italic" else curses.A_DIM
                 self.screen.addnstr(help_y + row, x, piece, width - 1 - x, attribute)
                 x += len(piece)
         if self.message:
@@ -490,7 +496,14 @@ class Form:
             elif key == curses.KEY_DC:
                 field.value = field.value[:self.cursor] + field.value[self.cursor + 1:]
                 self.edited(field)
+            elif key == "\x17":
+                # Ctrl+W empties the field.
+                field.value = ""
+                self.cursor = 0
+                self.edited(field)
             elif isinstance(key, str) and key.isprintable():
+                if field.lower:
+                    key = key.lower()
                 field.value = field.value[:self.cursor] + key + field.value[self.cursor:]
                 self.cursor += 1
                 self.edited(field)
@@ -504,14 +517,14 @@ def register_org_with_sikt_visible(text: str) -> int:
 def register_org_with_sikt_wrap_line(line: str, width: int = REGISTER_ORG_WITH_SIKT_WIDTH) -> List[str]:
     """Takes one line of output; returns it broken into lines no wider
     than width. A continuation line starts under the text: after the
-    indent, after a "1." or "-" marker, or after the padding of a
-    "Label:  value" line. A word longer than a line is cut."""
+    indent, after a "1." or "-" marker or after the padding of a
+    "Label:  value" line (two spaces or more after the colon). A word longer than a line is cut."""
     if register_org_with_sikt_visible(line) <= width:
         return [line]
     lead = len(line) - len(line.lstrip(" "))
     rest = line[lead:]
     plain = REGISTER_ORG_WITH_SIKT_ANSI.sub("", rest)
-    label = re.match(r"([^\s:-][^:]*:)( +)(?=\S)", rest) if lead else None
+    label = re.match(r"([^\s:-][^:]*:)( {2,})(?=\S)", rest) if lead else None
     if label is not None:
         prefix = " " * lead + label.group(0)
         text = rest[label.end():]
@@ -606,16 +619,14 @@ def register_org_with_sikt_main() -> int:
     register_org_with_sikt_print(feide_registration.feide_registration_saved_step(path))
     register_org_with_sikt_print()
     register_org_with_sikt_print(feide_registration.feide_registration_instructions(values, style))
-    register_org_with_sikt_print()
-    register_org_with_sikt_print(style.strong("To build the ISO, copy and paste the following command. Requires root where you will run it:"))
-    print(feide_registration.feide_registration_build_command(values))
+    print("    " + feide_registration.feide_registration_build_command(values))
     register_org_with_sikt_print()
     register_org_with_sikt_print(REGISTER_ORG_WITH_SIKT_RULE)
     register_org_with_sikt_print()
     register_org_with_sikt_print(style.strong("If you use libvirt, copy and paste the following command to create the host:"))
-    print(feide_registration.feide_registration_virt_install_command(values))
+    print("    " + feide_registration.feide_registration_virt_install_command(values))
     register_org_with_sikt_print()
-    register_org_with_sikt_print(feide_registration.feide_registration_boot_step())
+    register_org_with_sikt_print(feide_registration.feide_registration_boot_step(style))
     return 0
 
 
