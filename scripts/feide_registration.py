@@ -4,7 +4,7 @@
 # discovery, the form fields and their checks, the registration email to
 # Sikt, the next steps for the operator, the build_iso.sh command and the
 # virt-install command. No user interface: register_org_with_sikt.py is
-# the terminal front end, and a web front end can import the same module.
+# the terminal front end and a web front end can import the same module.
 #
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
 #
@@ -44,10 +44,13 @@
 #   ... when values["acme_eab_hmac"] is not empty, the front end writes it
 #       to a file only its owner reads and sets values["acme_eab_hmac_file"]
 #   message = feide_registration.feide_registration_email(values)
+#   opening = feide_registration.feide_registration_opening(fields, style)
 #   first = feide_registration.feide_registration_send_step(style)
+#   saved = feide_registration.feide_registration_saved_step(path of the .eml)
 #   steps = feide_registration.feide_registration_instructions(values, style)
 #   build = feide_registration.feide_registration_build_command(values)
 #   roll = feide_registration.feide_registration_virt_install_command(values)
+#   boot = feide_registration.feide_registration_boot_step()
 
 import email.message
 import email.utils
@@ -58,7 +61,7 @@ import pwd
 import re
 import shlex
 import subprocess
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 FEIDE_REGISTRATION_DIR = os.path.dirname(os.path.realpath(__file__))
 FEIDE_REGISTRATION_SIKT_TO = "kontakt@sikt.no"
@@ -71,6 +74,7 @@ FEIDE_REGISTRATION_ACME_KEYS = ("acme_server", "acme_eab_kid", "acme_eab_hmac")
 FEIDE_REGISTRATION_ISO_DIR = "/var/lib/libvirt/iso"
 FEIDE_REGISTRATION_KEY_TYPES = ("ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com")
 FEIDE_REGISTRATION_EXAMPLE_PUBLIC = "203.0.113.10"
+FEIDE_REGISTRATION_EXAMPLE_PREFIX = FEIDE_REGISTRATION_EXAMPLE_PUBLIC + "/24"
 
 Validator = Callable[[str], Optional[str]]
 
@@ -79,10 +83,14 @@ class Field:
     """One value of the form. kind is "text", "toggle" (yes or no),
     "sshkey" (a key file or a pasted key) or "secret" (a front end shows
     it masked). help_text may hold {value}, which stands for the value of
-    the field. warning is shown next to the help in red, when the front
-    end can."""
+    the field. It may hold line breaks and lines that start with "- "
+    (bullets). Text between two ** is shown in bold. warning is shown
+    under the help in red, when the front end can. empty is the error for
+    a required field with no value. Without it the error is "<label> is
+    required". fixed means the help is shown in every state of the field,
+    in place of the error too."""
 
-    def __init__(self, key: str, label: str, value: str, required: bool, help_text: str, check: Optional[Validator] = None, kind: str = "text", warning: str = "") -> None:
+    def __init__(self, key: str, label: str, value: str, required: bool, help_text: str, check: Optional[Validator] = None, kind: str = "text", warning: str = "", empty: str = "", fixed: bool = False) -> None:
         self.key = key
         self.label = label
         self.value = value
@@ -91,6 +99,8 @@ class Field:
         self.check = check
         self.kind = kind
         self.warning = warning
+        self.empty = empty
+        self.fixed = fixed
 
 
 class Style:
@@ -106,13 +116,16 @@ class Style:
     def account(self, text: str) -> str:
         return text
 
+    def heading(self, text: str) -> str:
+        return text
+
 
 # ---------------------------------------------------------------------------
 # Discovery
 # ---------------------------------------------------------------------------
 
 def feide_registration_run(argv: List[str], timeout: int = 30) -> Optional[str]:
-    """Takes a command; returns its standard output, or None when it fails,
+    """Takes a command; returns its standard output. Returns None when it fails,
     times out or does not exist. Standard input is closed, so a script that
     asks a question gets end of file and gives up."""
     try:
@@ -125,7 +138,7 @@ def feide_registration_run(argv: List[str], timeout: int = 30) -> Optional[str]:
 
 
 def feide_registration_discover_domain() -> str:
-    """Returns the domain of the organisation from discover_domain.sh, or
+    """Returns the domain of the organisation from discover_domain.sh or
     from the domain part of the host name of this host."""
     out = feide_registration_run([os.path.join(FEIDE_REGISTRATION_DIR, "discover_domain.sh")])
     if out and out.strip():
@@ -138,7 +151,7 @@ def feide_registration_discover_domain() -> str:
 
 def feide_registration_discover_brreg(domain: str) -> List[str]:
     """Takes a domain; returns [organisation number, name] from
-    brreg_lookup.sh, or two empty strings when brreg has no single match."""
+    brreg_lookup.sh. Returns two empty strings when brreg has no single match."""
     if not domain:
         return ["", ""]
     out = feide_registration_run([os.path.join(FEIDE_REGISTRATION_DIR, "brreg_lookup.sh"), domain])
@@ -183,7 +196,7 @@ def feide_registration_discover_nameservers() -> List[str]:
 
 def feide_registration_discover_gateway() -> str:
     """Returns the IPv4 default gateway of this host from "ip route show
-    default", or an empty string when it has none."""
+    default". Returns an empty string when it has none."""
     out = feide_registration_run(["/usr/sbin/ip", "-4", "route", "show", "default"])
     for line in (out or "").splitlines():
         parts = line.split()
@@ -193,7 +206,7 @@ def feide_registration_discover_gateway() -> str:
 
 
 def feide_registration_discover_release() -> str:
-    """Returns the AlmaLinux release of this host, such as 9.8, or the
+    """Returns the AlmaLinux release of this host, such as 9.8. Returns the
     default when this host is not AlmaLinux 9."""
     info: Dict[str, str] = {}
     try:
@@ -247,7 +260,7 @@ def feide_registration_discover_sikt_addresses() -> List[str]:
 
 def feide_registration_key_type(line: str) -> Optional[str]:
     """Takes one line; returns its key type when it is an OpenSSH public
-    key, or None."""
+    key. Returns None otherwise."""
     parts = line.split()
     if len(parts) >= 2 and parts[0] in FEIDE_REGISTRATION_KEY_TYPES and re.fullmatch(r"[A-Za-z0-9+/]+={0,3}", parts[1]):
         return parts[0]
@@ -255,7 +268,7 @@ def feide_registration_key_type(line: str) -> Optional[str]:
 
 
 def feide_registration_read_key(path: str) -> str:
-    """Takes a path; returns the first line of the file, or an empty string
+    """Takes a path; returns the first line of the file. Returns an empty string
     when it cannot be read or is larger than a public key file can be."""
     try:
         path = os.path.expanduser(path)
@@ -274,7 +287,7 @@ def feide_registration_key_found(value: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Checks: each takes a value and returns an error message or None
+# Checks: each takes a value and returns an error sentence or None
 # ---------------------------------------------------------------------------
 
 FEIDE_REGISTRATION_HOSTNAME = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+"
@@ -282,13 +295,13 @@ FEIDE_REGISTRATION_HOSTNAME = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9
 
 def feide_registration_check_name(value: str) -> Optional[str]:
     if len(value) < 2 or not any(character.isalpha() for character in value) or not value.isprintable():
-        return "must be the legal name of the organisation"
+        return "Insert the legal name of your organisation"
     return None
 
 
 def feide_registration_check_hostname(value: str) -> Optional[str]:
     if not re.fullmatch(FEIDE_REGISTRATION_HOSTNAME, value):
-        return "must be a full host name in lower case, such as feide.example.no"
+        return "Insert a full host name in lower case such as feide.example.no"
     return None
 
 
@@ -296,7 +309,7 @@ def feide_registration_check_ipv4(value: str) -> Optional[str]:
     try:
         ipaddress.IPv4Address(value)
     except ValueError:
-        return "must be an IPv4 address"
+        return "Insert a valid IPv4 address"
     return None
 
 
@@ -304,7 +317,7 @@ def feide_registration_check_ipv4_or_cidr(value: str) -> Optional[str]:
     try:
         ipaddress.IPv4Interface(value)
     except ValueError:
-        return "must be an IPv4 address, or an address with its prefix such as 10.10.71.32/24"
+        return "Currently, the host must use IPv4. You can use a prefix such as %s" % FEIDE_REGISTRATION_EXAMPLE_PREFIX
     return None
 
 
@@ -312,14 +325,14 @@ def feide_registration_check_netmask(value: str) -> Optional[str]:
     try:
         ipaddress.IPv4Network("0.0.0.0/" + value)
     except ValueError:
-        return "must be an IPv4 netmask, such as 255.255.255.0"
+        return "Insert a valid netmask"
     return None
 
 
 def feide_registration_check_ipv4_list(value: str) -> Optional[str]:
     for part in value.split(","):
         if feide_registration_check_ipv4(part.strip()) is not None:
-            return "must be IPv4 addresses separated by commas"
+            return "Insert valid IPv4 addresses. Comma-separated list."
     return None
 
 
@@ -327,20 +340,26 @@ def feide_registration_check_hosts(value: str) -> Optional[str]:
     for part in value.split(","):
         part = part.strip()
         if part and not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*", part):
-            return "must be host names in lower case or IPv4 addresses, separated by commas"
+            return "Insert host names in lower case or IPv4 addresses. Comma-separated list."
     return None
 
 
 def feide_registration_check_orgnr(value: str) -> Optional[str]:
     if not re.fullmatch(r"[0-9]{9}", value):
-        return "must be nine digits"
+        return "An organisation number has nine digits"
     return None
 
 
+def feide_registration_mail_list(value: str) -> List[str]:
+    """Takes the value of the contact address field; returns its
+    addresses."""
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
 def feide_registration_check_mail(value: str) -> Optional[str]:
-    for part in value.split():
-        if not re.fullmatch(r"[^@\s]+@[a-z0-9.-]+\.[a-z]{2,}", part):
-            return "must be email addresses separated by spaces"
+    for part in value.split(","):
+        if not re.fullmatch(r"[^@\s,]+@[a-z0-9.-]+\.[a-z]{2,}", part.strip()):
+            return "Insert a valid email address. For more than one, use a comma-separated list."
     return None
 
 
@@ -348,7 +367,7 @@ def feide_registration_check_regex(value: str) -> Optional[str]:
     try:
         re.compile(value)
     except re.error as error:
-        return "is not a valid regular expression: %s" % error
+        return "This is not a valid regular expression: %s" % error
     return None
 
 
@@ -356,41 +375,39 @@ def feide_registration_check_sshkey(value: str) -> Optional[str]:
     if feide_registration_key_type(value) is not None:
         return None
     if not os.path.isfile(os.path.expanduser(value)):
-        return "is neither a file nor an OpenSSH public key"
+        return "This is neither a file nor an OpenSSH public key"
     if not feide_registration_key_found(value):
-        return "file holds no OpenSSH public key"
+        return "This file holds no OpenSSH public key"
     return None
 
 
 def feide_registration_check_release(value: str) -> Optional[str]:
-    if not re.fullmatch(r"9\.[0-9]+", value):
-        return "must look like 9.8"
-    if int(value.split(".")[1]) < FEIDE_REGISTRATION_MINIMUM_MINOR:
-        return "must be 9.%d or later" % FEIDE_REGISTRATION_MINIMUM_MINOR
+    if not re.fullmatch(r"9\.[0-9]+", value) or int(value.split(".")[1]) < FEIDE_REGISTRATION_MINIMUM_MINOR:
+        return "Currently we are supporting AlmaLinux 9.%d, minimum." % FEIDE_REGISTRATION_MINIMUM_MINOR
     return None
 
 
 def feide_registration_check_acme_url(value: str) -> Optional[str]:
     if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?", value):
-        return "must be an https URL, such as https://acme.example.com/directory"
+        return "Insert an https address such as https://acme.example.com/directory"
     return None
 
 
 def feide_registration_check_eab(value: str) -> Optional[str]:
     if not re.fullmatch(r"[A-Za-z0-9+/_=.-]+", value):
-        return "must be the value your certificate authority gave you: letters, digits and + / _ = . -"
+        return "Insert the value your certificate authority gave you. It holds only letters, digits and + / _ = . -"
     return None
 
 
 def feide_registration_check_account(value: str) -> Optional[str]:
     if not re.fullmatch(r"[A-Za-z0-9._-]+", value):
-        return "must be an account name: letters, digits, dot, underscore and hyphen"
+        return "An account name holds only letters, digits, dot, underscore and hyphen"
     return None
 
 
 def feide_registration_check_yes_no(value: str) -> Optional[str]:
     if value not in ("yes", "no"):
-        return "must be yes or no"
+        return "Insert yes or no"
     return None
 
 
@@ -413,56 +430,59 @@ def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) 
     say("Looking up the domain controllers...")
     dcs = feide_registration_discover_dcs(domain)
     return [
-        Field("name", "Organisation name", name, True, "Legal name, as in Brønnøysundregisteret", feide_registration_check_name),
-        Field("orgnr", "Organisation number", orgnr, True, "Nine digits, from Brønnøysundregisteret", feide_registration_check_orgnr),
+        Field("name", "Organisation name", name, True, "Legal name, as fetched from Brønnøysundregisteret", feide_registration_check_name),
+        Field("orgnr", "Organisation number", orgnr, True, "Organisation number, as fetched from Brønnøysundregisteret", feide_registration_check_orgnr),
         Field("domain", "Domain", domain, True, "Domain of the organisation and of Active Directory, such as example.no", feide_registration_check_hostname),
-        Field("org_mail", "FEIDE contact addresses", "", True, "Where Sikt and FEIDE users reach the organisation; space separated", feide_registration_check_mail),
-        Field("account_pattern", "People account pattern", ".*", True, "Regular expression that every person's account name matches. The pattern .* matches every account name, so every enabled account becomes a FEIDE user unless the ignore file leaves it out. A pattern such as vi[0-9]{4} matches only names such as vi2158", feide_registration_check_regex),
+        Field("org_mail", "FEIDE contact addresses", "", True, "Where Sikt and FEIDE users reach your organisation. One address. For more than one, use a comma-separated list.", feide_registration_check_mail, empty="FEIDE contact addresses are required"),
+        Field("account_pattern", "People account pattern", ".*", True, "Optional regular expression your organisation uses for usernames (such as foo1344bar)", feide_registration_check_regex),
         Field("ldap_hostname", "Public name of the proxy", "feide." + domain if domain else "", True, "The name Sikt connects to on port 636. Sikt insists on LDAPS and does not accept StartTLS", feide_registration_check_hostname),
-        Field("acme_server", "ACME directory URL", "", False, "Optional; from your certificate authority. With the two EAB values, certbot requests the certificate of the public name. Fill in all three or none", feide_registration_check_acme_url),
-        Field("acme_eab_kid", "EAB key ID", "", False, "Optional; the External Account Binding key ID from your certificate authority. Fill in all three or none", feide_registration_check_eab),
-        Field("acme_eab_hmac", "EAB HMAC key", "", False, "Optional; the External Account Binding HMAC key from your certificate authority. Never written to the email. Fill in all three or none", feide_registration_check_eab, "secret"),
-        Field("hostname", "Host name of the VM", "feide." + domain if domain else "", True, "Full host name of the FEIDE host", feide_registration_check_hostname),
-        Field("ip", "IPv4 address of the VM", "", True, "Static address of the FEIDE host; with its prefix (10.10.71.32/24) the netmask is filled in", feide_registration_check_ipv4_or_cidr),
-        Field("netmask", "Netmask", "", True, "Such as 255.255.255.0", feide_registration_check_netmask),
-        Field("gateway", "Gateway", "", True, "Default gateway of the FEIDE host; filled in with the gateway of this host when it is in the subnet of the VM", feide_registration_check_ipv4),
-        Field("nameservers", "DNS servers", ",".join(feide_registration_discover_nameservers()), True, "IPv4 addresses separated by commas; from /etc/resolv.conf of this host", feide_registration_check_ipv4_list),
-        Field("ntp", "NTP servers", ",".join(dcs[:2]), False, "Separated by commas; the domain controllers found in DNS", feide_registration_check_hosts),
-        Field("sshkey", "SSH public key", feide_registration_discover_sshkey(), True, "Key file or the key itself, for the %s user; ssh-ed25519 keys are preferred. Enter: pick a file" % FEIDE_REGISTRATION_SSH_ACCOUNT, feide_registration_check_sshkey, "sshkey"),
-        Field("join_user", "AD join user", "", True, "Account allowed to join computers to Active Directory; the installer asks for its password", feide_registration_check_account),
-        Field("sikt_account", "Sikt account in AD", "feide", True, "The AD account Sikt logs in with", feide_registration_check_account),
-        Field("add_rc4", "Join user has only weak RC4 keys", "no", True, "Enter or Left/Right: switch; yes when the join user has no AES keys in Active Directory", feide_registration_check_yes_no, "toggle"),
-        Field("release", "AlmaLinux release", feide_registration_discover_release(), True, "The ISO is built from AlmaLinux {value}. Currently we are supporting AlmaLinux minimum 9.%d but the last upgrade will get you the latest" % FEIDE_REGISTRATION_MINIMUM_MINOR, feide_registration_check_release),
-        Field("debug", "Debug build", "no", True, "Enter or Left/Right: switch; yes answers any address and not just Sikt. Also, it makes a throw-away certificate for itself.", feide_registration_check_yes_no, "toggle", "NEVER USE IN PRODUCTION"),
+        Field("acme_server", "ACME directory URL", "", False, "Optional. The web address of your certificate authority's ACME service. If you have these three values, we can automate certificate generation for feide-in-a-box.", feide_registration_check_acme_url),
+        Field("acme_eab_kid", "EAB key ID", "", False, "Optional. The key ID that your certificate authority gave you. If you have these three values, we can automate certificate generation for feide-in-a-box.", feide_registration_check_eab),
+        Field("acme_eab_hmac", "EAB HMAC key", "", False, "Optional. The secret key that your certificate authority gave you. If you have these three values, we can automate certificate generation for feide-in-a-box.", feide_registration_check_eab, "secret"),
+        Field("hostname", "Host name", "feide." + domain if domain else "", True, "Full host name of the FEIDE host", feide_registration_check_hostname),
+        Field("ip", "IPv4 address of the host", "", True, "Static IPv4 address of your host. With a prefix such as %s the netmask is filled in for you. Without a prefix you have to insert the netmask by hand." % FEIDE_REGISTRATION_EXAMPLE_PREFIX, feide_registration_check_ipv4_or_cidr, empty="Please insert the IPv4 of your host"),
+        Field("netmask", "Netmask", "", True, "Insert the netmask of your host. It is filled in for you when the IPv4 address has a prefix.", feide_registration_check_netmask),
+        Field("gateway", "Gateway", "", True, "Default gateway of your host. It is filled in with the gateway of this build host when that gateway is inside the subnet of your host.", feide_registration_check_ipv4),
+        Field("nameservers", "DNS servers", ",".join(feide_registration_discover_nameservers()), True, "Insert the DNS servers you want to use. Comma-separated list.", feide_registration_check_ipv4_list, empty="DNS servers are required"),
+        Field("ntp", "NTP servers", ",".join(dcs[:2]), False, "Insert the NTP servers you want to use. Comma-separated list.", feide_registration_check_hosts),
+        Field("sshkey", "SSH public key", feide_registration_discover_sshkey(), True, "Please insert the key value or press ENTER to select the key file. ssh-ed25519 keys are preferred. The key will be used by the **%s** user" % FEIDE_REGISTRATION_SSH_ACCOUNT, feide_registration_check_sshkey, "sshkey", fixed=True),
+        Field("join_user", "AD join user", "", True, "Insert the account you will use to join this host to Active Directory. During installation, you will be asked for the password.", feide_registration_check_account, fixed=True),
+        Field("sikt_account", "Sikt account in AD", "feide", True, "Please insert the Sikt account you use in AD.", feide_registration_check_account, fixed=True),
+        Field("add_rc4", "AD requires weak RC4 keys to join", "no", True, "Some sites give the join user only RC4 keys in Active Directory. AlmaLinux 9 considers those keys weak and refuses them by default. If you cannot join, switch this to yes. The installer then allows RC4 for the join. To correct this properly, ask someone who knows Active Directory to give the join user AES keys.", feide_registration_check_yes_no, "toggle", fixed=True),
+        Field("release", "AlmaLinux release", feide_registration_discover_release(), True, "Currently we are supporting AlmaLinux 9.%d, minimum." % FEIDE_REGISTRATION_MINIMUM_MINOR, feide_registration_check_release, fixed=True),
+        Field("debug", "Debug build", "no", True, "Enter changes value. Setting this to yes:\n- enables feide-in-a-box to answer an LDAP/LDAPS request from any IP address.\n- creates a throw-away certificate for testing purposes", feide_registration_check_yes_no, "toggle", "NEVER ENABLE DEBUGGING IN PRODUCTION", fixed=True),
     ]
 
 
 def feide_registration_error(field: Field) -> Optional[str]:
-    """Takes a field; returns what is wrong with its value, or None."""
+    """Takes a field; returns a sentence that says what is wrong with its
+    value. Returns None for a good value."""
     value = field.value.strip()
     if not value:
-        return "is required" if field.required else None
+        if not field.required:
+            return None
+        return field.empty or "%s is required" % field.label
     if field.check is not None:
         return field.check(value)
     return None
 
 
 def feide_registration_errors(fields: List[Field]) -> Dict[str, Optional[str]]:
-    """Takes the fields; returns what is wrong with each value, by key,
-    None for a good one. On top of the check of each field: the three
-    certificate fields go together, so with one filled in, an empty one
-    is an error."""
+    """Takes the fields; returns what is wrong with each value, by key.
+    The value is None for a good one. On top of the check of each field:
+    the three certificate fields go together, so with one filled in, an
+    empty one is an error."""
     errors = {field.key: feide_registration_error(field) for field in fields}
     acme = [field for field in fields if field.key in FEIDE_REGISTRATION_ACME_KEYS]
     if any(field.value.strip() for field in acme):
         for field in acme:
             if not field.value.strip():
-                errors[field.key] = "is required when another certificate field is filled in"
+                errors[field.key] = "Fill in all three certificate values or none"
     return errors
 
 
 def feide_registration_validated(field: Field) -> bool:
-    """Takes a field; returns True when it has a value and a check, and
+    """Takes a field; returns True when it has a value and a check and
     the value passes the check."""
     return bool(field.value.strip()) and field.check is not None and field.check(field.value.strip()) is None
 
@@ -473,10 +493,17 @@ def feide_registration_help(field: Field) -> str:
     return field.help_text.replace("{value}", field.value.strip())
 
 
+def feide_registration_marked(text: str) -> List[Tuple[str, bool]]:
+    """Takes a help text; returns its pieces in order, each with True
+    when it stood between two ** (bold). The ** themselves are left
+    out."""
+    return [(piece, index % 2 == 1) for index, piece in enumerate(text.split("**")) if piece]
+
+
 def feide_registration_gateway_for(address: str, netmask: str, gateway: str) -> Optional[str]:
     """Takes the value of the IP field, of the netmask field and a
     gateway; returns the gateway when it is inside the subnet of the
-    address, or None."""
+    address. Returns None otherwise."""
     try:
         if "/" in address:
             network = ipaddress.IPv4Interface(address.strip()).network
@@ -491,7 +518,8 @@ def feide_registration_gateway_for(address: str, netmask: str, gateway: str) -> 
 
 def feide_registration_netmask_from(value: str) -> Optional[str]:
     """Takes the value of the IP field; returns the netmask of its prefix
-    when it is an address with a prefix (10.10.71.32/24), or None."""
+    when it is an address with a prefix (203.0.113.10/24). Returns None
+    otherwise."""
     if "/" not in value:
         return None
     try:
@@ -506,15 +534,16 @@ def feide_registration_netmask_from(value: str) -> Optional[str]:
 
 def feide_registration_values(fields: List[Field]) -> Dict[str, str]:
     """Takes the fields; returns their values by key, the prefix taken off
-    the IP address."""
+    the IP address and the spaces taken out of the contact addresses."""
     values = {field.key: field.value.strip() for field in fields}
     values["ip"] = values["ip"].split("/", 1)[0]
+    values["org_mail"] = ",".join(feide_registration_mail_list(values["org_mail"]))
     return values
 
 
 def feide_registration_pasted_key(values: Dict[str, str]) -> Optional[str]:
     """Takes the form values; returns the key line when the SSH key field
-    holds a pasted key, or None when it holds a file. A pasted key goes in
+    holds a pasted key. Returns None when it holds a file. A pasted key goes in
     a file before build_iso.sh, which takes key files only."""
     if feide_registration_key_type(values["sshkey"]) is not None:
         return values["sshkey"] + "\n"
@@ -549,7 +578,7 @@ def feide_registration_iso(values: Dict[str, str]) -> str:
 
 
 def feide_registration_build_command(values: Dict[str, str]) -> str:
-    """Takes the form values, with sshkey_file set, and acme_eab_hmac_file
+    """Takes the form values, with sshkey_file set and acme_eab_hmac_file
     when the certificate fields are filled in; returns the build_iso.sh
     command on one line."""
     args = ["sudo", "scripts/build_iso.sh",
@@ -606,22 +635,59 @@ def feide_registration_base_dn(domain: str) -> str:
     return ",".join("dc=" + label for label in domain.split("."))
 
 
+def feide_registration_summary(fields: List[Field]) -> str:
+    """Takes the fields; returns one line per field with its label and
+    value. A secret value is never in it."""
+    width = max(len(field.label) for field in fields) + 1
+    lines = []
+    for field in fields:
+        value = field.value.strip()
+        if field.kind == "secret" and value:
+            value = "(hidden)"
+        lines.append("  %s %s" % ((field.label + ":").ljust(width), value))
+    return "\n".join(lines)
+
+
+def feide_registration_opening(fields: List[Field], style: Optional[Style] = None) -> str:
+    """Takes the fields and a Style; returns the opening of the output:
+    the greeting, the values and the heading of the next steps."""
+    style = style or Style()
+    lines = [
+        "Dear user: Congrats on configuring \"feide-in-a-box\" for the first time. Here are your values",
+        "",
+        feide_registration_summary(fields),
+        "",
+        "If you think something is amiss, you can re-run the same script.",
+        "",
+        style.heading("HERE IS WHAT TO DO NEXT:"),
+    ]
+    return "\n".join(lines)
+
+
 def feide_registration_send_step(style: Optional[Style] = None) -> str:
     """Takes a Style; returns step 1, sending the email, which a front end
     shows with the email."""
     style = style or Style()
-    lines = [
-        "%s Send this registration email to %s" % (style.number("1."), FEIDE_REGISTRATION_SIKT_TO),
-        "   Do not email them the password. When they get back to you, communicate a secure way of exchanging the password",
-    ]
-    return "\n".join(lines)
+    return "%s Send this registration email to %s" % (style.number("1."), FEIDE_REGISTRATION_SIKT_TO)
+
+
+def feide_registration_saved_step(path: str) -> str:
+    """Takes the path of the .eml file; returns the lines a front end
+    shows after the email."""
+    return "I have saved an eml file ready to be emailed at this path %s. Do not email them the password. When they get back to you, communicate a secure way of exchanging the password." % path
+
+
+def feide_registration_boot_step() -> str:
+    """Returns the last lines of the output, which a front end shows
+    after the virt-install command."""
+    return "Boot the iso and install feide-in-a-box. Since this is your first time using the software, you will have to remain at the console to enter the join password. Once you are more familiar, you will be able to automate this part."
 
 
 def feide_registration_instructions(values: Dict[str, str], style: Optional[Style] = None) -> str:
     """Takes the form values and a Style; returns what the operator does
     after sending the email, from step 2 on. The build_iso.sh and
-    virt-install commands are not in it: a front end shows them last, on
-    their own."""
+    virt-install commands are not in it: a front end shows them right
+    after, on their own."""
     style = style or Style()
     public = values["ldap_hostname"]
     addresses = feide_registration_discover_sikt_addresses()
@@ -630,15 +696,13 @@ def feide_registration_instructions(values: Dict[str, str], style: Optional[Styl
     if values.get("acme_eab_hmac"):
         certificates = "We have tried to automate the certificates with the HMAC you provided. If this does not work, you will have to go in using SSH in account %s and apply the certificates" % FEIDE_REGISTRATION_SSH_ACCOUNT
     else:
-        certificates = "You provided no HMAC, so the certificates are not automated. You will have to go in using SSH in account %s and apply the certificates" % FEIDE_REGISTRATION_SSH_ACCOUNT
+        certificates = "You provided no HMAC, so the certificates are not automated. You will have to ssh in %s@%s and apply your certificates." % (FEIDE_REGISTRATION_SSH_ACCOUNT, values["hostname"])
     lines = [
-        style.strong("After you send the email, here are the next steps to follow:"),
-        "",
         "%s Create the account %s in Active Directory." % (style.number("2."), style.account(values["sikt_account"])),
         "   Give the domain controllers certificates with keys of 2048 bits or more. AlmaLinux 9 refuses weaker keys. If the key is weak, the connection will fail with \"EE certificate key too weak\".",
         "",
         "%s DNS and the firewall:" % style.number("3."),
-        "   - in your public-facing DNS, create an A record for %s with the public IPv4 address that you have chosen." % public,
+        "   - In your public-facing DNS, create an A record for %s with your chosen IPv4 address." % public,
         "     Example:",
         "       %s.  3600  IN  A  %s" % (public, FEIDE_REGISTRATION_EXAMPLE_PUBLIC),
         "   - let the Sikt addresses reach port 636:",
@@ -651,9 +715,7 @@ def feide_registration_instructions(values: Dict[str, str], style: Optional[Styl
         "",
         "%s %s" % (style.number("4."), certificates),
         "",
-        "%s We printed the command you can use to build the iso at the bottom of this message. Use the command inside the root of the feide repository on the build host to build the iso" % style.number("5."),
-        "",
-        "Use your preferred virtualization method to boot the iso and install feide-in-a-box. Since this is your first time using the software, you will have to remain at the console to enter the join password. Once you are more familiar, you will be able to automate this part, as well",
+        "%s We printed the command you can use to build the iso at the bottom of this message." % style.number("5."),
     ]
     return "\n".join(lines)
 
@@ -667,7 +729,7 @@ def feide_registration_email(values: Dict[str, str]) -> email.message.EmailMessa
     base_dn = feide_registration_base_dn(values["domain"])
     message = email.message.EmailMessage()
     message["To"] = FEIDE_REGISTRATION_SIKT_TO
-    message["From"] = values["org_mail"].split()[0]
+    message["From"] = feide_registration_mail_list(values["org_mail"])[0]
     message["Subject"] = FEIDE_REGISTRATION_SUBJECT
     message["Date"] = email.utils.formatdate(localtime=True)
     body = "\n".join([
@@ -683,7 +745,7 @@ def feide_registration_email(values: Dict[str, str]) -> email.message.EmailMessa
         "Search base:             %s" % base_dn,
         "Bind DN:                 uid=%s,ou=people,%s" % (values["sikt_account"], base_dn),
         "Password:                sent to you separately",
-        "Contact addresses:       %s" % values["org_mail"],
+        "Contact addresses:       %s" % ", ".join(feide_registration_mail_list(values["org_mail"])),
         "",
         "Let us know what else you need.",
         "",

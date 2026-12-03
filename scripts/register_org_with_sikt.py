@@ -28,14 +28,16 @@
 #      the AlmaLinux release of the build host and the SSH public key of
 #      the user who runs it
 #   2. shows a form with every value, the discovered ones filled in, and
-#      asks for the rest; required values are marked with *. The FEIDE
+#      asks for the rest. Required values are marked with *. The FEIDE
 #      contact address starts as feide@<domain>. A value that passed its
 #      check is marked ok in green
 #   3. writes the registration email to Sikt to
 #      feide_registration_<domain>.eml in the current directory, ready to
-#      open in a mail client, and prints it with step 1: send it
-#   4. prints the next steps from 2 on, then the build_iso.sh command and
-#      the virt-install command last
+#      open in a mail client
+#   4. prints the values, then step 1 (send the email) with the email,
+#      then the path of the .eml file and the next steps from 2 on, then
+#      the build_iso.sh command, the virt-install command and the note
+#      about booting the ISO last
 #
 # Nothing is sent and nothing on the system is changed apart from the
 # .eml file, the feide_sshkey_<domain>.pub file when an SSH key is pasted
@@ -48,23 +50,30 @@
 # The SSH key field turns green for half a second every time it comes to
 # hold a valid key: the key found at the start, a file from the picker, a
 # path typed by hand or a pasted key. An address typed with its prefix
-# fills the netmask, and the gateway of this host is filled in when it is
-# in the subnet of that address.
+# fills the netmask. The gateway of this host is filled in when it is in
+# the subnet of that address.
 #
 # Form keys:
 #   Up, Down, Tab, Shift+Tab   move between fields
 #   Left, Right, Home, End     move inside a field
 #   Backspace, Delete          delete a character
 #   Enter, Left, Right         switch a yes/no field
-#   Enter                      on the SSH key field: pick a file,
-#                              starting in the current directory; on
-#                              any other field: next field
+#   Enter                      on the SSH key field: pick a file. The
+#                              picker starts in the directory typed in
+#                              the field or in the current directory.
+#                              On any other field: next field
 #   F10 or Ctrl+D              done
 #   Esc                        quit without output
 #
+# File picker keys:
+#   Up, Down, Page Up, Page Down, Home, End   move around the list
+#   Enter                                     open a directory or pick a file
+#   Backspace                                 up one directory
+#   Esc                                       back to the form
+#
 # Requires: python3 (standard library only), feide_registration.py in the
 # same directory, bind-utils (dig), curl and jq (for discover_domain.sh
-# and brreg_lookup.sh). Run from anywhere; the scripts next to it are
+# and brreg_lookup.sh). Run from anywhere: the scripts next to it are
 # found from its own path.
 #
 # Usage:
@@ -74,7 +83,7 @@ import curses
 import os
 import sys
 import textwrap
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import feide_registration
 from feide_registration import Field
@@ -82,7 +91,7 @@ from feide_registration import Field
 REGISTER_ORG_WITH_SIKT_RULE = "-" * 72
 REGISTER_ORG_WITH_SIKT_KEYS = "Up/Down: move fields |  F10 or Ctrl+D: done | Esc: quit"
 # Lines of help under the fields.
-REGISTER_ORG_WITH_SIKT_HELP_ROWS = 3
+REGISTER_ORG_WITH_SIKT_HELP_ROWS = 6
 # How long the SSH key field waits for the typing or pasting to stop
 # before it flashes, in milliseconds.
 REGISTER_ORG_WITH_SIKT_QUIET = 200
@@ -94,6 +103,7 @@ class TerminalStyle(feide_registration.Style):
     def __init__(self, enabled: bool) -> None:
         self.bold = "\033[1m" if enabled else ""
         self.cyan = "\033[36m" if enabled else ""
+        self.inverse = "\033[7m" if enabled else ""
         self.reset = "\033[0m" if enabled else ""
 
     def strong(self, text: str) -> str:
@@ -105,11 +115,65 @@ class TerminalStyle(feide_registration.Style):
     def account(self, text: str) -> str:
         return self.bold + text + self.reset
 
+    def heading(self, text: str) -> str:
+        return self.bold + self.inverse + text + self.reset
+
+
+def register_org_with_sikt_wrap(text: str, width: int) -> List[List[Tuple[str, bool]]]:
+    """Takes a help text and a width; returns its lines, each a list of
+    (text, bold) pieces. A line break in the text starts a new line, the
+    lines under a bullet ("- ") are indented and text between two ** is
+    bold."""
+    lines: List[List[Tuple[str, bool]]] = []
+    for paragraph in text.split("\n"):
+        indent = "  " if paragraph.startswith("- ") else ""
+        words: List[Tuple[str, bool]] = []
+        spaced = True
+        for piece, bold in feide_registration.feide_registration_marked(paragraph):
+            # A piece that starts right after the piece before it, with
+            # no space between them, continues its last word.
+            for number, word in enumerate(piece.split(" ")):
+                if number == 0 and word and not spaced:
+                    words.append(("\x00" + word, bold))
+                elif word:
+                    words.append((word, bold))
+            spaced = piece.endswith(" ")
+        line: List[Tuple[str, bool]] = []
+        length = 0
+        for word, bold in words:
+            glued = word.startswith("\x00")
+            word = word.lstrip("\x00")
+            gap = "" if glued or not line else " "
+            if line and length + len(gap) + len(word) > width:
+                lines.append(line)
+                line = [(indent, False)] if indent else []
+                length = len(indent)
+                gap = ""
+            line.append((gap + word, bold))
+            length += len(gap) + len(word)
+        lines.append(line)
+    return lines
+
+
+def register_org_with_sikt_start(value: str) -> str:
+    """Takes the value of the SSH key field; returns the directory the
+    file picker starts in: the directory typed in the field, the
+    directory of the file typed there or the nearest directory above a
+    path that is typed halfway. Returns the current directory when the
+    field holds no absolute path."""
+    value = os.path.expanduser(value.strip())
+    if not value.startswith("/") or feide_registration.feide_registration_key_type(value) is not None:
+        return os.getcwd()
+    while value != "/" and not os.path.isdir(value):
+        value = os.path.dirname(value) or "/"
+    return value
+
 
 def register_org_with_sikt_pick_file(screen: "curses._CursesWindow", start: str) -> Optional[str]:
     """Takes the curses screen and a directory; shows its directories and
-    files and returns the path of the file picked, or None on Esc. Enter
-    opens a directory or picks a file; Backspace goes up one directory."""
+    files and returns the path of the file picked. Returns None on Esc.
+    Enter opens a directory or picks a file. Backspace goes up one
+    directory. Page Up, Page Down, Home and End move around the list."""
     directory = os.path.abspath(start)
     selected = 0
     top = 0
@@ -133,7 +197,7 @@ def register_org_with_sikt_pick_file(screen: "curses._CursesWindow", start: str)
             shown = name + "/" if name == ".." or os.path.isdir(os.path.join(directory, name)) else name
             attribute = curses.color_pair(2) if index == selected else curses.A_NORMAL
             screen.addnstr(row + 2, 2, shown.ljust(width - 4), width - 4, attribute)
-        screen.addnstr(height - 1, 0, " Up/Down: move | Enter: open or pick | Backspace: up | Esc: back to the form ".ljust(width), width - 1, curses.color_pair(1))
+        screen.addnstr(height - 1, 0, " Up/Down/PgUp/PgDn/Home/End: move | Enter: open or pick | Backspace: up | Esc: back to the form ".ljust(width), width - 1, curses.color_pair(1))
         screen.refresh()
         key = screen.get_wch()
         if key == "\x1b":
@@ -142,6 +206,14 @@ def register_org_with_sikt_pick_file(screen: "curses._CursesWindow", start: str)
             selected = max(0, selected - 1)
         elif key == curses.KEY_DOWN:
             selected = min(len(entries) - 1, selected + 1)
+        elif key == curses.KEY_PPAGE:
+            selected = max(0, selected - rows)
+        elif key == curses.KEY_NPAGE:
+            selected = min(len(entries) - 1, selected + rows)
+        elif key == curses.KEY_HOME:
+            selected = 0
+        elif key == curses.KEY_END:
+            selected = len(entries) - 1
         elif key in (curses.KEY_BACKSPACE, "\x7f", "\b"):
             directory = os.path.dirname(directory) or "/"
             selected = 0
@@ -171,6 +243,7 @@ class Form:
         self.value_width = 10
         self.host_gateway = feide_registration.feide_registration_discover_gateway()
         self.filled_gateway = ""
+        self.filled_netmask = ""
         self.flashed = ""
 
     def colours(self) -> None:
@@ -224,17 +297,28 @@ class Form:
             self.screen.addnstr(y, self.label_width + self.value_width, state, max(0, width - self.label_width - self.value_width - 1), curses.color_pair(3 if error else 4))
         field = self.fields[self.current]
         error = errors[field.key]
-        help_text = feide_registration.feide_registration_help(field) if not error else field.label + " " + error
-        help_lines = textwrap.wrap(help_text, max(10, width - 3))[:REGISTER_ORG_WITH_SIKT_HELP_ROWS] or [""]
+        # A fixed field shows its help in every state. Any other field
+        # shows the error in place of the help.
+        show_error = bool(error) and not field.fixed
+        help_text = error if show_error else feide_registration.feide_registration_help(field)
+        help_lines = register_org_with_sikt_wrap(help_text or "", max(10, width - 3))
+        if field.warning and not show_error:
+            help_lines.append([(field.warning, True)])
         help_y = height - 2 - REGISTER_ORG_WITH_SIKT_HELP_ROWS
-        for row, line in enumerate(help_lines):
-            self.screen.addnstr(help_y + row, 1, line, width - 2, curses.color_pair(3) if error else curses.A_DIM)
-        if field.warning and not error:
-            last = len(help_lines) - 1
-            if len(help_lines[last]) + 2 + len(field.warning) < width - 2:
-                self.screen.addnstr(help_y + last, 2 + len(help_lines[last]), field.warning, width - 3 - len(help_lines[last]), curses.color_pair(3) | curses.A_BOLD | curses.A_BLINK)
-            elif last + 1 < REGISTER_ORG_WITH_SIKT_HELP_ROWS:
-                self.screen.addnstr(help_y + last + 1, 1, field.warning, width - 2, curses.color_pair(3) | curses.A_BOLD | curses.A_BLINK)
+        for row, line in enumerate(help_lines[:REGISTER_ORG_WITH_SIKT_HELP_ROWS]):
+            warning = bool(field.warning) and not show_error and row == len(help_lines) - 1
+            x = 1
+            for piece, bold in line:
+                if x >= width - 1:
+                    break
+                if warning:
+                    attribute = curses.color_pair(3) | curses.A_BOLD | curses.A_BLINK
+                elif show_error:
+                    attribute = curses.color_pair(3)
+                else:
+                    attribute = curses.A_BOLD if bold else curses.A_DIM
+                self.screen.addnstr(help_y + row, x, piece, width - 1 - x, attribute)
+                x += len(piece)
         if self.message:
             self.screen.addnstr(height - 2, 1, self.message.ljust(width - 2), width - 2, curses.color_pair(3) | curses.A_BOLD)
         self.screen.addnstr(height - 1, 0, (" " + REGISTER_ORG_WITH_SIKT_KEYS + " ").ljust(width), width - 1, curses.color_pair(1))
@@ -250,7 +334,7 @@ class Form:
 
     def flash_field(self, index: int) -> None:
         """Takes the index of a field. Shows it in green for half a
-        second; only that field changes on the screen. Does nothing when
+        second. Only that field changes on the screen. Does nothing when
         the field is scrolled off the screen."""
         if not self.top <= index < self.top + self.rows:
             return
@@ -261,7 +345,7 @@ class Form:
     def read_key(self):
         """Returns the next key. Before that, when the SSH key field holds
         a valid key it has not flashed for yet, waits for the typing or
-        pasting to stop and flashes the field; this covers the key found
+        pasting to stop and flashes the field. This covers the key found
         at the start, the file picker, a typed path and a pasted key."""
         index = next(index for index, field in enumerate(self.fields) if field.kind == "sshkey")
         field = self.fields[index]
@@ -289,13 +373,20 @@ class Form:
 
     def edited(self, field: Field) -> None:
         """Runs after every change to a text field: an address with its
-        prefix fills the netmask, and the gateway of this host fills the
-        gateway field when it is in the subnet of the address and the
-        field is empty or still holds what was filled in before."""
+        prefix fills the netmask. The netmask is emptied again when the
+        prefix is gone and the netmask still holds what was filled in. The
+        gateway of this host fills the gateway field when it is in the
+        subnet of the address and the field is empty or still holds what
+        was filled in before."""
         if field.key == "ip":
+            netmask_field = self.field("netmask")
             netmask = feide_registration.feide_registration_netmask_from(field.value)
             if netmask is not None:
-                self.field("netmask").value = netmask
+                netmask_field.value = netmask
+                self.filled_netmask = netmask
+            elif self.filled_netmask and netmask_field.value.strip() == self.filled_netmask:
+                netmask_field.value = ""
+                self.filled_netmask = ""
         if field.key in ("ip", "netmask") and self.host_gateway:
             gateway = self.field("gateway")
             if gateway.value.strip() in ("", self.filled_gateway):
@@ -316,7 +407,7 @@ class Form:
             if field.kind == "toggle" and key in ("\n", curses.KEY_ENTER, curses.KEY_LEFT, curses.KEY_RIGHT):
                 field.value = "no" if field.value == "yes" else "yes"
             elif field.kind == "sshkey" and key in ("\n", curses.KEY_ENTER):
-                picked = register_org_with_sikt_pick_file(self.screen, os.getcwd())
+                picked = register_org_with_sikt_pick_file(self.screen, register_org_with_sikt_start(field.value))
                 if picked is not None:
                     field.value = picked
                     self.cursor = len(picked)
@@ -335,7 +426,7 @@ class Form:
                     return True
                 self.current = bad[0]
                 self.cursor = len(self.fields[self.current].value)
-                self.message = "%d value(s) missing or wrong; the first one is selected" % len(bad)
+                self.message = "%s found! Cursor moved to the first field found that has a problem." % ("1 error" if len(bad) == 1 else "%d errors" % len(bad))
             elif key == curses.KEY_RESIZE or field.kind == "toggle":
                 pass
             elif key == curses.KEY_LEFT:
@@ -372,7 +463,7 @@ def register_org_with_sikt_main() -> int:
     os.environ.setdefault("ESCDELAY", "25")
     done = curses.wrapper(lambda screen: Form(screen, fields).run())
     if not done:
-        print("%s: quit; nothing written" % sys.argv[0], file=sys.stderr)
+        print("Aborting, no file written", file=sys.stderr)
         return 1
     style = TerminalStyle(sys.stdout.isatty())
     values = feide_registration.feide_registration_values(fields)
@@ -395,9 +486,8 @@ def register_org_with_sikt_main() -> int:
     print()
     print(REGISTER_ORG_WITH_SIKT_RULE)
     print()
-    print(style.strong("DEAR USER: YOU RAN ME, CONGRATS, HERE IS WHAT TO DO NEXT:"))
+    print(feide_registration.feide_registration_opening(fields, style))
     print()
-    print("Registration email, written to %s:" % path)
     print(feide_registration.feide_registration_send_step(style))
     print()
     print("To: %s" % message["To"])
@@ -407,9 +497,9 @@ def register_org_with_sikt_main() -> int:
     print()
     print(REGISTER_ORG_WITH_SIKT_RULE)
     print()
-    print(feide_registration.feide_registration_instructions(values, style))
+    print(feide_registration.feide_registration_saved_step(path))
     print()
-    print(REGISTER_ORG_WITH_SIKT_RULE)
+    print(feide_registration.feide_registration_instructions(values, style))
     print()
     print(style.strong("To build the ISO, copy and paste the following command. Requires root where you will run it:"))
     print(feide_registration.feide_registration_build_command(values))
@@ -418,6 +508,8 @@ def register_org_with_sikt_main() -> int:
     print()
     print(style.strong("If you use libvirt, copy and paste the following command to create the VM:"))
     print(feide_registration.feide_registration_virt_install_command(values))
+    print()
+    print(feide_registration.feide_registration_boot_step())
     return 0
 
 

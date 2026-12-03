@@ -750,7 +750,7 @@ def feide_people_org_entry(config: Config) -> tuple[str, Entry]:
         "noreduorgnin": ["NO" + config["ORGANISASJONSNUMMER"]],
         "noreduorgacronym": [config["NOREDUORGACRONYM"]],
         "noreduorgschemaversion": [config["NOREDUORGSCHEMAVERSION"]],
-        "mail": config["ORG_MAIL"].split(),
+        "mail": config["ORG_MAIL"].replace(",", " ").split(),
     }
 
 

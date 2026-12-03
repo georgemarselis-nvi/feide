@@ -34,7 +34,7 @@
 #                              lookup and its menu
 #   --org-name <name>          NAVN, the legal name
 #   --ad-ou-dn <dn>            AD_OU_DN, the OU whose name is the acronym
-#   --org-mail <addresses>     ORG_MAIL, space separated
+#   --org-mail <addresses>     ORG_MAIL, comma separated
 #   --account-pattern <regex>  FEIDE_PEOPLE_ACCOUNT_PATTERN
 #   --affiliation <list>       EDUPERSONAFFILIATION, space separated
 #   --sikt-account <account>   SIKT_ACCOUNT
@@ -48,7 +48,7 @@
 #
 # Usage:
 #   sudo scripts/prefill_env.sh [options] [env-file]
-#   sudo scripts/prefill_env.sh --domain vetinst.no --org-mail ctlr@vetinst.no --account-pattern 'vi[0-9]{4}' --debug
+#   sudo scripts/prefill_env.sh --domain vetinst.no --org-mail ctlr@vetinst.no --account-pattern 'ab[0-9]{4}' --debug
 #
 # The env file defaults to /etc/feide/env. Runs as root only.
 #
@@ -68,14 +68,14 @@ prefill_env_usage() {
 	echo "  --organization <number>    ORGANISASJONSNUMMER, nine digits" >&2
 	echo "  --org-name <name>          NAVN" >&2
 	echo "  --ad-ou-dn <dn>            AD_OU_DN" >&2
-	echo "  --org-mail <addresses>     ORG_MAIL, space separated" >&2
+	echo "  --org-mail <addresses>     ORG_MAIL, comma separated" >&2
 	echo "  --account-pattern <regex>  FEIDE_PEOPLE_ACCOUNT_PATTERN" >&2
 	echo "  --affiliation <list>       EDUPERSONAFFILIATION, space separated" >&2
 	echo "  --sikt-account <account>   SIKT_ACCOUNT" >&2
 	echo "  --public-name <name>       LDAP_HOSTNAME, the public name of the proxy" >&2
 	echo "  --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true' (default 'false')" >&2
 	echo "  -h, --help                 print this and exit" >&2
-	echo "example: $0 --domain vetinst.no --org-mail ctlr@vetinst.no --account-pattern 'vi[0-9]{4}' /etc/feide/env" >&2
+	echo "example: $0 --domain vetinst.no --org-mail ctlr@vetinst.no --account-pattern 'ab[0-9]{4}' /etc/feide/env" >&2
 }
 
 prefill_env_log() {

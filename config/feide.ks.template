@@ -243,7 +243,7 @@ EOF
 set -eu
 source /etc/feide/env
 source /etc/feide/acme
-/usr/bin/certbot certonly --standalone --non-interactive --agree-tos --email "${ORG_MAIL%% *}" --server "$ACME_SERVER" --eab-kid "$ACME_EAB_KID" --eab-hmac-key "$ACME_EAB_HMAC_KEY" --domain "$LDAP_HOSTNAME" --pre-hook '/usr/bin/firewall-cmd --add-service=http' --post-hook '/usr/bin/firewall-cmd --remove-service=http' --deploy-hook /usr/local/sbin/feide_certificate_deploy
+/usr/bin/certbot certonly --standalone --non-interactive --agree-tos --email "${ORG_MAIL%%[, ]*}" --server "$ACME_SERVER" --eab-kid "$ACME_EAB_KID" --eab-hmac-key "$ACME_EAB_HMAC_KEY" --domain "$LDAP_HOSTNAME" --pre-hook '/usr/bin/firewall-cmd --add-service=http' --post-hook '/usr/bin/firewall-cmd --remove-service=http' --deploy-hook /usr/local/sbin/feide_certificate_deploy
 /usr/bin/rm -f /etc/feide/acme
 EOF
 /usr/bin/chmod 0755 /usr/local/sbin/feide_certificate /usr/local/sbin/feide_certificate_deploy

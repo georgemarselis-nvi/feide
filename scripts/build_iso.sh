@@ -119,11 +119,11 @@
 #                              the acronym. Without it orchestrator.sh
 #                              takes the one OU under the base DN
 #   --org-mail <addresses>     template only; FEIDE contact addresses
-#                              (ORG_MAIL), space separated. Without it
+#                              (ORG_MAIL), comma separated. Without it
 #                              orchestrator.sh stops at boot
 #   --account-pattern <regex>  template only; which account names are
 #                              people (FEIDE_PEOPLE_ACCOUNT_PATTERN), such
-#                              as vi[0-9]{4}. Without it orchestrator.sh
+#                              as ab[0-9]{4}. Without it orchestrator.sh
 #                              stops at boot
 #   --affiliation <list>       template only, optional; affiliations every
 #                              person gets, space separated; default
@@ -260,8 +260,8 @@ build_iso_usage() {
 	echo "  --organization <number>    template only, optional; organisation number, nine digits" >&2
 	echo "  --org-name <name>          template only, optional; legal name of the organisation" >&2
 	echo "  --ad-ou-dn <dn>            template only, optional; the OU whose name is the acronym" >&2
-	echo "  --org-mail <addresses>     template only; FEIDE contact addresses, space separated" >&2
-	echo "  --account-pattern <regex>  template only; which account names are people, such as vi[0-9]{4}" >&2
+	echo "  --org-mail <addresses>     template only; FEIDE contact addresses, comma separated" >&2
+	echo "  --account-pattern <regex>  template only; which account names are people, such as ab[0-9]{4}" >&2
 	echo "  --affiliation <list>       template only, optional; default \"member employee\"" >&2
 	echo "  --sikt-account <account>   template only, optional; default feide" >&2
 	echo "  --public-name <name>       template only, optional; public name of the proxy (default ldap.<domain>)" >&2

@@ -182,7 +182,7 @@ entrypoint_summary() {
 	for affiliation in $EDUPERSONAFFILIATION; do
 		entrypoint_show EDUPERSONAFFILIATION "$affiliation"
 	done
-	for addr in $ORG_MAIL; do
+	for addr in ${ORG_MAIL//,/ }; do
 		entrypoint_show ORG_MAIL "$addr"
 	done
 	for addr in $FEIDE_PEOPLE_SIKT_ADDRESSES; do

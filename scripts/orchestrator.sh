@@ -49,7 +49,7 @@
 #                           389, then StartTLS); ldaps when AD_SERVER
 #                           answers on 636, starttls otherwise
 #   ORG_MAIL                set by hand; the organisation's FEIDE
-#                           contact addresses, space separated
+#                           contact addresses, comma separated
 #   EDUPERSONAFFILIATION    the affiliations every person gets, space
 #                           separated; defaults to "member employee" if
 #                           absent
