@@ -35,14 +35,17 @@
 #   import feide_registration
 #   fields = feide_registration.feide_registration_fields()
 #   ... the front end fills field.value for each field ...
-#   errors = {field.key: feide_registration.feide_registration_error(field) for field in fields}
+#   errors = feide_registration.feide_registration_errors(fields)
 #   values = feide_registration.feide_registration_values(fields)
 #   key = feide_registration.feide_registration_pasted_key(values)
 #   ... when key is not None, the front end writes it to a file and sets
 #       values["sshkey_file"] to its path; otherwise:
 #   values["sshkey_file"] = feide_registration.feide_registration_key_path(values)
+#   ... when values["acme_eab_hmac"] is not empty, the front end writes it
+#       to a file only its owner reads and sets values["acme_eab_hmac_file"]
 #   message = feide_registration.feide_registration_email(values)
-#   steps = feide_registration.feide_registration_instructions(values, eml_path, style)
+#   first = feide_registration.feide_registration_send_step(style)
+#   steps = feide_registration.feide_registration_instructions(values, style)
 #   build = feide_registration.feide_registration_build_command(values)
 #   roll = feide_registration.feide_registration_virt_install_command(values)
 
@@ -61,6 +64,10 @@ FEIDE_REGISTRATION_DIR = os.path.dirname(os.path.realpath(__file__))
 FEIDE_REGISTRATION_SIKT_TO = "kontakt@sikt.no"
 FEIDE_REGISTRATION_SUBJECT = "[feide-in-a-box] New org registration"
 FEIDE_REGISTRATION_DEFAULT_RELEASE = "9.8"
+FEIDE_REGISTRATION_MINIMUM_MINOR = 8
+# The account build_iso.sh installs the SSH key for.
+FEIDE_REGISTRATION_SSH_ACCOUNT = "alma"
+FEIDE_REGISTRATION_ACME_KEYS = ("acme_server", "acme_eab_kid", "acme_eab_hmac")
 FEIDE_REGISTRATION_ISO_DIR = "/var/lib/libvirt/iso"
 FEIDE_REGISTRATION_KEY_TYPES = ("ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com")
 FEIDE_REGISTRATION_EXAMPLE_PUBLIC = "203.0.113.10"
@@ -69,9 +76,11 @@ Validator = Callable[[str], Optional[str]]
 
 
 class Field:
-    """One value of the form. kind is "text", "toggle" (yes or no) or
-    "sshkey" (a key file or a pasted key). warning is shown next to the
-    help in red, when the front end can."""
+    """One value of the form. kind is "text", "toggle" (yes or no),
+    "sshkey" (a key file or a pasted key) or "secret" (a front end shows
+    it masked). help_text may hold {value}, which stands for the value of
+    the field. warning is shown next to the help in red, when the front
+    end can."""
 
     def __init__(self, key: str, label: str, value: str, required: bool, help_text: str, check: Optional[Validator] = None, kind: str = "text", warning: str = "") -> None:
         self.key = key
@@ -172,6 +181,17 @@ def feide_registration_discover_nameservers() -> List[str]:
     return servers
 
 
+def feide_registration_discover_gateway() -> str:
+    """Returns the IPv4 default gateway of this host from "ip route show
+    default", or an empty string when it has none."""
+    out = feide_registration_run(["/usr/sbin/ip", "-4", "route", "show", "default"])
+    for line in (out or "").splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[0] == "default" and parts[1] == "via" and feide_registration_check_ipv4(parts[2]) is None:
+            return parts[2]
+    return ""
+
+
 def feide_registration_discover_release() -> str:
     """Returns the AlmaLinux release of this host, such as 9.8, or the
     default when this host is not AlmaLinux 9."""
@@ -260,6 +280,12 @@ def feide_registration_key_found(value: str) -> bool:
 FEIDE_REGISTRATION_HOSTNAME = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+"
 
 
+def feide_registration_check_name(value: str) -> Optional[str]:
+    if len(value) < 2 or not any(character.isalpha() for character in value) or not value.isprintable():
+        return "must be the legal name of the organisation"
+    return None
+
+
 def feide_registration_check_hostname(value: str) -> Optional[str]:
     if not re.fullmatch(FEIDE_REGISTRATION_HOSTNAME, value):
         return "must be a full host name in lower case, such as feide.example.no"
@@ -339,6 +365,20 @@ def feide_registration_check_sshkey(value: str) -> Optional[str]:
 def feide_registration_check_release(value: str) -> Optional[str]:
     if not re.fullmatch(r"9\.[0-9]+", value):
         return "must look like 9.8"
+    if int(value.split(".")[1]) < FEIDE_REGISTRATION_MINIMUM_MINOR:
+        return "must be 9.%d or later" % FEIDE_REGISTRATION_MINIMUM_MINOR
+    return None
+
+
+def feide_registration_check_acme_url(value: str) -> Optional[str]:
+    if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?", value):
+        return "must be an https URL, such as https://acme.example.com/directory"
+    return None
+
+
+def feide_registration_check_eab(value: str) -> Optional[str]:
+    if not re.fullmatch(r"[A-Za-z0-9+/_=.-]+", value):
+        return "must be the value your certificate authority gave you: letters, digits and + / _ = . -"
     return None
 
 
@@ -373,24 +413,27 @@ def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) 
     say("Looking up the domain controllers...")
     dcs = feide_registration_discover_dcs(domain)
     return [
-        Field("name", "Organisation name", name, True, "Legal name, as in Brønnøysundregisteret"),
+        Field("name", "Organisation name", name, True, "Legal name, as in Brønnøysundregisteret", feide_registration_check_name),
         Field("orgnr", "Organisation number", orgnr, True, "Nine digits, from Brønnøysundregisteret", feide_registration_check_orgnr),
         Field("domain", "Domain", domain, True, "Domain of the organisation and of Active Directory, such as example.no", feide_registration_check_hostname),
         Field("org_mail", "FEIDE contact addresses", "", True, "Where Sikt and FEIDE users reach the organisation; space separated", feide_registration_check_mail),
-        Field("account_pattern", "People account pattern", "", True, "Regular expression every person's sAMAccountName matches, such as ab[0-9]{4}; with no naming rule (such as first.last), enter .* and list the service accounts in the ignore file", feide_registration_check_regex),
-        Field("ldap_hostname", "Public name of the proxy", "ldap." + domain if domain else "", True, "The name Sikt connects to on 636; needs a DNS record and a public certificate", feide_registration_check_hostname),
+        Field("account_pattern", "People account pattern", ".*", True, "Regular expression that every person's account name matches. The pattern .* matches every account name, so every enabled account becomes a FEIDE user unless the ignore file leaves it out. A pattern such as vi[0-9]{4} matches only names such as vi2158", feide_registration_check_regex),
+        Field("ldap_hostname", "Public name of the proxy", "feide." + domain if domain else "", True, "The name Sikt connects to on port 636. Sikt insists on LDAPS and does not accept StartTLS", feide_registration_check_hostname),
+        Field("acme_server", "ACME directory URL", "", False, "Optional; from your certificate authority. With the two EAB values, certbot requests the certificate of the public name. Fill in all three or none", feide_registration_check_acme_url),
+        Field("acme_eab_kid", "EAB key ID", "", False, "Optional; the External Account Binding key ID from your certificate authority. Fill in all three or none", feide_registration_check_eab),
+        Field("acme_eab_hmac", "EAB HMAC key", "", False, "Optional; the External Account Binding HMAC key from your certificate authority. Never written to the email. Fill in all three or none", feide_registration_check_eab, "secret"),
         Field("hostname", "Host name of the VM", "feide." + domain if domain else "", True, "Full host name of the FEIDE host", feide_registration_check_hostname),
         Field("ip", "IPv4 address of the VM", "", True, "Static address of the FEIDE host; with its prefix (10.10.71.32/24) the netmask is filled in", feide_registration_check_ipv4_or_cidr),
         Field("netmask", "Netmask", "", True, "Such as 255.255.255.0", feide_registration_check_netmask),
-        Field("gateway", "Gateway", "", True, "Default gateway of the FEIDE host", feide_registration_check_ipv4),
+        Field("gateway", "Gateway", "", True, "Default gateway of the FEIDE host; filled in with the gateway of this host when it is in the subnet of the VM", feide_registration_check_ipv4),
         Field("nameservers", "DNS servers", ",".join(feide_registration_discover_nameservers()), True, "IPv4 addresses separated by commas; from /etc/resolv.conf of this host", feide_registration_check_ipv4_list),
         Field("ntp", "NTP servers", ",".join(dcs[:2]), False, "Separated by commas; the domain controllers found in DNS", feide_registration_check_hosts),
-        Field("sshkey", "SSH public key", feide_registration_discover_sshkey(), True, "Key file or the key itself, for the alma user; ssh-ed25519 keys are preferred. Enter: pick a file", feide_registration_check_sshkey, "sshkey"),
+        Field("sshkey", "SSH public key", feide_registration_discover_sshkey(), True, "Key file or the key itself, for the %s user; ssh-ed25519 keys are preferred. Enter: pick a file" % FEIDE_REGISTRATION_SSH_ACCOUNT, feide_registration_check_sshkey, "sshkey"),
         Field("join_user", "AD join user", "", True, "Account allowed to join computers to Active Directory; the installer asks for its password", feide_registration_check_account),
         Field("sikt_account", "Sikt account in AD", "feide", True, "The AD account Sikt logs in with", feide_registration_check_account),
-        Field("add_rc4", "Join user has only RC4 keys", "no", True, "Space or Left/Right: switch; yes when the join user has no AES keys in Active Directory", feide_registration_check_yes_no, "toggle"),
-        Field("release", "AlmaLinux release", feide_registration_discover_release(), True, "Release the ISO is built from, such as 9.8", feide_registration_check_release),
-        Field("debug", "Debug build", "no", True, "Space or Left/Right: switch; yes answers any address and uses a throwaway AD CA.", feide_registration_check_yes_no, "toggle", "NEVER USE IN PRODUCTION"),
+        Field("add_rc4", "Join user has only weak RC4 keys", "no", True, "Enter or Left/Right: switch; yes when the join user has no AES keys in Active Directory", feide_registration_check_yes_no, "toggle"),
+        Field("release", "AlmaLinux release", feide_registration_discover_release(), True, "The ISO is built from AlmaLinux {value}. Currently we are supporting AlmaLinux minimum 9.%d but the last upgrade will get you the latest" % FEIDE_REGISTRATION_MINIMUM_MINOR, feide_registration_check_release),
+        Field("debug", "Debug build", "no", True, "Enter or Left/Right: switch; yes answers any address and not just Sikt. Also, it makes a throw-away certificate for itself.", feide_registration_check_yes_no, "toggle", "NEVER USE IN PRODUCTION"),
     ]
 
 
@@ -401,6 +444,48 @@ def feide_registration_error(field: Field) -> Optional[str]:
         return "is required" if field.required else None
     if field.check is not None:
         return field.check(value)
+    return None
+
+
+def feide_registration_errors(fields: List[Field]) -> Dict[str, Optional[str]]:
+    """Takes the fields; returns what is wrong with each value, by key,
+    None for a good one. On top of the check of each field: the three
+    certificate fields go together, so with one filled in, an empty one
+    is an error."""
+    errors = {field.key: feide_registration_error(field) for field in fields}
+    acme = [field for field in fields if field.key in FEIDE_REGISTRATION_ACME_KEYS]
+    if any(field.value.strip() for field in acme):
+        for field in acme:
+            if not field.value.strip():
+                errors[field.key] = "is required when another certificate field is filled in"
+    return errors
+
+
+def feide_registration_validated(field: Field) -> bool:
+    """Takes a field; returns True when it has a value and a check, and
+    the value passes the check."""
+    return bool(field.value.strip()) and field.check is not None and field.check(field.value.strip()) is None
+
+
+def feide_registration_help(field: Field) -> str:
+    """Takes a field; returns its help, with {value} replaced by the value
+    of the field."""
+    return field.help_text.replace("{value}", field.value.strip())
+
+
+def feide_registration_gateway_for(address: str, netmask: str, gateway: str) -> Optional[str]:
+    """Takes the value of the IP field, of the netmask field and a
+    gateway; returns the gateway when it is inside the subnet of the
+    address, or None."""
+    try:
+        if "/" in address:
+            network = ipaddress.IPv4Interface(address.strip()).network
+        else:
+            network = ipaddress.IPv4Interface("%s/%s" % (address.strip(), netmask.strip())).network
+        if ipaddress.IPv4Address(gateway) in network and gateway != address.split("/", 1)[0].strip():
+            return gateway
+    except ValueError:
+        pass
     return None
 
 
@@ -447,6 +532,13 @@ def feide_registration_key_file_name(values: Dict[str, str]) -> str:
     return "feide_sshkey_%s.pub" % values["domain"]
 
 
+def feide_registration_hmac_file_name(values: Dict[str, str]) -> str:
+    """Takes the form values; returns the file name for the EAB HMAC
+    key, which a front end writes readable by its owner only and names in
+    values["acme_eab_hmac_file"]."""
+    return "feide_eab_hmac_%s.key" % values["domain"]
+
+
 def feide_registration_eml_file_name(values: Dict[str, str]) -> str:
     """Takes the form values; returns the file name for the email."""
     return "feide_registration_%s.eml" % values["domain"]
@@ -457,8 +549,9 @@ def feide_registration_iso(values: Dict[str, str]) -> str:
 
 
 def feide_registration_build_command(values: Dict[str, str]) -> str:
-    """Takes the form values, with sshkey_file set; returns the
-    build_iso.sh command on one line."""
+    """Takes the form values, with sshkey_file set, and acme_eab_hmac_file
+    when the certificate fields are filled in; returns the build_iso.sh
+    command on one line."""
     args = ["sudo", "scripts/build_iso.sh",
             "--release", values["release"],
             "--kickstart", "config/feide.ks.template",
@@ -473,7 +566,14 @@ def feide_registration_build_command(values: Dict[str, str]) -> str:
     args += ["--join-domain", values["domain"], "--join-user", values["join_user"]]
     if values["add_rc4"] == "yes":
         args.append("--add-rc4")
-    args += ["--org-mail", values["org_mail"], "--account-pattern", values["account_pattern"]]
+    args += ["--org-mail", values["org_mail"], "--account-pattern", values["account_pattern"], "--public-name", values["ldap_hostname"]]
+    if values.get("acme_server"):
+        args += ["--acme-server", values["acme_server"], "--acme-eab-kid", values["acme_eab_kid"]]
+        # The key file keeps the HMAC key off the command line.
+        if values.get("acme_eab_hmac_file"):
+            args += ["--acme-eab-hmac-key-file", values["acme_eab_hmac_file"]]
+        else:
+            args += ["--acme-eab-hmac-key", values["acme_eab_hmac"]]
     if values["sikt_account"] != "feide":
         args += ["--sikt-account", values["sikt_account"]]
     if values["debug"] == "yes":
@@ -506,36 +606,41 @@ def feide_registration_base_dn(domain: str) -> str:
     return ",".join("dc=" + label for label in domain.split("."))
 
 
-def feide_registration_instructions(values: Dict[str, str], eml: str, style: Optional[Style] = None) -> str:
-    """Takes the form values, the path of the .eml file and a Style;
-    returns what the operator does next. The build_iso.sh and virt-install
-    commands are not in it: a front end shows them last, on their own."""
+def feide_registration_send_step(style: Optional[Style] = None) -> str:
+    """Takes a Style; returns step 1, sending the email, which a front end
+    shows with the email."""
     style = style or Style()
-    base_dn_upper = ",".join("DC=" + label for label in values["domain"].split("."))
+    lines = [
+        "%s Send this registration email to %s" % (style.number("1."), FEIDE_REGISTRATION_SIKT_TO),
+        "   Do not email them the password. When they get back to you, communicate a secure way of exchanging the password",
+    ]
+    return "\n".join(lines)
+
+
+def feide_registration_instructions(values: Dict[str, str], style: Optional[Style] = None) -> str:
+    """Takes the form values and a Style; returns what the operator does
+    after sending the email, from step 2 on. The build_iso.sh and
+    virt-install commands are not in it: a front end shows them last, on
+    their own."""
+    style = style or Style()
     public = values["ldap_hostname"]
     addresses = feide_registration_discover_sikt_addresses()
     ipv4 = [address for address in addresses if ":" not in address]
     ipv6 = [address for address in addresses if ":" in address]
+    if values.get("acme_eab_hmac"):
+        certificates = "We have tried to automate the certificates with the HMAC you provided. If this does not work, you will have to go in using SSH in account %s and apply the certificates" % FEIDE_REGISTRATION_SSH_ACCOUNT
+    else:
+        certificates = "You provided no HMAC, so the certificates are not automated. You will have to go in using SSH in account %s and apply the certificates" % FEIDE_REGISTRATION_SSH_ACCOUNT
     lines = [
-        style.strong("Next steps"),
+        style.strong("After you send the email, here are the next steps to follow:"),
         "",
-        "%s Send the registration email to %s: open %s in a mail client, or copy it from above." % (style.number("1."), FEIDE_REGISTRATION_SIKT_TO, eml),
-        "   Send the password of the %s account to Sikt separately, never in the email." % style.account(values["sikt_account"]),
+        "%s Create the account %s in Active Directory." % (style.number("2."), style.account(values["sikt_account"])),
+        "   Give the domain controllers certificates with keys of 2048 bits or more. AlmaLinux 9 refuses weaker keys. If the key is weak, the connection will fail with \"EE certificate key too weak\".",
         "",
-        "%s In Active Directory:" % style.number("2."),
-        "   - create the account %s in the OU that holds your staff accounts, such as OU=Staff,%s; FEIDE-in-a-box finds the right OU by looking for this account" % (style.account(values["sikt_account"]), base_dn_upper),
-        "   - give the domain controllers certificates with keys of 2048 bits or more: AlmaLinux 9, like Red Hat Enterprise Linux 9, refuses RSA keys under 2048 bits in its default crypto policy, and the connection fails with \"EE certificate key too weak\"",
-        "",
-        "%s In DNS and the firewall:" % style.number("3."),
-        "   - in public DNS, create an A record for %s with the public IPv4 address that your firewall forwards to port 636 on the FEIDE host (%s). Example, with %s standing for your public address:" % (public, values["ip"], FEIDE_REGISTRATION_EXAMPLE_PUBLIC),
-        "",
+        "%s DNS and the firewall:" % style.number("3."),
+        "   - in your public-facing DNS, create an A record for %s with the public IPv4 address that you have chosen." % public,
+        "     Example:",
         "       %s.  3600  IN  A  %s" % (public, FEIDE_REGISTRATION_EXAMPLE_PUBLIC),
-        "",
-        "   - forward %s:636 to %s:636, from the Sikt addresses only" % (FEIDE_REGISTRATION_EXAMPLE_PUBLIC, values["ip"]),
-        "   - check the record from outside your network:",
-        "",
-        "       dig +short %s" % public,
-        "",
         "   - let the Sikt addresses reach port 636:",
         "       IPv4:",
     ]
@@ -544,23 +649,11 @@ def feide_registration_instructions(values: Dict[str, str], eml: str, style: Opt
     lines += ["         " + address for address in ipv6]
     lines += [
         "",
-        "%s We printed the command you can use to build the iso at the bottom of this message. Use the command inside the root of the feide repository on the build host to build the iso" % style.number("4."),
+        "%s %s" % (style.number("4."), certificates),
         "",
-        "%s Use your preferred virtualization method to boot the iso and install feide-in-a-box. Since this is your first time using the software, you will have to remain at the console to enter the join password. Once you are more familiar, you will be able to automate this part, as well" % style.number("5."),
+        "%s We printed the command you can use to build the iso at the bottom of this message. Use the command inside the root of the feide repository on the build host to build the iso" % style.number("5."),
         "",
-        "%s On the FEIDE host:" % style.number("6."),
-        "   - put the CA certificate of your domain controllers in place:",
-        "",
-        "       sudo install -o root -g root -m 0644 ad-ca.crt /etc/pki/tls/certs/ad-ca.crt",
-        "",
-        "   - put a public certificate for %s, with its chain, and its key in place:" % public,
-        "",
-        "       sudo install -o root -g root -m 0644 feide.crt /etc/pki/tls/certs/feide.crt",
-        "       sudo install -o ldap -g ldap -m 0400 feide.key /etc/pki/tls/private/feide.key",
-        "",
-        "   - restart the proxy:",
-        "",
-        "       sudo systemctl restart feide-orchestrator feide-start",
+        "Use your preferred virtualization method to boot the iso and install feide-in-a-box. Since this is your first time using the software, you will have to remain at the console to enter the join password. Once you are more familiar, you will be able to automate this part, as well",
     ]
     return "\n".join(lines)
 
@@ -569,8 +662,8 @@ def feide_registration_email(values: Dict[str, str]) -> email.message.EmailMessa
     """Takes the form values; returns the registration email to Sikt, with
     what Sikt asks of a host organisation (ticket #551520): the LDAPS
     server, the search base, the bind DN of the system user, the
-    organisation and a contact. The password of the system user is never
-    in it."""
+    organisation and a contact. The password of the system user and the
+    certificate values (ACME, EAB) are never in it."""
     base_dn = feide_registration_base_dn(values["domain"])
     message = email.message.EmailMessage()
     message["To"] = FEIDE_REGISTRATION_SIKT_TO
@@ -580,12 +673,14 @@ def feide_registration_email(values: Dict[str, str]) -> email.message.EmailMessa
     body = "\n".join([
         "Hey,",
         "",
-        "%s would like to register as a FEIDE host organisation, using FEIDE-in-a-box as its LDAP server." % values["name"],
+        "%s would like to register as a FEIDE host organisation." % values["name"],
+        "",
+        "Here are the details you requested",
         "",
         "Organisation name:       %s" % values["name"],
         "Organisation number:     %s" % values["orgnr"],
         "LDAPS server:            %s, port 636" % values["ldap_hostname"],
-        "Search base:             %s (subtree)" % base_dn,
+        "Search base:             %s" % base_dn,
         "Bind DN:                 uid=%s,ou=people,%s" % (values["sikt_account"], base_dn),
         "Password:                sent to you separately",
         "Contact addresses:       %s" % values["org_mail"],

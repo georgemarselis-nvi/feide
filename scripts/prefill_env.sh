@@ -38,6 +38,8 @@
 #   --account-pattern <regex>  FEIDE_PEOPLE_ACCOUNT_PATTERN
 #   --affiliation <list>       EDUPERSONAFFILIATION, space separated
 #   --sikt-account <account>   SIKT_ACCOUNT
+#   --public-name <name>       LDAP_HOSTNAME, the public name of the proxy,
+#                              the one Sikt connects to
 #   --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true': the
 #                              proxy answers requests from any address.
 #                              Without --debug it is written as 'false'
@@ -70,6 +72,7 @@ prefill_env_usage() {
 	echo "  --account-pattern <regex>  FEIDE_PEOPLE_ACCOUNT_PATTERN" >&2
 	echo "  --affiliation <list>       EDUPERSONAFFILIATION, space separated" >&2
 	echo "  --sikt-account <account>   SIKT_ACCOUNT" >&2
+	echo "  --public-name <name>       LDAP_HOSTNAME, the public name of the proxy" >&2
 	echo "  --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true' (default 'false')" >&2
 	echo "  -h, --help                 print this and exit" >&2
 	echo "example: $0 --domain vetinst.no --org-mail ctlr@vetinst.no --account-pattern 'vi[0-9]{4}' /etc/feide/env" >&2
@@ -91,6 +94,7 @@ prefill_env_name() {
 		--account-pattern) echo FEIDE_PEOPLE_ACCOUNT_PATTERN ;;
 		--affiliation) echo EDUPERSONAFFILIATION ;;
 		--sikt-account) echo SIKT_ACCOUNT ;;
+		--public-name) echo LDAP_HOSTNAME ;;
 		*) return 1 ;;
 	esac
 }
@@ -108,6 +112,12 @@ prefill_env_check() {
 		ORGANISASJONSNUMMER)
 			if [[ ! "$2" =~ ^[0-9]{9}$ ]]; then
 				prefill_env_log "--organization must be nine digits, got '$2'"
+				return 1
+			fi
+			;;
+		LDAP_HOSTNAME)
+			if [[ ! "$2" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
+				prefill_env_log "--public-name must be a full host name in lower case, such as feide.example.no, got '$2'"
 				return 1
 			fi
 			;;

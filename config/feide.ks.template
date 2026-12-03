@@ -18,8 +18,14 @@
 #                  when not given
 #   @PREFILL@      the values for /etc/feide/env from --join-domain,
 #                  --organization, --org-name, --ad-ou-dn, --org-mail,
-#                  --account-pattern, --affiliation, --sikt-account and
-#                  --debug, as arguments of scripts/prefill_env.sh
+#                  --account-pattern, --affiliation, --sikt-account,
+#                  --public-name and --debug, as arguments of
+#                  scripts/prefill_env.sh
+#   @ACMESERVER@, @ACMEEABKID@, @ACMEEABHMACKEY@
+#                  from --acme-server, --acme-eab-kid and
+#                  --acme-eab-hmac-key, optional, all three or none; with
+#                  them certbot requests the certificate of the public
+#                  name at first boot
 #   @DEBUG@        yes with --debug, no without
 # Build the ISO (this template goes inside it, filled in):
 # sudo scripts/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no --org-mail feide@example.no --account-pattern 'ab[0-9]{4}'
@@ -202,6 +208,63 @@ EOF
 /opt/feide/scripts/prefill_env.sh @PREFILL@ /etc/feide/env
 
 #
+# LDAPS certificate from the certificate authority, with certbot (ACME
+# with External Account Binding). Only with --acme-server, --acme-eab-kid
+# and --acme-eab-hmac-key: they go into /etc/feide/acme, which only root
+# reads, and feide-certificate.service runs certbot at first boot, after
+# orchestrator.sh has set LDAP_HOSTNAME and before the container starts.
+# certbot answers the HTTP-01 challenge itself on port 80, which it opens
+# in firewalld for the length of the request. The deploy hook puts the
+# certificate and its key where the container reads them and restarts the
+# container; certbot-renew.timer renews it. /etc/feide/acme is removed
+# once the certificate is issued. When the request fails the host keeps
+# the self-signed certificate above: read why with
+# journalctl -u feide-certificate, fix it and run
+# systemctl start feide-certificate.service, or put a certificate in
+# place by hand.
+if [[ -n '@ACMESERVER@' ]]; then
+	(umask 077; printf "ACME_SERVER='%s'\nACME_EAB_KID='%s'\nACME_EAB_HMAC_KEY='%s'\n" '@ACMESERVER@' '@ACMEEABKID@' '@ACMEEABHMACKEY@' > /etc/feide/acme)
+fi
+
+/usr/bin/cat > /usr/local/sbin/feide_certificate_deploy << 'EOF'
+#!/usr/bin/bash
+# Deploy hook of certbot: runs after every issued or renewed certificate,
+# with its directory in RENEWED_LINEAGE.
+set -eu
+/usr/bin/install -o root -g root -m 0644 "$RENEWED_LINEAGE/fullchain.pem" /etc/pki/tls/certs/feide.crt
+/usr/bin/install -o ldap -g ldap -m 0400 "$RENEWED_LINEAGE/privkey.pem" /etc/pki/tls/private/feide.key
+/usr/bin/systemctl --no-block try-restart feide-start.service
+EOF
+
+/usr/bin/cat > /usr/local/sbin/feide_certificate << 'EOF'
+#!/usr/bin/bash
+# Requests the LDAPS certificate of LDAP_HOSTNAME with the values in
+# /etc/feide/acme, then removes that file.
+set -eu
+source /etc/feide/env
+source /etc/feide/acme
+/usr/bin/certbot certonly --standalone --non-interactive --agree-tos --email "${ORG_MAIL%% *}" --server "$ACME_SERVER" --eab-kid "$ACME_EAB_KID" --eab-hmac-key "$ACME_EAB_HMAC_KEY" --domain "$LDAP_HOSTNAME" --pre-hook '/usr/bin/firewall-cmd --add-service=http' --post-hook '/usr/bin/firewall-cmd --remove-service=http' --deploy-hook /usr/local/sbin/feide_certificate_deploy
+/usr/bin/rm -f /etc/feide/acme
+EOF
+/usr/bin/chmod 0755 /usr/local/sbin/feide_certificate /usr/local/sbin/feide_certificate_deploy
+
+/usr/bin/cat > /etc/systemd/system/feide-certificate.service << 'EOF'
+[Unit]
+Description=Request the LDAPS certificate of the FEIDE proxy
+Wants=network-online.target
+After=network-online.target firewalld.service feide-orchestrator.service
+Before=feide-start.service
+ConditionPathExists=/etc/feide/acme
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/feide_certificate
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+#
 # --debug only: a throwaway self-signed CA certificate in place of the AD
 # CA, so the container starts. TLS to AD fails against it; replace it with
 # the real CA certificate and restart feide-start.service.
@@ -274,7 +337,7 @@ ExecStop=/usr/bin/docker compose down
 WantedBy=multi-user.target
 EOF
 
-/usr/bin/systemctl enable feide-build.service feide-orchestrator.service feide-start.service
+/usr/bin/systemctl enable feide-build.service feide-orchestrator.service feide-certificate.service feide-start.service
 
 #
 # Journal forwarding, off by default. Everything on this host, slapd and
@@ -299,8 +362,11 @@ EOF
 # The Last Upgrade
 /usr/bin/dnf upgrade -y --refresh
 
-# install epel-release packages that could not be installed before the repo was configured
-/usr/bin/dnf install -y etckeeper fail2ban fail2ban-firewalld
+# install epel-release packages that could not be installed before the repo was configured;
+# certbot is for feide-certificate.service
+/usr/bin/dnf install -y etckeeper fail2ban fail2ban-firewalld certbot
+# certbot renews the certificates it issued; with none it does nothing
+/usr/bin/systemctl enable certbot-renew.timer
 
 # fail2ban: enables no jail by default; turn on the sshd jail.
 # fail2ban-firewalld makes the bans go through firewalld.

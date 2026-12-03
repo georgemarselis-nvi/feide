@@ -45,7 +45,9 @@
 #   7. fills in the kickstart template when the kickstart has @NAME@
 #      values (config/feide.ks.template), so the repository holds no host
 #      names, addresses or keys; the values for /etc/feide/env go on the
-#      prefill_env.sh line of %post
+#      prefill_env.sh line of %post, and the values for certbot
+#      (--acme-server, --acme-eab-kid, --acme-eab-hmac-key) go into
+#      /etc/feide/acme on the host
 #   8. adds the kickstart with mkksiso, which also points the boot menu at
 #      it (inst.ks=hd:LABEL=...) and rewrites the MD5 sum of the ISO
 #
@@ -128,6 +130,33 @@
 #                              "member employee"
 #   --sikt-account <account>   template only, optional; the AD account Sikt
 #                              logs in with; default feide
+#   --public-name <name>       template only, optional; the public name of
+#                              the proxy, the one Sikt connects to
+#                              (LDAP_HOSTNAME), such as feide.example.no.
+#                              Without it orchestrator.sh takes
+#                              ldap.<domain>
+#   --acme-server <url>        template only, optional; https URL of the
+#                              ACME directory of the certificate authority.
+#                              Give it with --acme-eab-kid and
+#                              --acme-eab-hmac-key, all three or none. With
+#                              them the host runs certbot at first boot
+#                              (feide-certificate.service) and requests the
+#                              certificate of the public name, puts it in
+#                              place for the proxy and renews it. Without
+#                              them the host keeps its self-signed test
+#                              certificate until one is put in place by hand
+#   --acme-eab-kid <id>        template only, optional; the External Account
+#                              Binding key ID from the certificate authority
+#   --acme-eab-hmac-key <key>  template only, optional; the External Account
+#                              Binding HMAC key. It then sits in plain text
+#                              in the ISO, readable by anyone who has the
+#                              ISO; the host removes its own copy once the
+#                              certificate is issued
+#   --acme-eab-hmac-key-file <file>
+#                              template only, optional; a file whose first
+#                              line is the HMAC key, in place of
+#                              --acme-eab-hmac-key, so the key is on no
+#                              command line
 #   --debug                    template only, optional; the host gets
 #                              DISABLE_SIKT_ADDRESS_CHECKING='true' (any
 #                              address may query the proxy) and a throwaway
@@ -138,7 +167,9 @@
 #                              --debug the value is 'false' and
 #                              feide-start waits for the real CA
 #   The values above, and --join-domain as DOMAIN, are written to
-#   /etc/feide/env by scripts/prefill_env.sh in %post
+#   /etc/feide/env by scripts/prefill_env.sh in %post, except the three
+#   --acme values, which go into /etc/feide/acme (root only): the
+#   container reads /etc/feide/env and has no use for them
 #   --add-rc4                  optional; lets Kerberos use RC4, for a join
 #                              user that has no AES keys in Active
 #                              Directory (the password check then fails
@@ -204,6 +235,11 @@ BUILD_ISO_REPO_DEFAULT="https://github.com/georgemarselis-nvi/feide"
 # pairs; --debug sets BUILD_ISO_DEBUG to "yes".
 BUILD_ISO_PREFILL=()
 BUILD_ISO_DEBUG=""
+# Values for certbot from --acme-server, --acme-eab-kid and
+# --acme-eab-hmac-key; all three empty leaves certbot unused.
+BUILD_ISO_ACME_SERVER=""
+BUILD_ISO_ACME_EAB_KID=""
+BUILD_ISO_ACME_EAB_HMAC_KEY=""
 
 build_iso_usage() {
 	echo "usage: $0 -r <release> -k <kickstart> [options]" >&2
@@ -228,6 +264,11 @@ build_iso_usage() {
 	echo "  --account-pattern <regex>  template only; which account names are people, such as vi[0-9]{4}" >&2
 	echo "  --affiliation <list>       template only, optional; default \"member employee\"" >&2
 	echo "  --sikt-account <account>   template only, optional; default feide" >&2
+	echo "  --public-name <name>       template only, optional; public name of the proxy (default ldap.<domain>)" >&2
+	echo "  --acme-server <url>        template only, optional; ACME directory URL, with the two --acme-eab options" >&2
+	echo "  --acme-eab-kid <id>        template only, optional; External Account Binding key ID" >&2
+	echo "  --acme-eab-hmac-key <key>  template only, optional; External Account Binding HMAC key (plain text in the ISO)" >&2
+	echo "  --acme-eab-hmac-key-file <file>  template only, optional; file holding the HMAC key, in place of --acme-eab-hmac-key" >&2
 	echo "  --debug                    template only, optional; DISABLE_SIKT_ADDRESS_CHECKING='true' and a throwaway AD CA" >&2
 	echo "  --add-rc4                  optional; lets Kerberos use RC4 for a join user with no AES keys in AD" >&2
 	echo "  -h, --help                 print this and exit" >&2
@@ -570,7 +611,9 @@ build_iso_is_template() {
 # servers, the NTP servers separated by commas (may be empty), the
 # repository URL (may be empty, then BUILD_ISO_REPO_DEFAULT) and then the
 # public key files. Reads BUILD_ISO_PREFILL and BUILD_ISO_DEBUG for the
-# @PREFILL@ and @DEBUG@ values. Prints the path of the kickstart
+# @PREFILL@ and @DEBUG@ values, and BUILD_ISO_ACME_SERVER,
+# BUILD_ISO_ACME_EAB_KID and BUILD_ISO_ACME_EAB_HMAC_KEY for @ACMESERVER@,
+# @ACMEEABKID@ and @ACMEEABHMACKEY@. Prints the path of the kickstart
 # to use: the original when it is not a template, otherwise a filled-in
 # copy in the work directory named after the host. Comment lines are
 # copied as they are. Returns 1 when a value is missing or malformed, or
@@ -588,8 +631,8 @@ build_iso_fill_kickstart() {
 	shift 9
 	keyfiles=("$@")
 	if ! build_iso_is_template "$kickstart"; then
-		if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_DEBUG" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
-			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account and --debug are for templates only"
+		if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_DEBUG$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
+			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file and --debug are for templates only"
 			return 1
 		fi
 		echo "$kickstart"
@@ -631,6 +674,24 @@ build_iso_fill_kickstart() {
 	if [[ ! "$repo" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+$ ]]; then
 		build_iso_log "--repo must be an https URL with no spaces or quotes, such as $BUILD_ISO_REPO_DEFAULT, got '$repo'"
 		return 1
+	fi
+	if [[ -n "$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
+		if [[ -z "$BUILD_ISO_ACME_SERVER" || -z "$BUILD_ISO_ACME_EAB_KID" || -z "$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
+			build_iso_log "--acme-server, --acme-eab-kid and --acme-eab-hmac-key (or --acme-eab-hmac-key-file) go together: give all three or none"
+			return 1
+		fi
+		if [[ ! "$BUILD_ISO_ACME_SERVER" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$ ]]; then
+			build_iso_log "--acme-server must be an https URL, such as https://acme.example.com/directory, got '$BUILD_ISO_ACME_SERVER'"
+			return 1
+		fi
+		if [[ ! "$BUILD_ISO_ACME_EAB_KID" =~ ^[A-Za-z0-9+/_=.-]+$ ]]; then
+			build_iso_log "--acme-eab-kid may hold letters, digits and + / _ = . - only"
+			return 1
+		fi
+		if [[ ! "$BUILD_ISO_ACME_EAB_HMAC_KEY" =~ ^[A-Za-z0-9+/_=.-]+$ ]]; then
+			build_iso_log "--acme-eab-hmac-key may hold letters, digits and + / _ = . - only"
+			return 1
+		fi
 	fi
 	key_pattern='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+=*( [^"]*)?$'
 	keys=()
@@ -679,6 +740,10 @@ build_iso_fill_kickstart() {
 		ksline="${ksline//@NAMESERVERS@/$nameservers}"
 		ksline="${ksline//@REPO@/$repo}"
 		ksline="${ksline//@DEBUG@/$debug}"
+		# Checked above: no character in them needs quoting.
+		ksline="${ksline//@ACMESERVER@/"$BUILD_ISO_ACME_SERVER"}"
+		ksline="${ksline//@ACMEEABKID@/"$BUILD_ISO_ACME_EAB_KID"}"
+		ksline="${ksline//@ACMEEABHMACKEY@/"$BUILD_ISO_ACME_EAB_HMAC_KEY"}"
 		# Quoted, so a "&" in a value stays a "&" under bash 5.2.
 		ksline="${ksline//@PREFILL@/"$prefill"}"
 		if [[ "$ksline" == *@NTPSERVER@* ]]; then
@@ -775,12 +840,29 @@ build_iso() {
 	if [[ -n "$join_password" ]]; then
 		build_iso_log "WARNING: the join password is in plain text in the ISO; anyone who has the ISO can read it"
 	fi
+	if [[ -n "$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
+		build_iso_log "WARNING: the EAB HMAC key is in plain text in the ISO; anyone who has the ISO can read it"
+	fi
 	if [[ -n "$BUILD_ISO_ADD_RC4" ]]; then
 		build_iso_log "WARNING: --add-rc4: the installer and the join use RC4, a weak Kerberos encryption type; give the join user AES keys in Active Directory and drop --add-rc4"
 	fi
 	/usr/bin/mkksiso --ks "$iso_kickstart" -c "$BUILD_ISO_CMDLINE${cmdline:+ $cmdline}" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
 	/usr/bin/chmod 0644 "$out"
 	build_iso_log "written: $out"
+}
+
+# Takes a file. Sets BUILD_ISO_ACME_EAB_HMAC_KEY to its first line;
+# returns 1 when the file cannot be read or the line is empty.
+build_iso_read_hmac() {
+	if [[ ! -r "$1" ]]; then
+		build_iso_log "cannot read --acme-eab-hmac-key-file $1"
+		return 1
+	fi
+	IFS= read -r BUILD_ISO_ACME_EAB_HMAC_KEY < "$1" || true
+	if [[ -z "$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
+		build_iso_log "--acme-eab-hmac-key-file $1 holds no key on its first line"
+		return 1
+	fi
 }
 
 build_iso_main() {
@@ -800,7 +882,7 @@ build_iso_main() {
 	keyfiles=()
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
-			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account)
+			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
 				if [[ $# -lt 2 ]]; then
 					build_iso_log "$1 needs a value"
 					build_iso_usage
@@ -821,7 +903,11 @@ build_iso_main() {
 					--ntp-server) ntpservers="${ntpservers:+$ntpservers,}$2" ;;
 					--repo) repo="$2" ;;
 					--sshkey) keyfiles+=("$2") ;;
-					--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account) BUILD_ISO_PREFILL+=("$1" "$2") ;;
+					--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name) BUILD_ISO_PREFILL+=("$1" "$2") ;;
+					--acme-server) BUILD_ISO_ACME_SERVER="$2" ;;
+					--acme-eab-kid) BUILD_ISO_ACME_EAB_KID="$2" ;;
+					--acme-eab-hmac-key) BUILD_ISO_ACME_EAB_HMAC_KEY="$2" ;;
+					--acme-eab-hmac-key-file) build_iso_read_hmac "$2" || exit 1 ;;
 				esac
 				shift 2
 				;;
@@ -839,7 +925,11 @@ build_iso_main() {
 			--ntp-server=*) ntpservers="${ntpservers:+$ntpservers,}${1#*=}"; shift ;;
 			--repo=*) repo="${1#*=}"; shift ;;
 			--sshkey=*) keyfiles+=("${1#*=}"); shift ;;
-			--organization=*|--org-name=*|--ad-ou-dn=*|--org-mail=*|--account-pattern=*|--affiliation=*|--sikt-account=*) BUILD_ISO_PREFILL+=("${1%%=*}" "${1#*=}"); shift ;;
+			--organization=*|--org-name=*|--ad-ou-dn=*|--org-mail=*|--account-pattern=*|--affiliation=*|--sikt-account=*|--public-name=*) BUILD_ISO_PREFILL+=("${1%%=*}" "${1#*=}"); shift ;;
+			--acme-server=*) BUILD_ISO_ACME_SERVER="${1#*=}"; shift ;;
+			--acme-eab-kid=*) BUILD_ISO_ACME_EAB_KID="${1#*=}"; shift ;;
+			--acme-eab-hmac-key=*) BUILD_ISO_ACME_EAB_HMAC_KEY="${1#*=}"; shift ;;
+			--acme-eab-hmac-key-file=*) build_iso_read_hmac "${1#*=}" || exit 1; shift ;;
 			--debug) BUILD_ISO_DEBUG="yes"; shift ;;
 			--add-rc4) BUILD_ISO_ADD_RC4="yes"; shift ;;
 			-h|--help) build_iso_usage; exit 0 ;;
