@@ -76,6 +76,10 @@
 # scripts/__pycache__. Nothing is cached when that directory is not owned
 # by the user or can be written by others.
 #
+# Everything printed after the form is wrapped at 74 columns, except the
+# build_iso.sh and virt-install commands, which stay on one line each so
+# they can be copied and pasted.
+#
 # Requires: python3 (standard library only), feide_registration.py in the
 # same directory, bind-utils (dig), curl and jq (for discover_domain.sh
 # and brreg_lookup.sh). Run from anywhere: the scripts next to it are
@@ -86,6 +90,7 @@
 
 import curses
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -126,6 +131,9 @@ import feide_registration  # noqa: E402
 from feide_registration import Field  # noqa: E402
 
 REGISTER_ORG_WITH_SIKT_RULE = "-" * 72
+# Width of everything printed after the form, except the two commands.
+REGISTER_ORG_WITH_SIKT_WIDTH = 74
+REGISTER_ORG_WITH_SIKT_ANSI = re.compile(r"\x1b\[[0-9;]*m")
 REGISTER_ORG_WITH_SIKT_KEYS = "Up/Down: move fields |  F10 or Ctrl+D: done | Esc: quit"
 # Lines of help under the fields.
 REGISTER_ORG_WITH_SIKT_HELP_ROWS = 6
@@ -488,6 +496,67 @@ class Form:
                 self.edited(field)
 
 
+def register_org_with_sikt_visible(text: str) -> int:
+    """Takes text; returns its length on the screen, ANSI codes left out."""
+    return len(REGISTER_ORG_WITH_SIKT_ANSI.sub("", text))
+
+
+def register_org_with_sikt_wrap_line(line: str, width: int = REGISTER_ORG_WITH_SIKT_WIDTH) -> List[str]:
+    """Takes one line of output; returns it broken into lines no wider
+    than width. A continuation line starts under the text: after the
+    indent, after a "1." or "-" marker, or after the padding of a
+    "Label:  value" line. A word longer than a line is cut."""
+    if register_org_with_sikt_visible(line) <= width:
+        return [line]
+    lead = len(line) - len(line.lstrip(" "))
+    rest = line[lead:]
+    plain = REGISTER_ORG_WITH_SIKT_ANSI.sub("", rest)
+    label = re.match(r"([^\s:-][^:]*:)( +)(?=\S)", rest) if lead else None
+    if label is not None:
+        prefix = " " * lead + label.group(0)
+        text = rest[label.end():]
+    elif re.match(r"(\d+\.|-) ", plain):
+        marker, text = rest.split(" ", 1)
+        prefix = " " * lead + marker + " "
+    else:
+        prefix = " " * lead
+        text = rest
+    hang = register_org_with_sikt_visible(prefix)
+    room = max(10, width - hang)
+    lines: List[str] = []
+    current = prefix
+    length = hang
+    for word in text.split(" "):
+        if not word:
+            continue
+        while register_org_with_sikt_visible(word) > room:
+            if length > hang:
+                lines.append(current)
+                current, length = " " * hang, hang
+            lines.append(current + word[:room])
+            word = word[room:]
+            current, length = " " * hang, hang
+        size = register_org_with_sikt_visible(word)
+        if length > hang and length + 1 + size > width:
+            lines.append(current)
+            current, length = " " * hang, hang
+        if length > hang:
+            current += " "
+            length += 1
+        current += word
+        length += size
+    if length > hang or not lines:
+        lines.append(current)
+    return lines
+
+
+def register_org_with_sikt_print(text: str = "") -> None:
+    """Prints text, every line wrapped at REGISTER_ORG_WITH_SIKT_WIDTH."""
+    for line in text.split("\n"):
+        for part in register_org_with_sikt_wrap_line(line):
+            print(part)
+
+
 def register_org_with_sikt_main() -> int:
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         print("%s: needs a terminal" % sys.argv[0], file=sys.stderr)
@@ -520,33 +589,33 @@ def register_org_with_sikt_main() -> int:
     path = os.path.abspath(feide_registration.feide_registration_eml_file_name(values))
     with open(path, "wb") as eml:
         eml.write(bytes(message))
-    print()
-    print(REGISTER_ORG_WITH_SIKT_RULE)
-    print()
-    print(feide_registration.feide_registration_opening(fields, style))
-    print()
-    print(feide_registration.feide_registration_send_step(style))
-    print()
-    print("To: %s" % message["To"])
-    print("Subject: %s" % message["Subject"])
-    print()
-    print(message.get_content().rstrip("\n"))
-    print()
-    print(REGISTER_ORG_WITH_SIKT_RULE)
-    print()
-    print(feide_registration.feide_registration_saved_step(path))
-    print()
-    print(feide_registration.feide_registration_instructions(values, style))
-    print()
-    print(style.strong("To build the ISO, copy and paste the following command. Requires root where you will run it:"))
+    register_org_with_sikt_print()
+    register_org_with_sikt_print(REGISTER_ORG_WITH_SIKT_RULE)
+    register_org_with_sikt_print()
+    register_org_with_sikt_print(feide_registration.feide_registration_opening(fields, style))
+    register_org_with_sikt_print()
+    register_org_with_sikt_print(feide_registration.feide_registration_send_step(style))
+    register_org_with_sikt_print()
+    register_org_with_sikt_print("To: %s" % message["To"])
+    register_org_with_sikt_print("Subject: %s" % message["Subject"])
+    register_org_with_sikt_print()
+    register_org_with_sikt_print(message.get_content().rstrip("\n"))
+    register_org_with_sikt_print()
+    register_org_with_sikt_print(REGISTER_ORG_WITH_SIKT_RULE)
+    register_org_with_sikt_print()
+    register_org_with_sikt_print(feide_registration.feide_registration_saved_step(path))
+    register_org_with_sikt_print()
+    register_org_with_sikt_print(feide_registration.feide_registration_instructions(values, style))
+    register_org_with_sikt_print()
+    register_org_with_sikt_print(style.strong("To build the ISO, copy and paste the following command. Requires root where you will run it:"))
     print(feide_registration.feide_registration_build_command(values))
-    print()
-    print(REGISTER_ORG_WITH_SIKT_RULE)
-    print()
-    print(style.strong("If you use libvirt, copy and paste the following command to create the host:"))
+    register_org_with_sikt_print()
+    register_org_with_sikt_print(REGISTER_ORG_WITH_SIKT_RULE)
+    register_org_with_sikt_print()
+    register_org_with_sikt_print(style.strong("If you use libvirt, copy and paste the following command to create the host:"))
     print(feide_registration.feide_registration_virt_install_command(values))
-    print()
-    print(feide_registration.feide_registration_boot_step())
+    register_org_with_sikt_print()
+    register_org_with_sikt_print(feide_registration.feide_registration_boot_step())
     return 0
 
 
