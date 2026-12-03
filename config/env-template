@@ -4,6 +4,8 @@
 # scripts/orchestrator.sh fills in what it can look up and keeps what is
 # already there, so copy this file to /etc/feide/env, set the values
 # marked "set by hand" and run orchestrator.sh for the rest.
+# scripts/prefill_env.sh sets the values marked "set by hand" from the
+# command line; anaconda/build_iso.sh runs it at install time.
 #
 # Values are single quoted and on one line each; orchestrator.sh refuses
 # line breaks. An empty value means "not set". Where a default is given, an
@@ -33,8 +35,10 @@ DOMAIN=''
 # orchestrator.sh looks them up from DOMAIN (brreg_lookup.sh).
 NAVN=''
 ORGANISASJONSNUMMER=''
-# Set by hand: the OU in Active Directory whose name is the acronym of the
-# organisation. orchestrator.sh reads NOREDUORGACRONYM from it.
+# The OU in Active Directory whose name is the acronym of the
+# organisation; orchestrator.sh takes the one OU directly under the base
+# DN, Domain Controllers left out, and stops when there is not exactly
+# one; then set it by hand. orchestrator.sh reads NOREDUORGACRONYM from it.
 AD_OU_DN=''
 NOREDUORGACRONYM=''
 # Version of the norEdu* schema; default 2.0.
@@ -49,6 +53,10 @@ LDAP_HOSTNAME=''
 # First domain controller in the _ldap._tcp.dc._msdcs SRV record of DOMAIN;
 # orchestrator.sh finds it.
 AD_SERVER=''
+# ldaps (port 636) or starttls (port 389, then StartTLS); orchestrator.sh
+# picks ldaps when AD_SERVER answers on 636, starttls otherwise. Empty
+# means ldaps.
+AD_TLS=''
 # Optional, set by hand: where people are searched in Active Directory,
 # for example OU=People,DC=example,DC=no. Empty means the whole domain.
 AD_BASE_DN=''
@@ -65,14 +73,14 @@ AD_CLIENT_ACCOUNT=''
 # Set by hand: which account names are people, a regular expression the
 # whole sAMAccountName must match, case ignored, for example ab[0-9]{4}.
 FEIDE_PEOPLE_ACCOUNT_PATTERN=''
-# Set by hand: the affiliations every person gets, space separated, for
-# example member employee.
+# The affiliations every person gets, space separated; default
+# member employee.
 EDUPERSONAFFILIATION=''
 
 # Sikt
 
-# Set by hand: the Active Directory account Sikt logs in with. It must be
-# under AD_BASE_DN, enabled and matched by no rule of the ignore file;
+# The Active Directory account Sikt logs in with; default feide. It must
+# be under AD_BASE_DN, enabled and matched by no rule of the ignore file;
 # feide_people.py looks it up at start and stops otherwise.
 SIKT_ACCOUNT=''
 # uid=<SIKT_ACCOUNT>,ou=people,<base DN>; orchestrator.sh builds it.
@@ -82,7 +90,8 @@ SIKT_BIND_DN=''
 FEIDE_PEOPLE_SIKT_ADDRESSES=''
 # true answers requests from any address, for testing during development;
 # each request from outside FEIDE_PEOPLE_SIKT_ADDRESSES is logged as an
-# ALARM. Must be false in production.
+# ALARM. Default false; prefill_env.sh --debug sets it to true. Must be
+# false in production.
 DISABLE_SIKT_ADDRESS_CHECKING='false'
 # Optional, set by hand: the API of the LDAP connection test tool of Sikt,
 # called once at start. Sikt has no such API yet; empty skips the check.

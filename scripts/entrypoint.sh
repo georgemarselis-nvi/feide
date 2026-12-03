@@ -109,6 +109,11 @@ entrypoint_load_env() {
 		certificate) entrypoint_require AD_CLIENT_ACCOUNT ;;
 		*) entrypoint_fail "AD_BIND_METHOD in $ENTRYPOINT_ENV_FILE is neither keytab nor certificate: $AD_BIND_METHOD" ;;
 	esac
+	AD_TLS="${AD_TLS:-ldaps}"
+	case "$AD_TLS" in
+		ldaps|starttls) ;;
+		*) entrypoint_fail "AD_TLS in $ENTRYPOINT_ENV_FILE is neither ldaps nor starttls: $AD_TLS" ;;
+	esac
 }
 
 # Takes a domain, prints its base DN: dfo.no -> dc=dfo,dc=no
@@ -127,7 +132,7 @@ entrypoint_derive() {
 	FEIDE_PEOPLE_AD_CA=$ENTRYPOINT_AD_CA
 	export BASE_DN AD_BASE_DN DC DOMAIN NAVN ORGANISASJONSNUMMER NOREDUORGACRONYM NOREDUORGSCHEMAVERSION AD_SERVER SIKT_ACCOUNT SIKT_BIND_DN ORG_MAIL EDUPERSONAFFILIATION FEIDE_PEOPLE_ACCOUNT_PATTERN FEIDE_PEOPLE_SIKT_ADDRESSES FEIDE_PEOPLE_SOCKET FEIDE_PEOPLE_AD_CA
 	export DISABLE_SIKT_ADDRESS_CHECKING="${DISABLE_SIKT_ADDRESS_CHECKING:-false}"
-	export AD_BIND_METHOD
+	export AD_BIND_METHOD AD_TLS
 	if [[ "$AD_BIND_METHOD" == certificate ]]; then
 		export FEIDE_PEOPLE_AD_CLIENT_CERT="$ENTRYPOINT_AD_CLIENT_CERT"
 		export FEIDE_PEOPLE_AD_CLIENT_KEY="$ENTRYPOINT_AD_CLIENT_KEY"
@@ -169,6 +174,7 @@ entrypoint_summary() {
 	entrypoint_show BASE_DN "$BASE_DN"
 	entrypoint_show NOREDUORGSCHEMAVERSION "$NOREDUORGSCHEMAVERSION"
 	entrypoint_show AD_SERVER "$AD_SERVER"
+	entrypoint_show AD_TLS "$AD_TLS"
 	entrypoint_show AD_BASE_DN "$AD_BASE_DN"
 	entrypoint_show SIKT_ACCOUNT "$SIKT_ACCOUNT"
 	entrypoint_show SIKT_BIND_DN "$SIKT_BIND_DN"
@@ -219,7 +225,7 @@ entrypoint_start_people() {
 		fi
 		/usr/bin/sleep 1
 	done
-	entrypoint_fail "feide_people.py is still running after 10 seconds without opening $ENTRYPOINT_PEOPLE_SOCKET; its startup check is most likely still waiting for Active Directory on $AD_SERVER port 636"
+	entrypoint_fail "feide_people.py is still running after 10 seconds without opening $ENTRYPOINT_PEOPLE_SOCKET; its startup check is most likely still waiting for Active Directory on $AD_SERVER port $([[ "$AD_TLS" == starttls ]] && echo 389 || echo 636)"
 }
 
 # Asks the LDAP test tool of Sikt to check the proxy from the outside and

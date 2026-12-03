@@ -1,0 +1,178 @@
+#!/usr/bin/bash
+# scripts/prefill_env.sh
+#
+# Write the values an operator already knows into /etc/feide/env before
+# orchestrator.sh runs, so orchestrator.sh finds them and asks for nothing.
+#
+# Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+#
+# anaconda/build_iso.sh puts a call to this script in the kickstart, with
+# the values given to build_iso.sh; the installer runs it at the end of the
+# installation. It can also be run by hand on the host.
+#
+# Each option sets one value; a value not given is left as it is in the
+# env file. The values are written the way orchestrator.sh writes them
+# (orchestrator_set), single quoted, one line each.
+#
+# Options:
+#   --domain <domain>          DOMAIN, such as vetinst.no
+#   --organization <number>    ORGANISASJONSNUMMER, nine digits; give it
+#                              with --org-name to skip the Brønnøysund
+#                              lookup and its menu
+#   --org-name <name>          NAVN, the legal name
+#   --ad-ou-dn <dn>            AD_OU_DN, the OU whose name is the acronym
+#   --org-mail <addresses>     ORG_MAIL, space separated
+#   --account-pattern <regex>  FEIDE_PEOPLE_ACCOUNT_PATTERN
+#   --affiliation <list>       EDUPERSONAFFILIATION, space separated
+#   --sikt-account <account>   SIKT_ACCOUNT
+#   --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true': the
+#                              proxy answers requests from any address.
+#                              Without --debug it is written as 'false'
+#   -h, --help                 print the options and exit
+# A long option takes its value after a space or after "=".
+#
+# Usage:
+#   sudo scripts/prefill_env.sh [options] [env-file]
+#   sudo scripts/prefill_env.sh --domain vetinst.no --org-mail ctlr@vetinst.no --account-pattern 'vi[0-9]{4}' --debug
+#
+# The env file defaults to /etc/feide/env. Runs as root only.
+#
+# Usable two ways:
+#   - executed directly: writes the values, exit 1 on failure
+#   - sourced ("source prefill_env.sh"): defines the functions below and
+#     does nothing else
+
+set -eu
+
+PREFILL_ENV_DIR=$(/usr/bin/dirname "${BASH_SOURCE[0]}")
+source "$PREFILL_ENV_DIR/orchestrator.sh"
+
+prefill_env_usage() {
+	echo "usage: $0 [options] [env-file]" >&2
+	echo "  --domain <domain>          DOMAIN" >&2
+	echo "  --organization <number>    ORGANISASJONSNUMMER, nine digits" >&2
+	echo "  --org-name <name>          NAVN" >&2
+	echo "  --ad-ou-dn <dn>            AD_OU_DN" >&2
+	echo "  --org-mail <addresses>     ORG_MAIL, space separated" >&2
+	echo "  --account-pattern <regex>  FEIDE_PEOPLE_ACCOUNT_PATTERN" >&2
+	echo "  --affiliation <list>       EDUPERSONAFFILIATION, space separated" >&2
+	echo "  --sikt-account <account>   SIKT_ACCOUNT" >&2
+	echo "  --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true' (default 'false')" >&2
+	echo "  -h, --help                 print this and exit" >&2
+	echo "example: $0 --domain vetinst.no --org-mail ctlr@vetinst.no --account-pattern 'vi[0-9]{4}' /etc/feide/env" >&2
+}
+
+prefill_env_log() {
+	echo "$0: $*" >&2
+}
+
+# Takes an option name and a value. Prints the env file variable the
+# option sets; returns 1 for an unknown option.
+prefill_env_name() {
+	case "$1" in
+		--domain) echo DOMAIN ;;
+		--organization) echo ORGANISASJONSNUMMER ;;
+		--org-name) echo NAVN ;;
+		--ad-ou-dn) echo AD_OU_DN ;;
+		--org-mail) echo ORG_MAIL ;;
+		--account-pattern) echo FEIDE_PEOPLE_ACCOUNT_PATTERN ;;
+		--affiliation) echo EDUPERSONAFFILIATION ;;
+		--sikt-account) echo SIKT_ACCOUNT ;;
+		*) return 1 ;;
+	esac
+}
+
+# Takes a variable name and a value. Returns 1 when the value does not fit
+# the variable.
+prefill_env_check() {
+	case "$1" in
+		DOMAIN)
+			if [[ ! "$2" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
+				prefill_env_log "--domain must be a domain in lower case, such as vetinst.no, got '$2'"
+				return 1
+			fi
+			;;
+		ORGANISASJONSNUMMER)
+			if [[ ! "$2" =~ ^[0-9]{9}$ ]]; then
+				prefill_env_log "--organization must be nine digits, got '$2'"
+				return 1
+			fi
+			;;
+		AD_OU_DN)
+			if [[ ! "$2" =~ ^[Oo][Uu]= ]]; then
+				prefill_env_log "--ad-ou-dn must start with OU=, got '$2'"
+				return 1
+			fi
+			;;
+	esac
+	if [[ -z "$2" ]]; then
+		prefill_env_log "the value for $1 is empty"
+		return 1
+	fi
+}
+
+prefill_env_main() {
+	names=()
+	values=()
+	debug=false
+	env_file=""
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+			--debug) debug=true; shift ;;
+			-h|--help) prefill_env_usage; exit 0 ;;
+			--*=*)
+				name=$(prefill_env_name "${1%%=*}") || { prefill_env_log "unknown option ${1%%=*}"; prefill_env_usage; exit 2; }
+				names+=("$name")
+				values+=("${1#*=}")
+				shift
+				;;
+			--*)
+				name=$(prefill_env_name "$1") || { prefill_env_log "unknown option $1"; prefill_env_usage; exit 2; }
+				if [[ $# -lt 2 ]]; then
+					prefill_env_log "$1 needs a value"
+					exit 2
+				fi
+				names+=("$name")
+				values+=("$2")
+				shift 2
+				;;
+			*)
+				if [[ -n "$env_file" ]]; then
+					prefill_env_log "more than one env file: $env_file and $1"
+					exit 2
+				fi
+				env_file="$1"
+				shift
+				;;
+		esac
+	done
+	[[ -n "$env_file" ]] && ORCHESTRATOR_ENV_FILE="$env_file"
+	orchestrator_require_root || exit 1
+	for i in "${!names[@]}"; do
+		prefill_env_check "${names[$i]}" "${values[$i]}" || exit 1
+	done
+	orchestrator_load_env
+	for i in "${!names[@]}"; do
+		orchestrator_set "${names[$i]}" "${values[$i]}" || exit 1
+	done
+	orchestrator_set DISABLE_SIKT_ADDRESS_CHECKING "$debug" || exit 1
+	prefill_env_log "wrote ${#names[@]} values and DISABLE_SIKT_ADDRESS_CHECKING='$debug' to $ORCHESTRATOR_ENV_FILE"
+}
+
+# Run main only when executed, not when sourced.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+	prefill_env_main "$@"
+fi

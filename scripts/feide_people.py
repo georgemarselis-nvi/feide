@@ -106,7 +106,8 @@
 # chooses how the program authenticates to Active Directory. No password
 # is used either way.
 #   keytab       the machine keytab of the host, which must be joined to
-#                the domain, through SASL GSSAPI (Kerberos) on LDAPS
+#                the domain, through SASL GSSAPI (Kerberos) on the
+#                connection AD_TLS chooses
 #   certificate  a client certificate that the Active Directory
 #                certificate authority issued for the account in
 #                AD_CLIENT_ACCOUNT, for organisations that do not join
@@ -123,8 +124,14 @@
 #                again. Active Directory accepts SASL EXTERNAL only after
 #                StartTLS, never on LDAPS. When that fails too, the
 #                request fails.
-# The simple binds that check user passwords always use LDAPS on 636
-# without the client certificate.
+#
+# AD_TLS in the env file chooses how the searches with the keytab and the
+# password checks of users reach Active Directory; ldaps when absent.
+#   ldaps        LDAPS on 636
+#   starttls     389, then StartTLS before anything else is sent, for a
+#                host where 636 is filtered. Never plain text either way
+# The simple binds that check user passwords never present the client
+# certificate.
 #
 # Logging: every request is logged on a REQUEST line when it arrives
 # (command, binddn, dn, base, scope and filter; never the password) and on
@@ -217,6 +224,9 @@ FEIDE_PEOPLE_REQUIRED_ENV: tuple[str, ...] = ("FEIDE_PEOPLE_SOCKET", "FEIDE_PEOP
 # Ways to authenticate to Active Directory for searches, chosen by
 # AD_BIND_METHOD, and what the certificate way needs on top.
 FEIDE_PEOPLE_AD_BIND_METHODS: tuple[str, ...] = ("keytab", "certificate")
+# AD_TLS, optional: how the keytab searches and the user binds reach
+# Active Directory.
+FEIDE_PEOPLE_AD_TLS_MODES: tuple[str, ...] = ("ldaps", "starttls")
 FEIDE_PEOPLE_CERTIFICATE_ENV: tuple[str, ...] = ("FEIDE_PEOPLE_AD_CLIENT_CERT", "FEIDE_PEOPLE_AD_CLIENT_KEY", "AD_CLIENT_ACCOUNT")
 FEIDE_PEOPLE_ORG_OBJECTCLASSES: list[str] =["top", "dcObject", "organization", "eduOrg", "norEduOrg"]
 FEIDE_PEOPLE_COMMANDS: tuple[str, ...] = ("SEARCH", "BIND", "UNBIND")
@@ -304,6 +314,10 @@ def feide_people_config() -> Config:
         config[name] = value
     if config["AD_BIND_METHOD"] not in FEIDE_PEOPLE_AD_BIND_METHODS:
         feide_people_log("AD_BIND_METHOD is neither keytab nor certificate: " + config["AD_BIND_METHOD"])
+        sys.exit(1)
+    config["AD_TLS"] = os.environ.get("AD_TLS", "") or "ldaps"
+    if config["AD_TLS"] not in FEIDE_PEOPLE_AD_TLS_MODES:
+        feide_people_log("AD_TLS is neither ldaps nor starttls: " + config["AD_TLS"])
         sys.exit(1)
     if config["AD_BIND_METHOD"] == "certificate":
         for name in FEIDE_PEOPLE_CERTIFICATE_ENV:
@@ -803,6 +817,22 @@ def feide_people_ad_open(config: Config, scheme: str = "ldaps", client_certifica
     return conn
 
 
+def feide_people_ad_open_tls(config: Config) -> ldap.ldapobject.LDAPObject:
+    """Takes the configuration; returns an unbound connection to Active
+    Directory that is already protected by TLS the way AD_TLS chooses:
+    LDAPS, or 389 with StartTLS. Raises ldap.LDAPError when TLS cannot be
+    set up, and closes the connection first."""
+    if config["AD_TLS"] == "ldaps":
+        return feide_people_ad_open(config)
+    conn = feide_people_ad_open(config, "ldap")
+    try:
+        conn.start_tls_s()
+    except ldap.LDAPError:
+        feide_people_ad_close(conn)
+        raise
+    return conn
+
+
 def feide_people_whoami_is(answer: str, account: str) -> bool:
     """Takes the answer of a WhoAmI request and an sAMAccountName; returns
     whether the answer names that account. Active Directory answers
@@ -856,7 +886,7 @@ def feide_people_ad_connect(config: Config) -> ldap.ldapobject.LDAPObject:
     authenticated the way AD_BIND_METHOD chooses, for searches."""
     if config["AD_BIND_METHOD"] == "certificate":
         return feide_people_ad_connect_certificate(config)
-    conn = feide_people_ad_open(config)
+    conn = feide_people_ad_open_tls(config)
     try:
         conn.sasl_interactive_bind_s("", ldap.sasl.gssapi())
     except ldap.LDAPError:
@@ -916,7 +946,10 @@ def feide_people_ad_bind(config: Config, uid: str, password: str) -> int:
     account = feide_people_clean_account(uid)
     if account is None:
         return FEIDE_PEOPLE_LDAP_INVALID_CREDENTIALS
-    conn = feide_people_ad_open(config)
+    try:
+        conn = feide_people_ad_open_tls(config)
+    except (ldap.SERVER_DOWN, ldap.TIMEOUT, ldap.CONNECT_ERROR):
+        return FEIDE_PEOPLE_LDAP_UNAVAILABLE
     try:
         conn.simple_bind_s(account + "@" + config["DOMAIN"], password)
         return FEIDE_PEOPLE_LDAP_SUCCESS

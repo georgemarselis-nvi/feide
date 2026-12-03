@@ -36,19 +36,34 @@
 #   NOREDUORGSCHEMAVERSION  set by hand; defaults to 2.0 if absent
 #   AD_SERVER               from the _ldap._tcp.dc._msdcs SRV record of
 #                           DOMAIN; the first domain controller listed
-#   AD_OU_DN                set by hand; the OU whose name is the acronym
+#   AD_OU_DN                the one OU directly under the base DN of
+#                           DOMAIN, Domain Controllers left out, found
+#                           with ldapsearch; none or more than one stops
+#                           the run with the list, and AD_OU_DN is then
+#                           set by hand to the OU whose name is the
+#                           acronym
 #   NOREDUORGACRONYM        ad_ou_acronym.sh, from AD_SERVER and AD_OU_DN
+#   AD_TLS                  how feide_people.py protects its connections
+#                           to AD: ldaps (port 636) or starttls (port
+#                           389, then StartTLS); ldaps when AD_SERVER
+#                           answers on 636, starttls otherwise
 #   ORG_MAIL                set by hand; the organisation's FEIDE
 #                           contact addresses, space separated
-#   EDUPERSONAFFILIATION    set by hand; the affiliations every person
-#                           gets, space separated
+#   EDUPERSONAFFILIATION    the affiliations every person gets, space
+#                           separated; defaults to "member employee" if
+#                           absent
 #   FEIDE_PEOPLE_ACCOUNT_PATTERN
 #                           set by hand; which account names are people
-#   SIKT_ACCOUNT            set by hand; the AD account Sikt logs in with.
-#                           feide_people.py looks it up at start and stops
-#                           when it is missing, disabled or ignored
+#   SIKT_ACCOUNT            the AD account Sikt logs in with; defaults to
+#                           feide if absent. feide_people.py looks it up
+#                           at start and stops when it is missing,
+#                           disabled or ignored
 #   SIKT_BIND_DN            from SIKT_ACCOUNT and DOMAIN:
 #                           uid=<SIKT_ACCOUNT>,ou=people,<base DN>
+#   DISABLE_SIKT_ADDRESS_CHECKING
+#                           true answers requests from any address, for
+#                           testing during development; defaults to
+#                           false if absent. Must be false in production
 #   FEIDE_PEOPLE_SIKT_ADDRESSES
 #                           the addresses Sikt's servers connect from,
 #                           space separated; defaults to the list Sikt
@@ -64,11 +79,6 @@
 #                           skipped
 #   SIKT_TEST_ACCOUNT       the account the test tool searches for;
 #                           defaults to feide if absent
-#   DISABLE_SIKT_ADDRESS_CHECKING
-#                           optional, set by hand; true answers requests
-#                           from any address, for testing during
-#                           development. false or absent keeps the check.
-#                           Must be false in production
 #   AD_BIND_METHOD          how feide_people.py authenticates to Active
 #                           Directory: keytab (the machine keytab of a
 #                           host joined to the domain) or certificate (a
@@ -81,7 +91,17 @@
 #
 # Anything that can neither be found in the env file nor derived stops the run
 # with a message naming the variable to add. Nothing is asked for
-# interactively except brreg_lookup's own menu.
+# interactively except brreg_lookup's own menu, which a run without a
+# terminal (the feide-orchestrator unit) answers with abort; NAVN and
+# ORGANISASJONSNUMMER are then set by hand or by prefill_env.sh.
+#
+# The lookups in Active Directory (AD_OU_DN, NOREDUORGACRONYM) need a
+# Kerberos ticket. When none is valid and the machine keytab exists, the
+# script gets one for the machine account itself (kinit -k) into its own
+# credentials cache, which it removes when it ends.
+#
+# scripts/prefill_env.sh writes values into the env file before the first
+# run; this script keeps them.
 #
 # The credentials for Active Directory are checked last. With keytab, a
 # missing machine keytab stops the run and tells the operator to run
@@ -112,7 +132,10 @@ ORCHESTRATOR_ENV_FILE="${ORCHESTRATOR_ENV_FILE:-/etc/feide/env}"
 ORCHESTRATOR_KEYTAB="${ORCHESTRATOR_KEYTAB:-/etc/krb5.keytab}"
 ORCHESTRATOR_AD_CLIENT_CERT="${ORCHESTRATOR_AD_CLIENT_CERT:-/etc/pki/tls/certs/ad-client.crt}"
 ORCHESTRATOR_AD_CLIENT_KEY="${ORCHESTRATOR_AD_CLIENT_KEY:-/etc/pki/tls/private/ad-client.key}"
+ORCHESTRATOR_CCACHE="${ORCHESTRATOR_CCACHE:-/run/feide-orchestrator.ccache}"
 ORCHESTRATOR_DEFAULT_SCHEMA_VERSION="2.0"
+ORCHESTRATOR_DEFAULT_AFFILIATION="member employee"
+ORCHESTRATOR_DEFAULT_SIKT_ACCOUNT="feide"
 ORCHESTRATOR_DEFAULT_SIKT_ADDRESSES="13.49.2.131 13.49.86.217 13.49.194.146 18.192.97.158 18.193.183.248 18.198.58.80 2a05:d016:15b:5a00::/56 2a05:d014:909:ad00::/56"
 
 orchestrator_usage() {
@@ -232,27 +255,100 @@ orchestrator_resolve_ad_server() {
 	orchestrator_require AD_SERVER "dc01.$DOMAIN"
 }
 
+# Takes nothing. Makes sure a Kerberos ticket is there for the lookups in
+# Active Directory: an existing valid ticket is used as it is; otherwise
+# the first machine account principal (NAME$@REALM) of the machine keytab
+# gets one in ORCHESTRATOR_CCACHE.
+orchestrator_kinit() {
+	/usr/bin/klist -s 2>/dev/null && return 0
+	if [[ ! -f "$ORCHESTRATOR_KEYTAB" ]]; then
+		echo "$0: no Kerberos ticket and no keytab at $ORCHESTRATOR_KEYTAB. Run join_domain.sh $DOMAIN as root on this host first, then run again." >&2
+		return 1
+	fi
+	principal=$(/usr/bin/klist -k "$ORCHESTRATOR_KEYTAB" | /usr/bin/awk '$2 ~ /\$@/ {print $2; exit}')
+	if [[ -z "$principal" ]]; then
+		echo "$0: $ORCHESTRATOR_KEYTAB holds no machine account principal (NAME\$@REALM)" >&2
+		return 1
+	fi
+	export KRB5CCNAME="FILE:$ORCHESTRATOR_CCACHE"
+	if ! /usr/bin/kinit -k -t "$ORCHESTRATOR_KEYTAB" "$principal"; then
+		echo "$0: kinit as $principal from $ORCHESTRATOR_KEYTAB failed" >&2
+		return 1
+	fi
+}
+
+# Takes nothing. Removes the credentials cache orchestrator_kinit made.
+orchestrator_kdestroy() {
+	[[ "${KRB5CCNAME:-}" == "FILE:$ORCHESTRATOR_CCACHE" ]] || return 0
+	/usr/bin/kdestroy -q 2>/dev/null || true
+}
+
+# Takes a server and a base DN. Prints the DN of every OU directly under
+# the base, one per line, Domain Controllers left out.
+orchestrator_list_ous() {
+	/usr/bin/ldapsearch -LLL -Q -Y GSSAPI -o ldif-wrap=no -H "ldap://$1" -b "$2" -s one '(objectClass=organizationalUnit)' 1.1 | while IFS= read -r line; do
+		case "$line" in
+			'dn:: '*) printf '%s\n' "${line#dn:: }" | /usr/bin/base64 -d; echo ;;
+			'dn: '*) printf '%s\n' "${line#dn: }" ;;
+		esac
+	done | /usr/bin/grep -iv '^OU=Domain Controllers,'
+}
+
+orchestrator_resolve_ou() {
+	orchestrator_has AD_OU_DN && return 0
+	base=$(echo "$DOMAIN" | /usr/bin/sed 's/\./,DC=/g; s/^/DC=/')
+	# ldapsearch prints its own error; a failed search counts as no OU.
+	ous=$(orchestrator_list_ous "$AD_SERVER" "$base" || true)
+	count=$(printf '%s' "$ous" | /usr/bin/grep -c . || true)
+	if [[ "$count" -ne 1 ]]; then
+		echo "$0: found $count OUs directly under $base on $AD_SERVER, need exactly one:" >&2
+		[[ -n "$ous" ]] && printf '%s\n' "$ous" | /usr/bin/sed 's/^/  /' >&2
+		orchestrator_require AD_OU_DN "OU=XYZ,$base"
+		return 1
+	fi
+	orchestrator_set AD_OU_DN "$ous"
+}
+
 orchestrator_resolve_acronym() {
 	orchestrator_has NOREDUORGACRONYM && return 0
 	orchestrator_resolve_ad_server || return 1
-	orchestrator_require AD_OU_DN "OU=DFO,DC=dfo,DC=no" || return 1
+	orchestrator_kinit || return 1
+	orchestrator_resolve_ou || return 1
 	# ad_ou_acronym prints the bare value, never shell code: the name comes
 	# from AD and is only ever assigned, not evaluated.
 	NOREDUORGACRONYM=$(ad_ou_acronym "$AD_SERVER" "$AD_OU_DN") || return 1
 	orchestrator_set NOREDUORGACRONYM "$NOREDUORGACRONYM"
 }
 
+# Port 636 is often filtered between a host and its domain controllers
+# while 389 is open; StartTLS on 389 gives the same protection.
+orchestrator_resolve_ad_tls() {
+	orchestrator_has AD_TLS && return 0
+	orchestrator_resolve_ad_server || return 1
+	if /usr/bin/timeout 5 /usr/bin/bash -c "exec 3<>/dev/tcp/$AD_SERVER/636" 2>/dev/null; then
+		orchestrator_set AD_TLS ldaps
+	else
+		echo "$0: $AD_SERVER does not answer on 636; using StartTLS on 389" >&2
+		orchestrator_set AD_TLS starttls
+	fi
+}
+
 orchestrator_resolve_by_hand() {
 	orchestrator_require ORG_MAIL "feide@$DOMAIN" || return 1
-	orchestrator_require EDUPERSONAFFILIATION "member employee" || return 1
-	orchestrator_require FEIDE_PEOPLE_ACCOUNT_PATTERN "dfo[0-9]{4}" || return 1
+	orchestrator_has EDUPERSONAFFILIATION || orchestrator_set EDUPERSONAFFILIATION "$ORCHESTRATOR_DEFAULT_AFFILIATION" || return 1
+	orchestrator_require FEIDE_PEOPLE_ACCOUNT_PATTERN "ab[0-9]{4}" || return 1
+}
+
+orchestrator_resolve_address_checking() {
+	orchestrator_has DISABLE_SIKT_ADDRESS_CHECKING && return 0
+	orchestrator_set DISABLE_SIKT_ADDRESS_CHECKING false
 }
 
 # The DN Sikt logs in with is built here rather than typed, since the
 # FEIDE server only accepts the form uid=<account>,ou=people,<base DN>.
 orchestrator_resolve_sikt() {
 	orchestrator_has SIKT_BIND_DN && return 0
-	orchestrator_require SIKT_ACCOUNT "feide-search-dfo" || return 1
+	orchestrator_has SIKT_ACCOUNT || orchestrator_set SIKT_ACCOUNT "$ORCHESTRATOR_DEFAULT_SIKT_ACCOUNT" || return 1
 	base=$(echo "$DOMAIN" | /usr/bin/sed 's/\./,dc=/g; s/^/dc=/')
 	orchestrator_set SIKT_BIND_DN "uid=$SIKT_ACCOUNT,ou=people,$base"
 }
@@ -288,7 +384,7 @@ orchestrator_resolve_credentials() {
 # Takes a name and a value. Prints one summary line, the name padded to
 # the longest name and followed by a tab.
 orchestrator_show() {
-	printf '  %-28s\t%s\n' "$1" "$2"
+	printf '  %-29s\t%s\n' "$1" "$2"
 }
 
 orchestrator_summary() {
@@ -304,18 +400,21 @@ orchestrator_summary() {
 	orchestrator_show BASE_DN "$base_dn (derived from DOMAIN)"
 	orchestrator_show NOREDUORGSCHEMAVERSION "$NOREDUORGSCHEMAVERSION"
 	orchestrator_show AD_SERVER "$AD_SERVER"
+	orchestrator_show AD_TLS "$AD_TLS"
 	orchestrator_show AD_OU_DN "$AD_OU_DN"
 	if orchestrator_has AD_BASE_DN; then
 		orchestrator_show AD_BASE_DN "$AD_BASE_DN"
 	else
 		orchestrator_show AD_BASE_DN "$(echo "$base_dn" | /usr/bin/tr 'a-z' 'A-Z') (derived from DOMAIN; set AD_BASE_DN to narrow it)"
 	fi
+	orchestrator_show SIKT_ACCOUNT "$SIKT_ACCOUNT"
 	orchestrator_show SIKT_BIND_DN "$SIKT_BIND_DN"
 	orchestrator_show ORG_MAIL "$ORG_MAIL"
 	orchestrator_show EDUPERSONAFFILIATION "$EDUPERSONAFFILIATION"
 	orchestrator_show FEIDE_PEOPLE_ACCOUNT_PATTERN "$FEIDE_PEOPLE_ACCOUNT_PATTERN"
 	orchestrator_show FEIDE_PEOPLE_SIKT_ADDRESSES "$FEIDE_PEOPLE_SIKT_ADDRESSES"
 	orchestrator_show LDAP_HOSTNAME "$LDAP_HOSTNAME"
+	orchestrator_show DISABLE_SIKT_ADDRESS_CHECKING "$DISABLE_SIKT_ADDRESS_CHECKING"
 	if orchestrator_has SIKT_TEST_URL; then
 		orchestrator_show SIKT_TEST_URL "$SIKT_TEST_URL"
 		orchestrator_show SIKT_TEST_ACCOUNT "$SIKT_TEST_ACCOUNT"
@@ -344,8 +443,10 @@ orchestrator() {
 	orchestrator_resolve_ldap_hostname || return 1
 	orchestrator_resolve_sikt_test || return 1
 	orchestrator_resolve_acronym || return 1
+	orchestrator_resolve_ad_tls || return 1
 	orchestrator_resolve_by_hand || return 1
 	orchestrator_resolve_sikt || return 1
+	orchestrator_resolve_address_checking || return 1
 	orchestrator_resolve_bind_method || return 1
 	orchestrator_resolve_credentials || return 1
 	orchestrator_summary
@@ -355,6 +456,7 @@ orchestrator_main() {
 	[[ $# -le 1 ]] || { orchestrator_usage; exit 2; }
 	[[ $# -eq 1 ]] && ORCHESTRATOR_ENV_FILE="$1"
 	orchestrator_require_root "$@" || exit 1
+	trap orchestrator_kdestroy EXIT
 	orchestrator || exit 1
 }
 

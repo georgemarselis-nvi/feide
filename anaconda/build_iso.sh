@@ -44,7 +44,8 @@
 #      isolinux.cfg and the copy of grub.cfg inside efiboot.img
 #   7. fills in the kickstart template when the kickstart has @NAME@
 #      values (config/feide.ks.template), so the repository holds no host
-#      names, addresses or keys
+#      names, addresses or keys; the values for /etc/feide/env go on the
+#      prefill_env.sh line of %post
 #   8. adds the kickstart with mkksiso, which also points the boot menu at
 #      it (inst.ks=hd:LABEL=...) and rewrites the MD5 sum of the ISO
 #
@@ -107,6 +108,37 @@
 #                              the installed host clones into /opt/feide,
 #                              filling @REPO@. Without it the host clones
 #                              https://github.com/georgemarselis-nvi/feide
+#   --organization <number>    template only, optional; organisation number,
+#                              nine digits; with --org-name it skips the
+#                              Brønnøysund lookup, whose menu cannot be
+#                              answered at boot
+#   --org-name <name>          template only, optional; legal name (NAVN)
+#   --ad-ou-dn <dn>            template only, optional; the OU whose name is
+#                              the acronym. Without it orchestrator.sh
+#                              takes the one OU under the base DN
+#   --org-mail <addresses>     template only; FEIDE contact addresses
+#                              (ORG_MAIL), space separated. Without it
+#                              orchestrator.sh stops at boot
+#   --account-pattern <regex>  template only; which account names are
+#                              people (FEIDE_PEOPLE_ACCOUNT_PATTERN), such
+#                              as vi[0-9]{4}. Without it orchestrator.sh
+#                              stops at boot
+#   --affiliation <list>       template only, optional; affiliations every
+#                              person gets, space separated; default
+#                              "member employee"
+#   --sikt-account <account>   template only, optional; the AD account Sikt
+#                              logs in with; default feide
+#   --debug                    template only, optional; the host gets
+#                              DISABLE_SIKT_ADDRESS_CHECKING='true' (any
+#                              address may query the proxy) and a throwaway
+#                              self-signed AD CA certificate at
+#                              /etc/pki/tls/certs/ad-ca.crt, so the
+#                              container starts; its TLS to AD then fails
+#                              until the real CA replaces it. Without
+#                              --debug the value is 'false' and
+#                              feide-start waits for the real CA
+#   The values above, and --join-domain as DOMAIN, are written to
+#   /etc/feide/env by scripts/prefill_env.sh in %post
 #   --add-rc4                  optional; lets Kerberos use RC4, for a join
 #                              user that has no AES keys in Active
 #                              Directory (the password check then fails
@@ -124,6 +156,7 @@
 # Usage:
 #   sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub
 #   sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53,192.0.2.54 --sshkey ~/.ssh/id_ed25519.pub --sshkey /tmp/colleague.pub --join-domain example.no --join-user joinuser
+#   sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no --organization 123456789 --org-name 'Example' --org-mail feide@example.no --account-pattern 'ab[0-9]{4}' --debug
 #
 # The ISO is written to /var/lib/libvirt/iso/AlmaLinux-<release>-feide-x86_64-boot.iso
 # (BUILD_ISO_OUTDIR changes the directory). All work happens in
@@ -165,6 +198,10 @@ BUILD_ISO_CMDLINE="console=ttyS0,115200n8 inst.text"
 # Repository the installed host clones into /opt/feide when --repo is not
 # given.
 BUILD_ISO_REPO_DEFAULT="https://github.com/georgemarselis-nvi/feide"
+# Arguments for scripts/prefill_env.sh in %post, as "--option value"
+# pairs; --debug sets BUILD_ISO_DEBUG to "yes".
+BUILD_ISO_PREFILL=()
+BUILD_ISO_DEBUG=""
 
 build_iso_usage() {
 	echo "usage: $0 -r <release> -k <kickstart> [options]" >&2
@@ -182,6 +219,14 @@ build_iso_usage() {
 	echo "  --sshkey <file>            template only; public key file for alma, may be given more than once" >&2
 	echo "  --ntp-server <host>        template only, optional; NTP server, may be given more than once" >&2
 	echo "  --repo <url>               template only, optional; https URL of the repository cloned into /opt/feide (default $BUILD_ISO_REPO_DEFAULT)" >&2
+	echo "  --organization <number>    template only, optional; organisation number, nine digits" >&2
+	echo "  --org-name <name>          template only, optional; legal name of the organisation" >&2
+	echo "  --ad-ou-dn <dn>            template only, optional; the OU whose name is the acronym" >&2
+	echo "  --org-mail <addresses>     template only; FEIDE contact addresses, space separated" >&2
+	echo "  --account-pattern <regex>  template only; which account names are people, such as vi[0-9]{4}" >&2
+	echo "  --affiliation <list>       template only, optional; default \"member employee\"" >&2
+	echo "  --sikt-account <account>   template only, optional; default feide" >&2
+	echo "  --debug                    template only, optional; DISABLE_SIKT_ADDRESS_CHECKING='true' and a throwaway AD CA" >&2
 	echo "  --add-rc4                  optional; lets Kerberos use RC4 for a join user with no AES keys in AD" >&2
 	echo "  -h, --help                 print this and exit" >&2
 	echo "example: $0 --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub" >&2
@@ -233,6 +278,7 @@ BUILD_ISO_TOOLS=(
 	"/usr/bin/rpmkeys rpm"
 	"/usr/bin/sed sed"
 	"/usr/bin/sort coreutils"
+	"/usr/bin/tr coreutils"
 	"/usr/bin/xorriso xorriso"
 	"/usr/sbin/mksquashfs squashfs-tools"
 	"/usr/sbin/unsquashfs squashfs-tools"
@@ -521,7 +567,8 @@ build_iso_is_template() {
 # Takes the kickstart, the release, host name, IP, netmask, gateway, DNS
 # servers, the NTP servers separated by commas (may be empty), the
 # repository URL (may be empty, then BUILD_ISO_REPO_DEFAULT) and then the
-# public key files. Prints the path of the kickstart
+# public key files. Reads BUILD_ISO_PREFILL and BUILD_ISO_DEBUG for the
+# @PREFILL@ and @DEBUG@ values. Prints the path of the kickstart
 # to use: the original when it is not a template, otherwise a filled-in
 # copy in the work directory named after the host. Comment lines are
 # copied as they are. Returns 1 when a value is missing or malformed, or
@@ -539,8 +586,8 @@ build_iso_fill_kickstart() {
 	shift 9
 	keyfiles=("$@")
 	if ! build_iso_is_template "$kickstart"; then
-		if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo" || ${#keyfiles[@]} -gt 0 ]]; then
-			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo and --sshkey are for templates only"
+		if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_DEBUG" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
+			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account and --debug are for templates only"
 			return 1
 		fi
 		echo "$kickstart"
@@ -603,6 +650,18 @@ build_iso_fill_kickstart() {
 		build_iso_log "the --sshkey files hold no public key"
 		return 1
 	fi
+	# One shell word per value, single quoted: %post runs it with bash.
+	prefill=""
+	for arg in ${BUILD_ISO_PREFILL[@]+"${BUILD_ISO_PREFILL[@]}"}; do
+		if [[ "$arg" == *$'\n'* ]]; then
+			build_iso_log "a value for /etc/feide/env holds a line break"
+			return 1
+		fi
+		prefill="$prefill $(build_iso_quote "$arg")"
+	done
+	[[ -n "$BUILD_ISO_DEBUG" ]] && prefill="$prefill --debug"
+	prefill="${prefill# }"
+	debug="${BUILD_ISO_DEBUG:-no}"
 	/usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE/fill"
 	filled="$BUILD_ISO_STAGE/fill/$hostname.ks"
 	while IFS= read -r ksline || [[ -n "$ksline" ]]; do
@@ -617,6 +676,9 @@ build_iso_fill_kickstart() {
 		ksline="${ksline//@GATEWAY@/$gateway}"
 		ksline="${ksline//@NAMESERVERS@/$nameservers}"
 		ksline="${ksline//@REPO@/$repo}"
+		ksline="${ksline//@DEBUG@/$debug}"
+		# Quoted, so a "&" in a value stays a "&" under bash 5.2.
+		ksline="${ksline//@PREFILL@/"$prefill"}"
 		if [[ "$ksline" == *@NTPSERVER@* ]]; then
 			for ntp in "${ntps[@]}"; do
 				printf '%s\n' "${ksline//@NTPSERVER@/$ntp}"
@@ -736,7 +798,7 @@ build_iso_main() {
 	keyfiles=()
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
-			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--sshkey)
+			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account)
 				if [[ $# -lt 2 ]]; then
 					build_iso_log "$1 needs a value"
 					build_iso_usage
@@ -757,6 +819,7 @@ build_iso_main() {
 					--ntp-server) ntpservers="${ntpservers:+$ntpservers,}$2" ;;
 					--repo) repo="$2" ;;
 					--sshkey) keyfiles+=("$2") ;;
+					--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account) BUILD_ISO_PREFILL+=("$1" "$2") ;;
 				esac
 				shift 2
 				;;
@@ -774,12 +837,21 @@ build_iso_main() {
 			--ntp-server=*) ntpservers="${ntpservers:+$ntpservers,}${1#*=}"; shift ;;
 			--repo=*) repo="${1#*=}"; shift ;;
 			--sshkey=*) keyfiles+=("${1#*=}"); shift ;;
+			--organization=*|--org-name=*|--ad-ou-dn=*|--org-mail=*|--account-pattern=*|--affiliation=*|--sikt-account=*) BUILD_ISO_PREFILL+=("${1%%=*}" "${1#*=}"); shift ;;
+			--debug) BUILD_ISO_DEBUG="yes"; shift ;;
 			--add-rc4) BUILD_ISO_ADD_RC4="yes"; shift ;;
 			-h|--help) build_iso_usage; exit 0 ;;
 			*) build_iso_log "unknown option $1"; build_iso_usage; exit 2 ;;
 		esac
 	done
 	[[ -n "$release" && -n "$kickstart" ]] || { build_iso_usage; exit 2; }
+	# The join domain is the AD domain, and DOMAIN of the env file with it.
+	if [[ -n "$join_domain" ]] && build_iso_is_template "$kickstart"; then
+		BUILD_ISO_PREFILL+=(--domain "$(echo "$join_domain" | /usr/bin/tr 'A-Z' 'a-z')")
+	fi
+	if [[ -n "$BUILD_ISO_DEBUG" ]]; then
+		build_iso_log "WARNING: --debug: the host answers FEIDE requests from any address and trusts a throwaway AD CA; never use this ISO in production"
+	fi
 	build_iso_check_tools || exit 1
 	build_iso_require_root || exit 1
 	# Called on its own line, not with "|| exit 1": bash turns set -e off

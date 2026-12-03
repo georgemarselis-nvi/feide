@@ -1,4 +1,4 @@
-# Version: 0.3
+# Version: 0.4
 # Template for a FEIDE-in-a-box host on AlmaLinux 9. Not a kickstart by
 # itself: anaconda/build_iso.sh fills in the values marked @NAME@ and puts
 # the result on the ISO. It refuses to build when a value is missing.
@@ -16,8 +16,13 @@
 #   @REPO@         from --repo, optional; the repository cloned into
 #                  /opt/feide, https://github.com/georgemarselis-nvi/feide
 #                  when not given
+#   @PREFILL@      the values for /etc/feide/env from --join-domain,
+#                  --organization, --org-name, --ad-ou-dn, --org-mail,
+#                  --account-pattern, --affiliation, --sikt-account and
+#                  --debug, as arguments of scripts/prefill_env.sh
+#   @DEBUG@        yes with --debug, no without
 # Build the ISO (this template goes inside it, filled in):
-# sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub
+# sudo anaconda/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no --org-mail feide@example.no --account-pattern 'ab[0-9]{4}'
 # Roll, on the hypervisor:
 # /usr/bin/time /usr/bin/virt-install --name feide.example.no --memory 4096 --vcpus 2 --disk pool=default,size=40,format=qcow2 --cdrom /var/lib/libvirt/iso/AlmaLinux-9.8-feide-x86_64-boot.iso --os-variant almalinux9 --boot uefi --network bridge=br0,model=e1000 --graphics none --console pty,target_type=serial --wait=-1
 # After roll:
@@ -192,10 +197,29 @@ EOF
 /usr/bin/git clone '@REPO@' /opt/feide
 
 #
+# /etc/feide/env: the values given to build_iso.sh; orchestrator.sh looks
+# up the rest at first boot
+/opt/feide/scripts/prefill_env.sh @PREFILL@ /etc/feide/env
+
+#
+# --debug only: a throwaway self-signed CA certificate in place of the AD
+# CA, so the container starts. TLS to AD fails against it; replace it with
+# the real CA certificate and restart feide-start.service.
+if [[ '@DEBUG@' == yes ]]; then
+	/usr/bin/certtool --generate-privkey --outfile /root/ad-ca-throwaway.key
+	/usr/bin/printf 'cn = "FEIDE throwaway AD CA, replace me"\nexpiration_days = 30\nca\ncert_signing_key\n' > /root/ad-ca-throwaway.template
+	/usr/bin/certtool --generate-self-signed --load-privkey /root/ad-ca-throwaway.key --outfile /etc/pki/tls/certs/ad-ca.crt --template /root/ad-ca-throwaway.template
+	/usr/bin/rm -f /root/ad-ca-throwaway.key /root/ad-ca-throwaway.template
+	/usr/bin/chmod 0644 /etc/pki/tls/certs/ad-ca.crt
+fi
+
+#
 # FEIDE proxy at boot: feide-build builds the image once docker is up;
-# feide-start starts the container after it, but only once /etc/feide/env
-# (orchestrator.sh) and the AD CA certificate exist. Until then it is
-# skipped; start it by hand with systemctl start feide-start.service.
+# feide-orchestrator fills /etc/feide/env (orchestrator.sh, with a ticket
+# from the machine keytab); feide-start starts the container after both,
+# but only once the AD CA certificate exists. Until then it is skipped;
+# start it by hand with systemctl start feide-start.service. Read what
+# happened with journalctl -u feide-orchestrator -u feide-start.
 /usr/bin/cat > /etc/systemd/system/feide-build.service << 'EOF'
 [Unit]
 Description=Build the FEIDE proxy image
@@ -215,12 +239,28 @@ TimeoutStartSec=30min
 WantedBy=multi-user.target
 EOF
 
+/usr/bin/cat > /etc/systemd/system/feide-orchestrator.service << 'EOF'
+[Unit]
+Description=Fill /etc/feide/env for the FEIDE proxy
+Wants=network-online.target
+After=network-online.target
+Before=feide-start.service
+ConditionPathExists=/opt/feide/scripts/orchestrator.sh
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/feide/scripts/orchestrator.sh /etc/feide/env
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 /usr/bin/cat > /etc/systemd/system/feide-start.service << 'EOF'
 [Unit]
 Description=Start the FEIDE proxy container
-Requires=feide-build.service
-After=feide-build.service
-ConditionPathExists=/etc/feide/env
+Requires=feide-build.service feide-orchestrator.service
+After=feide-build.service feide-orchestrator.service
 ConditionPathExists=/etc/pki/tls/certs/ad-ca.crt
 
 [Service]
@@ -234,7 +274,7 @@ ExecStop=/usr/bin/docker compose down
 WantedBy=multi-user.target
 EOF
 
-/usr/bin/systemctl enable feide-build.service feide-start.service
+/usr/bin/systemctl enable feide-build.service feide-orchestrator.service feide-start.service
 
 #
 # Journal forwarding, off by default. Everything on this host, slapd and
