@@ -36,12 +36,13 @@
 #   NOREDUORGSCHEMAVERSION  set by hand; defaults to 2.0 if absent
 #   AD_SERVER               from the _ldap._tcp.dc._msdcs SRV record of
 #                           DOMAIN; the first domain controller listed
-#   AD_OU_DN                the one OU directly under the base DN of
-#                           DOMAIN, Domain Controllers left out, found
-#                           with ldapsearch; none or more than one stops
-#                           the run with the list, and AD_OU_DN is then
-#                           set by hand to the OU whose name is the
-#                           acronym
+#   AD_OU_DN                the OU directly under the base DN of DOMAIN
+#                           that holds SIKT_ACCOUNT: Domain Controllers,
+#                           Microsoft Exchange Security Groups and OUs
+#                           without users are dropped, and the rest are
+#                           searched for the account. No OU or more than
+#                           one stops the run with the list, and
+#                           AD_OU_DN is then set by hand
 #   NOREDUORGACRONYM        ad_ou_acronym.sh, from AD_SERVER and AD_OU_DN
 #   AD_TLS                  how feide_people.py protects its connections
 #                           to AD: ldaps (port 636) or starttls (port
@@ -284,34 +285,65 @@ orchestrator_kdestroy() {
 }
 
 # Takes a server and a base DN. Prints the DN of every OU directly under
-# the base, one per line, Domain Controllers left out.
+# the base, one per line, Domain Controllers and Microsoft Exchange
+# Security Groups (made by Exchange setup, groups only) left out.
 orchestrator_list_ous() {
 	/usr/bin/ldapsearch -LLL -Q -Y GSSAPI -o ldif-wrap=no -H "ldap://$1" -b "$2" -s one '(objectClass=organizationalUnit)' 1.1 | while IFS= read -r line; do
 		case "$line" in
 			'dn:: '*) printf '%s\n' "${line#dn:: }" | /usr/bin/base64 -d; echo ;;
 			'dn: '*) printf '%s\n' "${line#dn: }" ;;
 		esac
-	done | /usr/bin/grep -iv '^OU=Domain Controllers,'
+	done | /usr/bin/grep -iv -e '^OU=Domain Controllers,' -e '^OU=Microsoft Exchange Security Groups,'
 }
 
+# Takes a server, a base DN and an LDAP filter. Returns 0 when at least
+# one user under the base matches the filter.
+orchestrator_has_user() {
+	/usr/bin/ldapsearch -LLL -Q -Y GSSAPI -o ldif-wrap=no -z 1 -H "ldap://$1" -b "$2" -s sub "(&(objectCategory=person)(objectClass=user)$3)" 1.1 2>/dev/null | /usr/bin/grep -q '^dn'
+}
+
+# AD_OU_DN is the OU directly under the base DN that holds SIKT_ACCOUNT.
+# OUs without users are dropped first; each remaining one is searched for
+# the account.
 orchestrator_resolve_ou() {
 	orchestrator_has AD_OU_DN && return 0
 	base=$(echo "$DOMAIN" | /usr/bin/sed 's/\./,DC=/g; s/^/DC=/')
-	# ldapsearch prints its own error; a failed search counts as no OU.
-	ous=$(orchestrator_list_ous "$AD_SERVER" "$base" || true)
-	count=$(printf '%s' "$ous" | /usr/bin/grep -c . || true)
-	if [[ "$count" -ne 1 ]]; then
-		echo "$0: found $count OUs directly under $base on $AD_SERVER, need exactly one:" >&2
-		[[ -n "$ous" ]] && printf '%s\n' "$ous" | /usr/bin/sed 's/^/  /' >&2
-		orchestrator_require AD_OU_DN "OU=XYZ,$base"
+	# The account name goes into an LDAP filter, so only the characters an
+	# sAMAccountName is made of are let through.
+	if [[ ! "$SIKT_ACCOUNT" =~ ^[A-Za-z0-9._-]+$ ]]; then
+		echo "$0: SIKT_ACCOUNT holds characters an account name does not have: $SIKT_ACCOUNT" >&2
 		return 1
 	fi
-	orchestrator_set AD_OU_DN "$ous"
+	# ldapsearch prints its own error; a failed search counts as no OU.
+	ous=$(orchestrator_list_ous "$AD_SERVER" "$base" || true)
+	with_users=()
+	while IFS= read -r ou; do
+		[[ -n "$ou" ]] || continue
+		orchestrator_has_user "$AD_SERVER" "$ou" "" && with_users+=("$ou")
+	done <<< "$ous"
+	found=()
+	for ou in ${with_users[@]+"${with_users[@]}"}; do
+		orchestrator_has_user "$AD_SERVER" "$ou" "(sAMAccountName=$SIKT_ACCOUNT)" && found+=("$ou")
+	done
+	if [[ ${#found[@]} -eq 1 ]]; then
+		orchestrator_set AD_OU_DN "${found[0]}"
+		return 0
+	fi
+	if [[ ${#found[@]} -eq 0 ]]; then
+		echo "$0: SIKT_ACCOUNT $SIKT_ACCOUNT is in none of the OUs with users directly under $base on $AD_SERVER. Create it inside the OU of the organisation. OUs searched:" >&2
+		[[ ${#with_users[@]} -gt 0 ]] && printf '  %s\n' "${with_users[@]}" >&2
+	else
+		echo "$0: SIKT_ACCOUNT $SIKT_ACCOUNT is in more than one OU under $base on $AD_SERVER:" >&2
+		printf '  %s\n' "${found[@]}" >&2
+	fi
+	orchestrator_require AD_OU_DN "OU=XYZ,$base"
+	return 1
 }
 
 orchestrator_resolve_acronym() {
 	orchestrator_has NOREDUORGACRONYM && return 0
 	orchestrator_resolve_ad_server || return 1
+	orchestrator_has SIKT_ACCOUNT || orchestrator_set SIKT_ACCOUNT "$ORCHESTRATOR_DEFAULT_SIKT_ACCOUNT" || return 1
 	orchestrator_kinit || return 1
 	orchestrator_resolve_ou || return 1
 	# ad_ou_acronym prints the bare value, never shell code: the name comes
