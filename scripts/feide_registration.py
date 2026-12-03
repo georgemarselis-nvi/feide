@@ -3,7 +3,7 @@
 # Library behind the registration of a new FEIDE-in-a-box organisation:
 # discovery, the form fields and their checks, the registration email to
 # Sikt, the next steps for the operator, the build_iso.sh command and the
-# VirtualBox commands. No user interface: register_org_with_sikt.py is
+# virt-install command. No user interface: register_org_with_sikt.py is
 # the terminal front end, and a web front end can import the same module.
 #
 # Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
@@ -25,7 +25,7 @@
 #   - nothing is printed and no file is written; a front end gets the
 #     text back and decides where it goes
 #   - discovery runs commands on the host the module runs on (dig,
-#     discover_domain.sh, brreg_lookup.sh, ip); a web app runs it on the
+#     discover_domain.sh, brreg_lookup.sh); a web app runs it on the
 #     build host or leaves the fields for the user to fill in
 #   - formatting of the next steps goes through a Style object; the
 #     default Style adds nothing, a front end passes its own (ANSI codes
@@ -44,7 +44,7 @@
 #   message = feide_registration.feide_registration_email(values)
 #   steps = feide_registration.feide_registration_instructions(values, eml_path, style)
 #   build = feide_registration.feide_registration_build_command(values)
-#   vbox = feide_registration.feide_registration_virtualbox_commands(values)
+#   roll = feide_registration.feide_registration_virt_install_command(values)
 
 import email.message
 import email.utils
@@ -208,14 +208,6 @@ def feide_registration_discover_sshkey() -> str:
         if feide_registration_key_type(feide_registration_read_key(key)) == "ssh-ed25519":
             return key
     return keys[0] if keys else ""
-
-
-def feide_registration_discover_interface() -> str:
-    """Returns the network interface of the default route of this host, or
-    an empty string."""
-    out = feide_registration_run(["/usr/sbin/ip", "-o", "route", "show", "default"]) or ""
-    match = re.search(r"\bdev\s+(\S+)", out)
-    return match.group(1) if match else ""
 
 
 def feide_registration_discover_sikt_addresses() -> List[str]:
@@ -489,27 +481,25 @@ def feide_registration_build_command(values: Dict[str, str]) -> str:
     return " ".join(shlex.quote(arg) for arg in args)
 
 
-def feide_registration_virtualbox_commands(values: Dict[str, str]) -> List[str]:
-    """Takes the form values; returns the VBoxManage commands that create
-    the VM and boot it from the ISO, one command per line, sized like the
-    virt-install line in config/feide.ks.template (4096 MB, 2 CPUs, 40 GB,
-    UEFI). The installer runs on the serial console, so the first serial
-    port is a socket on the host; socat connects to it."""
-    name = values["hostname"]
-    disk = os.path.join(feide_registration_home(), "VirtualBox VMs", name, name + ".vdi")
-    sock = "/tmp/%s.serial" % name
-    interface = feide_registration_discover_interface() or "eth0"
-    commands = [
-        ["VBoxManage", "createvm", "--name", name, "--ostype", "RedHat_64", "--register"],
-        ["VBoxManage", "modifyvm", name, "--memory", "4096", "--cpus", "2", "--firmware", "efi", "--nic1", "bridged", "--bridge-adapter1", interface, "--uart1", "0x3F8", "4", "--uart-mode1", "server", sock],
-        ["VBoxManage", "createmedium", "disk", "--filename", disk, "--size", "40960"],
-        ["VBoxManage", "storagectl", name, "--name", "SATA", "--add", "sata"],
-        ["VBoxManage", "storageattach", name, "--storagectl", "SATA", "--port", "0", "--device", "0", "--type", "hdd", "--medium", disk],
-        ["VBoxManage", "storageattach", name, "--storagectl", "SATA", "--port", "1", "--device", "0", "--type", "dvddrive", "--medium", feide_registration_iso(values)],
-        ["VBoxManage", "startvm", name, "--type", "headless"],
-        ["socat", "-,raw,echo=0", "UNIX-CONNECT:" + sock],
-    ]
-    return [" ".join(shlex.quote(arg) for arg in command) for command in commands]
+def feide_registration_virt_install_command(values: Dict[str, str]) -> str:
+    """Takes the form values; returns the virt-install command on one line
+    that creates the VM and boots it from the ISO, as in the comment of
+    config/feide.ks.template: 4096 MB, 2 CPUs, a 40 GB qcow2 disk in the
+    default pool, UEFI, bridge br0 and the installer on the serial console
+    of the terminal it runs in."""
+    args = ["sudo", "/usr/bin/virt-install",
+            "--name", values["hostname"],
+            "--memory", "4096",
+            "--vcpus", "2",
+            "--disk", "pool=default,size=40,format=qcow2",
+            "--cdrom", feide_registration_iso(values),
+            "--os-variant", "almalinux9",
+            "--boot", "uefi",
+            "--network", "bridge=br0,model=e1000",
+            "--graphics", "none",
+            "--console", "pty,target_type=serial",
+            "--wait=-1"]
+    return " ".join(shlex.quote(arg) for arg in args)
 
 
 def feide_registration_base_dn(domain: str) -> str:
@@ -518,7 +508,7 @@ def feide_registration_base_dn(domain: str) -> str:
 
 def feide_registration_instructions(values: Dict[str, str], eml: str, style: Optional[Style] = None) -> str:
     """Takes the form values, the path of the .eml file and a Style;
-    returns what the operator does next. The build_iso.sh and VirtualBox
+    returns what the operator does next. The build_iso.sh and virt-install
     commands are not in it: a front end shows them last, on their own."""
     style = style or Style()
     base_dn_upper = ",".join("DC=" + label for label in values["domain"].split("."))

@@ -33,7 +33,7 @@
 #      feide_registration_<domain>.eml in the current directory, ready to
 #      open in a mail client, and prints it
 #   4. prints the next steps, then the build_iso.sh command and the
-#      VirtualBox commands last
+#      virt-install command last
 #
 # Nothing is sent and nothing on the system is changed apart from the
 # .eml file and, when an SSH key is pasted into the form, the
@@ -53,9 +53,8 @@
 #
 # Requires: python3 (standard library only), feide_registration.py in the
 # same directory, bind-utils (dig), curl and jq (for discover_domain.sh
-# and brreg_lookup.sh). The VirtualBox commands it prints need VirtualBox
-# and socat on the VirtualBox host. Run from anywhere; the scripts next to
-# it are found from its own path.
+# and brreg_lookup.sh). Run from anywhere; the scripts next to it are
+# found from its own path.
 #
 # Usage:
 #   scripts/register_org_with_sikt.py
@@ -345,10 +344,9 @@ def register_org_with_sikt_main() -> int:
     print()
     print(REGISTER_ORG_WITH_SIKT_RULE)
     print()
-    print(style.strong("if you run virtualbox, this is the command"))
+    print(style.strong("if you run libvirt, this is the command"))
     print()
-    for command in feide_registration.feide_registration_virtualbox_commands(values):
-        print(command)
+    print(feide_registration.feide_registration_virt_install_command(values))
     return 0
 
 
