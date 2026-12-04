@@ -323,7 +323,7 @@ def feide_registration_check_ipv4_or_cidr(value: str) -> Optional[str]:
     try:
         ipaddress.IPv4Interface(value)
     except ValueError:
-        return "Currently, the host must use IPv4. You can use a prefix such as %s" % FEIDE_REGISTRATION_EXAMPLE_PREFIX
+        return "Currently, the host must use IPv4. You can use a prefix, such as %s" % FEIDE_REGISTRATION_EXAMPLE_PREFIX
     return None
 
 
@@ -438,10 +438,10 @@ def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) 
     return [
         Field("name", "Organisation name", name, True, "Legal name, as fetched from Brønnøysundregisteret", feide_registration_check_name),
         Field("orgnr", "Organisation number", orgnr, True, "Organisation number, as fetched from Brønnøysundregisteret", feide_registration_check_orgnr),
-        Field("domain", "Domain", domain, True, "Domain of the organisation, e.g. example.no", feide_registration_check_hostname, fixed=True),
+        Field("domain", "Domain", domain, True, "Domain of the organisation, e.g. example.no", feide_registration_check_hostname, fixed=True, lower=True),
         Field("org_mail", "FEIDE contact addresses", "", True, "Where Sikt and FEIDE users can reach your organisation. Comma-separated list.", feide_registration_check_mail, empty="FEIDE contact addresses are required"),
         Field("account_pattern", "People account pattern", ".*", True, "Regular expression field, in case your organisation requires a pattern, such as \"foo1234bar\".\nThe default **.*** matches every account.", feide_registration_check_regex),
-        Field("ldap_hostname", "Public name of the proxy", "feide." + domain if domain else "", True, "The name Sikt connects to on port 636. Sikt insists on LDAPS and does not accept StartTLS", feide_registration_check_hostname),
+        Field("ldap_hostname", "Public name of the proxy", "feide." + domain if domain else "", True, "The name Sikt connects to on port 636. Sikt insists on LDAPS and does not accept StartTLS", feide_registration_check_hostname, lower=True),
         Field("acme_server", "ACME directory URL", "", False, "Optional. This is the address of the ACME service of your certificate authority.\nIf you have these three values, we can automate certificate generation for __feide-in-a-box__.", feide_registration_check_acme_url),
         Field("acme_eab_kid", "EAB key ID", "", False, "Optional. This is the key ID that your certificate authority gave you.\nIf you have these three values, we can automate certificate generation for __feide-in-a-box__.", feide_registration_check_eab),
         Field("acme_eab_hmac", "EAB HMAC key", "", False, "Optional. This is the secret key that your certificate authority gave you.\nIf you have these three values, we can automate certificate generation for __feide-in-a-box__.", feide_registration_check_eab, "secret"),
@@ -672,7 +672,7 @@ def feide_registration_opening(fields: List[Field], style: Optional[Style] = Non
     the greeting, the values and the heading of the next steps."""
     style = style or Style()
     lines = [
-        "Dear user: Congrats on configuring \"feide-in-a-box\" for the first time. Here are your values",
+        "Dear user: Congrats on configuring \"feide-in-a-box\" for the first time. Here are your values:",
         "",
         feide_registration_summary(fields),
         "",
