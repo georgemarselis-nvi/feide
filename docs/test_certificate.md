@@ -1,6 +1,6 @@
 # Test certificate
 
-A self-signed certificate for ldap.vetinst.no, for testing the container
+A self-signed certificate for feide.vetinst.no, for testing the container
 before the real certificate is issued. FEIDE will not accept it; it is
 only for starting and testing the proxy locally.
 
@@ -32,7 +32,7 @@ Give the key to it:
 Write the certificate template. It answers certtool's questions, so
 nothing is asked interactively. feide.template is in .gitignore:
 
-    printf 'organization = "Veterinærinstituttet"\nunit = "VI"\nlocality = "Ås"\nstate = "Akershus"\ncountry = NO\ncn = "ldap.vetinst.no"\nemail = "feide@vetinst.no"\ndns_name = "ldap.vetinst.no"\nexpiration_days = 30\ntls_www_server\nsigning_key\nencryption_key\n' > feide.template
+    printf 'organization = "Veterinærinstituttet"\nunit = "VI"\nlocality = "Ås"\nstate = "Akershus"\ncountry = NO\ncn = "feide.vetinst.no"\nemail = "feide@vetinst.no"\ndns_name = "feide.vetinst.no"\nexpiration_days = 30\ntls_www_server\nsigning_key\nencryption_key\n' > feide.template
 
 Create the certificate from the key and the template:
 
@@ -45,5 +45,5 @@ The certificate is valid for 30 days.
 - The template is a file in the current directory, not a process
   substitution: sudo closes extra file descriptors, so certtool would not
   see it.
-- Change the organisation details, ldap.vetinst.no (in cn and dns_name)
+- Change the organisation details, feide.vetinst.no (in cn and dns_name)
   and the e-mail address for another host.

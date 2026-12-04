@@ -45,7 +45,7 @@ NOREDUORGACRONYM=''
 NOREDUORGSCHEMAVERSION='2.0'
 # Set by hand: FEIDE contact addresses of the organisation, comma separated.
 ORG_MAIL=''
-# Public name of the proxy; default ldap.<DOMAIN>.
+# Public name of the proxy; default feide.<DOMAIN>.
 LDAP_HOSTNAME=''
 
 # Active Directory

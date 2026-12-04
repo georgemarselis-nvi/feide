@@ -134,7 +134,7 @@
 #                              the proxy, the one Sikt connects to
 #                              (LDAP_HOSTNAME), such as feide.example.no.
 #                              Without it orchestrator.sh takes
-#                              ldap.<domain>
+#                              feide.<domain>
 #   --acme-server <url>        template only, optional; https URL of the
 #                              ACME directory of the certificate authority.
 #                              Give it with --acme-eab-kid and
@@ -264,7 +264,7 @@ build_iso_usage() {
 	echo "  --account-pattern <regex>  template only; which account names are people, such as ab[0-9]{4}" >&2
 	echo "  --affiliation <list>       template only, optional; default \"member employee\"" >&2
 	echo "  --sikt-account <account>   template only, optional; default feide" >&2
-	echo "  --public-name <name>       template only, optional; public name of the proxy (default ldap.<domain>)" >&2
+	echo "  --public-name <name>       template only, optional; public name of the proxy (default feide.<domain>)" >&2
 	echo "  --acme-server <url>        template only, optional; ACME directory URL, with the two --acme-eab options" >&2
 	echo "  --acme-eab-kid <id>        template only, optional; External Account Binding key ID" >&2
 	echo "  --acme-eab-hmac-key <key>  template only, optional; External Account Binding HMAC key (plain text in the ISO)" >&2

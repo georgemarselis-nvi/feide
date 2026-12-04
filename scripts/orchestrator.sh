@@ -72,7 +72,7 @@
 #   AD_BASE_DN              optional, set by hand; where people are
 #                           searched in AD. Without it, the whole domain
 #   LDAP_HOSTNAME           the public name of the proxy; defaults to
-#                           ldap.<DOMAIN> if absent
+#                           feide.<DOMAIN> if absent
 #   SIKT_TEST_URL           optional, set by hand; Sikt's LDAP test tool
 #                           API, called once at container start. Sikt
 #                           has no such API yet (feature request
@@ -238,7 +238,7 @@ orchestrator_resolve_sikt_addresses() {
 
 orchestrator_resolve_ldap_hostname() {
 	orchestrator_has LDAP_HOSTNAME && return 0
-	orchestrator_set LDAP_HOSTNAME "ldap.$DOMAIN"
+	orchestrator_set LDAP_HOSTNAME "feide.$DOMAIN"
 }
 
 orchestrator_resolve_sikt_test() {
