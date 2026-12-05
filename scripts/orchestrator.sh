@@ -247,13 +247,25 @@ orchestrator_resolve_sikt_test() {
 	orchestrator_set SIKT_TEST_ACCOUNT feide
 }
 
+# AD_SERVER is the first domain controller DNS names for DOMAIN. At boot
+# DNS may not answer yet, so the lookup is tried 5 times, waiting 5, 10,
+# 20 and 40 seconds between the tries.
 orchestrator_resolve_ad_server() {
 	orchestrator_has AD_SERVER && return 0
-	dc=$(orchestrator_first_dc "$DOMAIN")
-	if [[ -n "$dc" ]]; then
-		orchestrator_set AD_SERVER "$dc"
-		return 0
-	fi
+	try=1
+	for wait in 5 10 20 40 0; do
+		dc=$(orchestrator_first_dc "$DOMAIN")
+		if [[ -n "$dc" ]]; then
+			orchestrator_set AD_SERVER "$dc"
+			return 0
+		fi
+		if [[ "$wait" -gt 0 ]]; then
+			echo "$0: no domain controller found for $DOMAIN in DNS, try $try of 5; trying again in $wait seconds" >&2
+			/usr/bin/sleep "$wait"
+		fi
+		try=$((try + 1))
+	done
+	echo "$0: AD/DNS was not responding." >&2
 	orchestrator_require AD_SERVER "dc01.$DOMAIN"
 }
 
