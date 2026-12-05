@@ -370,6 +370,20 @@ def feide_registration_check_mail(value: str) -> Optional[str]:
     return None
 
 
+def feide_registration_check_person(value: str) -> Optional[str]:
+    if len(value) < 2 or not any(character.isalpha() for character in value) or not value.isprintable():
+        return "Insert the full name of the contact person"
+    return None
+
+
+def feide_registration_check_single_mail(value: str) -> Optional[str]:
+    if "," in value:
+        return "Insert one email address, not a list"
+    if not re.fullmatch(r"[^@\s,]+@[a-z0-9.-]+\.[a-z]{2,}", value.strip()):
+        return "Insert a valid email address"
+    return None
+
+
 def feide_registration_check_regex(value: str) -> Optional[str]:
     try:
         re.compile(value)
@@ -441,6 +455,8 @@ def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) 
         Field("orgnr", "Organisation number", orgnr, True, "Organisation number, as fetched from Brønnøysundregisteret", feide_registration_check_orgnr),
         Field("domain", "Domain", domain, True, "Domain of the organisation, e.g. example.no", feide_registration_check_hostname, fixed=True, lower=True),
         Field("org_mail", "FEIDE contact addresses", "", True, "Where Sikt and FEIDE users can reach your organisation. Comma-separated list.", feide_registration_check_mail, empty="FEIDE contact addresses are required"),
+        Field("contact_person", "Contact person", "", True, "Full name of the person who signs the registration documents for your organisation.", feide_registration_check_person, empty="A contact person is required"),
+        Field("contact_email", "Contact email", "", True, "Email of the contact person who signs the documents.\nIt may be the same as a FEIDE contact address above.", feide_registration_check_single_mail, empty="A contact email is required"),
         Field("account_pattern", "People account pattern", ".*", True, "Regular expression field, in case your organisation requires a pattern, such as \"foo1234bar\".\nThe default **.*** matches every account.", feide_registration_check_regex),
         Field("ldap_hostname", "Public name of the proxy", "feide." + domain if domain else "", True, "The name Sikt connects to on port 636. Sikt insists on LDAPS and does not accept StartTLS", feide_registration_check_hostname, lower=True),
         Field("acme_server", "ACME directory URL", "", False, "Optional. This is the address of the ACME service of your certificate authority.\nIf you have these three values, we can automate certificate generation for __feide-in-a-box__.", feide_registration_check_acme_url),
@@ -784,6 +800,8 @@ def feide_registration_email(values: Dict[str, str]) -> email.message.EmailMessa
         "Bind DN:                 uid=%s,ou=people,%s" % (values["sikt_account"], base_dn),
         "Password:                sent to you separately",
         "Point of contact:        %s" % ", ".join(feide_registration_mail_list(values["org_mail"])),
+        "Contact person:          %s" % values["contact_person"],
+        "Contact email:           %s" % values["contact_email"],
         "",
         "Let us know what else you need.",
         "",

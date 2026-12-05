@@ -1,11 +1,10 @@
-#!/usr/bin/python3
-# scripts/register_org_with_sikt.py
+# scripts/feide_registration.py
 #
-# Registration form for a new FEIDE-in-a-box organisation, in the
-# terminal. Runs on the build host, before the ISO is built. Everything
-# that is not the terminal (discovery, fields, checks, email, next steps,
-# commands) is in feide_registration.py next to it, so a web front end
-# can use the same code.
+# Library behind the registration of a new FEIDE-in-a-box organisation:
+# discovery, the form fields and their checks, the registration email to
+# Sikt, the next steps for the operator, the build_iso.sh command and the
+# virt-install command. No user interface: register_org_with_sikt.py is
+# the terminal front end and a web front end can import the same module.
 #
 # Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
 # Author: George Marselis <george.marselis@vetinst.no>
@@ -23,613 +22,792 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 #
-# What it does, in order:
-#   1. runs the discovery of feide_registration.py: the domain, the name
-#      and organisation number, the domain controllers, the DNS servers,
-#      the AlmaLinux release of the build host and the SSH public key of
-#      the user who runs it
-#   2. shows a form with every value, the discovered ones filled in, and
-#      asks for the rest. Required values are marked with *. The FEIDE
-#      contact address starts as feide@<domain>. A value that passed its
-#      check is marked ok in green
-#   3. writes the registration email to Sikt to
-#      feide_registration_<domain>.eml in the current directory, ready to
-#      open in a mail client
-#   4. prints the values, then step 1 (send the email) with the email,
-#      then the path of the .eml file and the next steps from 2 on, then
-#      the build_iso.sh command, the virt-install command and the note
-#      about booting the ISO last
+# Rules for every function here:
+#   - nothing is printed and no file is written; a front end gets the
+#     text back and decides where it goes
+#   - discovery runs commands on the host the module runs on (dig,
+#     discover_domain.sh, brreg_lookup.sh); a web app runs it on the
+#     build host or leaves the fields for the user to fill in
+#   - formatting of the next steps goes through a Style object; the
+#     default Style adds nothing, a front end passes its own (ANSI codes
+#     for a terminal, HTML tags for a web page)
 #
-# Nothing is sent and nothing on the system is changed apart from the
-# .eml file, the feide_sshkey_<domain>.pub file when an SSH key is pasted
-# into the form (build_iso.sh takes key files only) and the
-# feide_eab_hmac_<domain>.key file when the certificate fields are filled
-# in (mode 0600, so the HMAC key is on no command line and is never
-# printed). All go in the current directory. The AD join password is
-# never asked for: the installer asks for it.
-#
-# The SSH key field turns green for half a second every time it comes to
-# hold a valid key: the key found at the start, a file from the picker, a
-# path typed by hand or a pasted key. An address typed with its prefix
-# fills the netmask. The gateway of this host is filled in when it is in
-# the subnet of that address.
-#
-# Form keys:
-#   Up, Down, Tab, Shift+Tab   move between fields
-#   Left, Right, Home, End     move inside a field
-#   Backspace, Delete          delete a character
-#   Ctrl+W                     empty the field
-#   Enter, Left, Right         switch a yes/no field
-#   Enter                      on the SSH key field: pick a file. The
-#                              picker starts in the directory typed in
-#                              the field or in the current directory.
-#                              On any other field: next field
-#   F10 or Ctrl+D              done
-#   Esc                        quit without output
-#
-# File picker keys:
-#   Up, Down, Page Up, Page Down, Home, End   move around the list
-#   Enter                                     open a directory or pick a file
-#   Backspace                                 up one directory
-#   Esc                                       back to the form
-#
-# The compiled modules go to feide-pycache-<uid> in the temp directory of
-# the system (/tmp unless TMPDIR says otherwise), never to
-# scripts/__pycache__. Nothing is cached when that directory is not owned
-# by the user or can be written by others.
-#
-# Everything printed after the form is wrapped at 74 columns, except the
-# build_iso.sh and virt-install commands, which stay on one line each so
-# they can be copied and pasted.
-#
-# Requires: python3 (standard library only), feide_registration.py in the
-# same directory, bind-utils (dig), curl and jq (for discover_domain.sh
-# and brreg_lookup.sh). Run from anywhere: the scripts next to it are
-# found from its own path.
-#
-# Usage:
-#   scripts/register_org_with_sikt.py
+# Use:
+#   import feide_registration
+#   fields = feide_registration.feide_registration_fields()
+#   ... the front end fills field.value for each field ...
+#   errors = feide_registration.feide_registration_errors(fields)
+#   values = feide_registration.feide_registration_values(fields)
+#   key = feide_registration.feide_registration_pasted_key(values)
+#   ... when key is not None, the front end writes it to a file and sets
+#       values["sshkey_file"] to its path; otherwise:
+#   values["sshkey_file"] = feide_registration.feide_registration_key_path(values)
+#   ... when values["acme_eab_hmac"] is not empty, the front end writes it
+#       to a file only its owner reads and sets values["acme_eab_hmac_file"]
+#   message = feide_registration.feide_registration_email(values)
+#   opening = feide_registration.feide_registration_opening(fields, style)
+#   first = feide_registration.feide_registration_send_step(style)
+#   saved = feide_registration.feide_registration_saved_step(path of the .eml)
+#   steps = feide_registration.feide_registration_instructions(values, style)
+#   build = feide_registration.feide_registration_build_command(values)
+#   roll = feide_registration.feide_registration_virt_install_command(values)
+#   boot = feide_registration.feide_registration_boot_step(style)
 
-import curses
+import email.message
+import email.utils
+import glob
+import ipaddress
 import os
+import pwd
 import re
-import stat
-import sys
-import tempfile
-import textwrap
-from typing import List, Optional, Tuple
+import shlex
+import subprocess
+from typing import Callable, Dict, List, Optional, Tuple
+
+FEIDE_REGISTRATION_DIR = os.path.dirname(os.path.realpath(__file__))
+FEIDE_REGISTRATION_SIKT_TO = "kontakt@sikt.no"
+FEIDE_REGISTRATION_SUBJECT = "[feide-in-a-box] New org registration"
+FEIDE_REGISTRATION_DEFAULT_RELEASE = "9.8"
+FEIDE_REGISTRATION_MINIMUM_MINOR = 8
+# The account build_iso.sh installs the SSH key for.
+FEIDE_REGISTRATION_SSH_ACCOUNT = "alma"
+FEIDE_REGISTRATION_ACME_KEYS = ("acme_server", "acme_eab_kid", "acme_eab_hmac")
+FEIDE_REGISTRATION_ISO_DIR = "/var/lib/libvirt/iso"
+FEIDE_REGISTRATION_KEY_TYPES = ("ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com")
+FEIDE_REGISTRATION_EXAMPLE_PUBLIC = "203.0.113.10"
+FEIDE_REGISTRATION_EXAMPLE_PREFIX = FEIDE_REGISTRATION_EXAMPLE_PUBLIC + "/24"
+
+Validator = Callable[[str], Optional[str]]
 
 
-def register_org_with_sikt_cache() -> None:
-    """Sends the compiled modules to a directory of its own in the temp
-    directory of the system, not to scripts/__pycache__. The directory is
-    named after the user id and nothing else, so no input reaches the
-    path. It holds at most one file per imported module and Python
-    version. When the directory belongs to someone else, is a link or can
-    be written by others, nothing is cached at all: another user could
-    otherwise plant compiled code there."""
-    cache = os.path.join(tempfile.gettempdir(), "feide-pycache-%d" % os.getuid())
-    try:
-        os.mkdir(cache, 0o700)
-    except FileExistsError:
-        pass
-    except OSError:
-        sys.dont_write_bytecode = True
-        return
-    try:
-        info = os.lstat(cache)
-    except OSError:
-        sys.dont_write_bytecode = True
-        return
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        sys.dont_write_bytecode = True
-        return
-    sys.pycache_prefix = cache
+class Field:
+    """One value of the form. kind is "text", "toggle" (yes or no),
+    "sshkey" (a key file or a pasted key) or "secret" (a front end shows
+    it masked). help_text may hold {value}, which stands for the value of
+    the field. It may hold line breaks and lines that start with "- "
+    (bullets). Text between two ** is shown in bold and text between two __
+    in italics. lower means the front end turns typed capitals into lower
+    case. warning is shown
+    under the help in red, when the front end can. empty is the error for
+    a required field with no value. Without it the error is "<label> is
+    required". fixed means the help is shown in every state of the field,
+    in place of the error too."""
+
+    def __init__(self, key: str, label: str, value: str, required: bool, help_text: str, check: Optional[Validator] = None, kind: str = "text", warning: str = "", empty: str = "", fixed: bool = False, lower: bool = False) -> None:
+        self.key = key
+        self.label = label
+        self.value = value
+        self.required = required
+        self.help_text = help_text
+        self.check = check
+        self.kind = kind
+        self.warning = warning
+        self.empty = empty
+        self.fixed = fixed
+        self.lower = lower
 
 
-register_org_with_sikt_cache()
-
-import feide_registration  # noqa: E402
-from feide_registration import Field  # noqa: E402
-
-REGISTER_ORG_WITH_SIKT_RULE = "-" * 72
-# Width of everything printed after the form, except the two commands.
-REGISTER_ORG_WITH_SIKT_WIDTH = 74
-REGISTER_ORG_WITH_SIKT_ANSI = re.compile(r"\x1b\[[0-9;]*m")
-REGISTER_ORG_WITH_SIKT_KEYS = "Up/Down: move fields |  F10 or Ctrl+D: done | Esc: quit"
-# Lines of help under the fields.
-REGISTER_ORG_WITH_SIKT_HELP_ROWS = 6
-# How long the SSH key field waits for the typing or pasting to stop
-# before it flashes, in milliseconds.
-REGISTER_ORG_WITH_SIKT_QUIET = 200
-
-
-class TerminalStyle(feide_registration.Style):
-    """ANSI codes, none when standard output is not a terminal."""
-
-    def __init__(self, enabled: bool) -> None:
-        self.bold = "\033[1m" if enabled else ""
-        self.cyan = "\033[36m" if enabled else ""
-        self.inverse = "\033[7m" if enabled else ""
-        self.italic = "\033[3m" if enabled else ""
-        self.reset = "\033[0m" if enabled else ""
+class Style:
+    """Formatting of the next steps. This one adds nothing; a front end
+    subclasses it."""
 
     def strong(self, text: str) -> str:
-        return self.bold + text + self.reset
+        return text
 
     def number(self, text: str) -> str:
-        return self.bold + self.cyan + text + self.reset
+        return text
 
     def account(self, text: str) -> str:
-        return self.bold + text + self.reset
+        return text
 
     def heading(self, text: str) -> str:
-        return self.bold + self.inverse + text + self.reset
+        return text
 
     def emphasis(self, text: str) -> str:
-        return self.italic + text + self.reset
+        return text
 
 
-def register_org_with_sikt_wrap(text: str, width: int) -> List[List[Tuple[str, str]]]:
-    """Takes a help text and a width; returns its lines, each a list of
-    (text, style) pieces, the style being "bold", "italic" or "". A line
-    break in the text starts a new line, the lines under a bullet ("- ")
-    are indented, text between two ** is bold and text between two __ is
-    italic."""
-    lines: List[List[Tuple[str, str]]] = []
-    for paragraph in text.split("\n"):
-        indent = "  " if paragraph.startswith("- ") else ""
-        words: List[Tuple[str, str]] = []
-        spaced = True
-        for piece, bold in feide_registration.feide_registration_marked(paragraph):
-            # A piece that starts right after the piece before it, with
-            # no space between them, continues its last word.
-            for number, word in enumerate(piece.split(" ")):
-                if number == 0 and word and not spaced:
-                    words.append(("\x00" + word, bold))
-                elif word:
-                    words.append((word, bold))
-            spaced = piece.endswith(" ")
-        line: List[Tuple[str, str]] = []
-        length = 0
-        for word, bold in words:
-            glued = word.startswith("\x00")
-            word = word.lstrip("\x00")
-            gap = "" if glued or not line else " "
-            if line and length + len(gap) + len(word) > width:
-                lines.append(line)
-                line = [(indent, "")] if indent else []
-                length = len(indent)
-                gap = ""
-            line.append((gap + word, bold))
-            length += len(gap) + len(word)
-        lines.append(line)
-    return lines
+# ---------------------------------------------------------------------------
+# Discovery
+# ---------------------------------------------------------------------------
+
+def feide_registration_run(argv: List[str], timeout: int = 30) -> Optional[str]:
+    """Takes a command; returns its standard output. Returns None when it fails,
+    times out or does not exist. Standard input is closed, so a script that
+    asks a question gets end of file and gives up."""
+    try:
+        result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, text=True)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout
 
 
-def register_org_with_sikt_start(value: str) -> str:
-    """Takes the value of the SSH key field; returns the directory the
-    file picker starts in: the directory typed in the field, the
-    directory of the file typed there or the nearest directory above a
-    path that is typed halfway. Returns the current directory when the
-    field holds no absolute path."""
-    value = os.path.expanduser(value.strip())
-    if not value.startswith("/") or feide_registration.feide_registration_key_type(value) is not None:
-        return os.getcwd()
-    while value != "/" and not os.path.isdir(value):
-        value = os.path.dirname(value) or "/"
-    return value
+def feide_registration_discover_domain() -> str:
+    """Returns the domain of the organisation from discover_domain.sh or
+    from the domain part of the host name of this host."""
+    out = feide_registration_run([os.path.join(FEIDE_REGISTRATION_DIR, "discover_domain.sh")])
+    if out and out.strip():
+        return out.strip().lower()
+    fqdn = (feide_registration_run(["/usr/bin/hostname", "-f"]) or "").strip().lower()
+    if "." in fqdn:
+        return fqdn.split(".", 1)[1]
+    return ""
 
 
-def register_org_with_sikt_pick_file(screen: "curses._CursesWindow", start: str) -> Optional[str]:
-    """Takes the curses screen and a directory; shows its directories and
-    files and returns the path of the file picked. Returns None on Esc.
-    Enter opens a directory or picks a file. Backspace goes up one
-    directory. Page Up, Page Down, Home and End move around the list."""
-    directory = os.path.abspath(start)
-    selected = 0
-    top = 0
-    while True:
-        try:
-            names = sorted(os.listdir(directory), key=lambda name: (not os.path.isdir(os.path.join(directory, name)), name.lower()))
-        except OSError:
-            names = []
-        entries = [".."] + names
-        selected = min(selected, len(entries) - 1)
-        height, width = screen.getmaxyx()
-        rows = max(1, height - 4)
-        if selected < top:
-            top = selected
-        if selected >= top + rows:
-            top = selected - rows + 1
-        screen.erase()
-        screen.addnstr(0, 0, (" Pick the SSH public key file: " + directory + " ").ljust(width), width - 1, curses.color_pair(1) | curses.A_BOLD)
-        for row, index in enumerate(range(top, min(len(entries), top + rows))):
-            name = entries[index]
-            shown = name + "/" if name == ".." or os.path.isdir(os.path.join(directory, name)) else name
-            attribute = curses.color_pair(2) if index == selected else curses.A_NORMAL
-            screen.addnstr(row + 2, 2, shown.ljust(width - 4), width - 4, attribute)
-        screen.addnstr(height - 1, 0, " Up/Down/PgUp/PgDn/Home/End: move | Enter: open or pick | Backspace: up | Esc: back to the form ".ljust(width), width - 1, curses.color_pair(1))
-        screen.refresh()
-        key = screen.get_wch()
-        if key == "\x1b":
+def feide_registration_discover_brreg(domain: str) -> List[str]:
+    """Takes a domain; returns [organisation number, name] from
+    brreg_lookup.sh. Returns two empty strings when brreg has no single match."""
+    if not domain:
+        return ["", ""]
+    out = feide_registration_run([os.path.join(FEIDE_REGISTRATION_DIR, "brreg_lookup.sh"), domain])
+    lines = (out or "").splitlines()
+    if len(lines) >= 2 and re.fullmatch(r"[0-9]{9}", lines[0]):
+        return [lines[0], lines[1]]
+    return ["", ""]
+
+
+def feide_registration_discover_dcs(domain: str) -> List[str]:
+    """Takes a domain; returns its domain controllers from the
+    _ldap._tcp.dc._msdcs SRV record, lowest priority first."""
+    if not domain:
+        return []
+    out = feide_registration_run(["/usr/bin/dig", "+short", "SRV", "_ldap._tcp.dc._msdcs." + domain])
+    records = []
+    for line in (out or "").splitlines():
+        parts = line.split()
+        if len(parts) == 4 and parts[0].isdigit():
+            records.append((int(parts[0]), int(parts[1]) if parts[1].isdigit() else 0, parts[3].rstrip(".").lower()))
+    records.sort()
+    hosts: List[str] = []
+    for _, _, host in records:
+        if host not in hosts:
+            hosts.append(host)
+    return hosts
+
+
+def feide_registration_discover_nameservers() -> List[str]:
+    """Returns the IPv4 DNS servers of this host from /etc/resolv.conf."""
+    servers: List[str] = []
+    try:
+        with open("/etc/resolv.conf", encoding="utf-8") as resolv:
+            for line in resolv:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] == "nameserver" and feide_registration_check_ipv4(parts[1]) is None:
+                    servers.append(parts[1])
+    except OSError:
+        pass
+    return servers
+
+
+def feide_registration_discover_gateway() -> str:
+    """Returns the IPv4 default gateway of this host from "ip route show
+    default". Returns an empty string when it has none."""
+    out = feide_registration_run(["/usr/sbin/ip", "-4", "route", "show", "default"])
+    for line in (out or "").splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and parts[0] == "default" and parts[1] == "via" and feide_registration_check_ipv4(parts[2]) is None:
+            return parts[2]
+    return ""
+
+
+def feide_registration_discover_release() -> str:
+    """Returns the AlmaLinux release of this host, such as 9.8. Returns the
+    default when this host is not AlmaLinux 9."""
+    info: Dict[str, str] = {}
+    try:
+        with open("/etc/os-release", encoding="utf-8") as release:
+            for line in release:
+                if "=" in line:
+                    name, value = line.rstrip("\n").split("=", 1)
+                    info[name] = value.strip('"')
+    except OSError:
+        pass
+    version = info.get("VERSION_ID", "")
+    if info.get("ID") == "almalinux" and re.fullmatch(r"9\.[0-9]+", version):
+        return version
+    return FEIDE_REGISTRATION_DEFAULT_RELEASE
+
+
+def feide_registration_home() -> str:
+    """Returns the home directory of the user who runs the program (the
+    user behind sudo, when run with sudo)."""
+    user = os.environ.get("SUDO_USER") or ""
+    try:
+        return pwd.getpwnam(user).pw_dir if user else os.path.expanduser("~")
+    except KeyError:
+        return os.path.expanduser("~")
+
+
+def feide_registration_discover_sshkey() -> str:
+    """Returns the SSH public key file of the user who runs the program,
+    an ssh-ed25519 key first."""
+    keys = sorted(glob.glob(os.path.join(feide_registration_home(), ".ssh", "*.pub")))
+    for key in keys:
+        if feide_registration_key_type(feide_registration_read_key(key)) == "ssh-ed25519":
+            return key
+    return keys[0] if keys else ""
+
+
+def feide_registration_discover_sikt_addresses() -> List[str]:
+    """Returns the addresses Sikt connects from, as orchestrator.sh lists
+    them."""
+    try:
+        with open(os.path.join(FEIDE_REGISTRATION_DIR, "orchestrator.sh"), encoding="utf-8") as script:
+            match = re.search(r'^ORCHESTRATOR_DEFAULT_SIKT_ADDRESSES="([^"]*)"', script.read(), re.MULTILINE)
+    except OSError:
+        return []
+    return match.group(1).split() if match else []
+
+
+# ---------------------------------------------------------------------------
+# SSH keys
+# ---------------------------------------------------------------------------
+
+def feide_registration_key_type(line: str) -> Optional[str]:
+    """Takes one line; returns its key type when it is an OpenSSH public
+    key. Returns None otherwise."""
+    parts = line.split()
+    if len(parts) >= 2 and parts[0] in FEIDE_REGISTRATION_KEY_TYPES and re.fullmatch(r"[A-Za-z0-9+/]+={0,3}", parts[1]):
+        return parts[0]
+    return None
+
+
+def feide_registration_read_key(path: str) -> str:
+    """Takes a path; returns the first line of the file. Returns an empty string
+    when it cannot be read or is larger than a public key file can be."""
+    try:
+        path = os.path.expanduser(path)
+        if not os.path.isfile(path) or os.path.getsize(path) > 16384:
+            return ""
+        with open(path, encoding="utf-8", errors="replace") as key:
+            return key.readline().strip()
+    except OSError:
+        return ""
+
+
+def feide_registration_key_found(value: str) -> bool:
+    """Takes the value of the SSH key field; returns True when it is a key
+    file that holds an OpenSSH public key."""
+    return feide_registration_key_type(feide_registration_read_key(value)) is not None
+
+
+# ---------------------------------------------------------------------------
+# Checks: each takes a value and returns an error sentence or None
+# ---------------------------------------------------------------------------
+
+FEIDE_REGISTRATION_HOSTNAME = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+"
+
+
+def feide_registration_check_name(value: str) -> Optional[str]:
+    if len(value) < 2 or not any(character.isalpha() for character in value) or not value.isprintable():
+        return "Insert the legal name of your organisation"
+    return None
+
+
+def feide_registration_check_hostname(value: str) -> Optional[str]:
+    if not re.fullmatch(FEIDE_REGISTRATION_HOSTNAME, value):
+        return "Insert a full host name, e.g. feide.example.no"
+    return None
+
+
+def feide_registration_check_ipv4(value: str) -> Optional[str]:
+    try:
+        ipaddress.IPv4Address(value)
+    except ValueError:
+        return "Insert a valid IPv4 address"
+    return None
+
+
+def feide_registration_check_ipv4_or_cidr(value: str) -> Optional[str]:
+    try:
+        ipaddress.IPv4Interface(value)
+    except ValueError:
+        return "Currently, the host must use IPv4. You can use a prefix, such as %s" % FEIDE_REGISTRATION_EXAMPLE_PREFIX
+    return None
+
+
+def feide_registration_check_netmask(value: str) -> Optional[str]:
+    try:
+        ipaddress.IPv4Network("0.0.0.0/" + value)
+    except ValueError:
+        return "Insert a valid netmask"
+    return None
+
+
+def feide_registration_check_ipv4_list(value: str) -> Optional[str]:
+    for part in value.split(","):
+        if feide_registration_check_ipv4(part.strip()) is not None:
+            return "Insert valid IPv4 addresses. Comma-separated list."
+    return None
+
+
+def feide_registration_check_hosts(value: str) -> Optional[str]:
+    for part in value.split(","):
+        part = part.strip()
+        if part and not re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*", part):
+            return "Insert the NTP host names or their IPv4 addresses. Comma-separated list."
+    return None
+
+
+def feide_registration_check_orgnr(value: str) -> Optional[str]:
+    if not re.fullmatch(r"[0-9]{9}", value):
+        return "An organisation number has nine digits"
+    return None
+
+
+def feide_registration_mail_list(value: str) -> List[str]:
+    """Takes the value of the contact address field; returns its
+    addresses."""
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
+def feide_registration_check_mail(value: str) -> Optional[str]:
+    for part in value.split(","):
+        if not re.fullmatch(r"[^@\s,]+@[a-z0-9.-]+\.[a-z]{2,}", part.strip()):
+            return "Insert a valid email address. For more than one, use a comma-separated list."
+    return None
+
+
+def feide_registration_check_person(value: str) -> Optional[str]:
+    if len(value) < 2 or not any(character.isalpha() for character in value) or not value.isprintable():
+        return "Insert the full name of the contact person"
+    return None
+
+
+def feide_registration_check_single_mail(value: str) -> Optional[str]:
+    if "," in value:
+        return "Insert one email address, not a list"
+    if not re.fullmatch(r"[^@\s,]+@[a-z0-9.-]+\.[a-z]{2,}", value.strip()):
+        return "Insert a valid email address"
+    return None
+
+
+def feide_registration_check_regex(value: str) -> Optional[str]:
+    try:
+        re.compile(value)
+    except re.error as error:
+        return "This is not a valid regular expression: %s" % error
+    return None
+
+
+def feide_registration_check_sshkey(value: str) -> Optional[str]:
+    if feide_registration_key_type(value) is not None:
+        return None
+    if not os.path.isfile(os.path.expanduser(value)):
+        return "This is neither a file nor an OpenSSH public key"
+    if not feide_registration_key_found(value):
+        return "This file holds no OpenSSH public key"
+    return None
+
+
+def feide_registration_check_release(value: str) -> Optional[str]:
+    if not re.fullmatch(r"9\.[0-9]+", value) or int(value.split(".")[1]) < FEIDE_REGISTRATION_MINIMUM_MINOR:
+        return "Currently we are supporting AlmaLinux 9.%d, minimum." % FEIDE_REGISTRATION_MINIMUM_MINOR
+    return None
+
+
+def feide_registration_check_acme_url(value: str) -> Optional[str]:
+    if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?", value):
+        return "Insert an https address such as https://acme.example.com/directory"
+    return None
+
+
+def feide_registration_check_eab(value: str) -> Optional[str]:
+    if not re.fullmatch(r"[A-Za-z0-9+/_=.-]+", value):
+        return "Insert the value your certificate authority gave you. It holds only letters, digits and + / _ = . -"
+    return None
+
+
+def feide_registration_check_account(value: str) -> Optional[str]:
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", value):
+        return "An account name holds only letters, digits, dot, underscore and hyphen"
+    return None
+
+
+def feide_registration_check_yes_no(value: str) -> Optional[str]:
+    if value not in ("yes", "no"):
+        return "Insert yes or no"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Fields
+# ---------------------------------------------------------------------------
+
+def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) -> List[Field]:
+    """Runs the discovery and returns the form fields, the discovered
+    values filled in. progress, when given, gets one line before each slow
+    step."""
+    def say(text: str) -> None:
+        if progress is not None:
+            progress(text)
+
+    say("Discovering the domain...")
+    domain = feide_registration_discover_domain()
+    say("Looking up the organisation in Brønnøysundregisteret...")
+    orgnr, name = feide_registration_discover_brreg(domain)
+    say("Looking up the domain controllers...")
+    dcs = feide_registration_discover_dcs(domain)
+    return [
+        Field("name", "Organisation name", name, True, "Legal name, as fetched from Brønnøysundregisteret", feide_registration_check_name),
+        Field("orgnr", "Organisation number", orgnr, True, "Organisation number, as fetched from Brønnøysundregisteret", feide_registration_check_orgnr),
+        Field("domain", "Domain", domain, True, "Domain of the organisation, e.g. example.no", feide_registration_check_hostname, fixed=True, lower=True),
+        Field("org_mail", "FEIDE contact addresses", "", True, "Where Sikt and FEIDE users can reach your organisation. Comma-separated list.", feide_registration_check_mail, empty="FEIDE contact addresses are required"),
+        Field("contact_person", "Contact person", "", True, "Full name of the person who signs the registration documents for your organisation.", feide_registration_check_person, empty="A contact person is required"),
+        Field("contact_email", "Contact email", "", True, "Email of the contact person who signs the documents.\nIt may be the same as a FEIDE contact address above.", feide_registration_check_single_mail, empty="A contact email is required"),
+        Field("account_pattern", "People account pattern", ".*", True, "Regular expression field, in case your organisation requires a pattern, such as \"foo1234bar\".\nThe default **.*** matches every account.", feide_registration_check_regex),
+        Field("ldap_hostname", "Public name of the proxy", "feide." + domain if domain else "", True, "The name Sikt connects to on port 636. Sikt insists on LDAPS and does not accept StartTLS", feide_registration_check_hostname, lower=True),
+        Field("acme_server", "ACME directory URL", "", False, "Optional. This is the address of the ACME service of your certificate authority.\nIf you have these three values, we can automate certificate generation for __feide-in-a-box__.", feide_registration_check_acme_url),
+        Field("acme_eab_kid", "EAB key ID", "", False, "Optional. This is the key ID that your certificate authority gave you.\nIf you have these three values, we can automate certificate generation for __feide-in-a-box__.", feide_registration_check_eab),
+        Field("acme_eab_hmac", "EAB HMAC key", "", False, "Optional. This is the secret key that your certificate authority gave you.\nIf you have these three values, we can automate certificate generation for __feide-in-a-box__.", feide_registration_check_eab, "secret"),
+        Field("hostname", "Host name", "feide." + domain if domain else "", True, "Full host name of the FEIDE host", feide_registration_check_hostname, lower=True),
+        Field("ip", "IPv4 address of the host", "", True, "Static IPv4 address of your host. With a prefix such as %s the netmask is filled in for you. Without a prefix you have to insert the netmask by hand." % FEIDE_REGISTRATION_EXAMPLE_PREFIX, feide_registration_check_ipv4_or_cidr, empty="Please insert the IPv4 of your host"),
+        Field("netmask", "Netmask", "", True, "Insert the netmask of your host. It is filled in for you when the IPv4 address has a prefix.", feide_registration_check_netmask),
+        Field("gateway", "Gateway", "", True, "Default gateway of your host. It is filled in with the gateway of this build host when that gateway is inside the subnet of your host.", feide_registration_check_ipv4),
+        Field("nameservers", "DNS servers", ",".join(feide_registration_discover_nameservers()), True, "Insert the DNS servers you want to use. Comma-separated list.", feide_registration_check_ipv4_list, empty="DNS servers are required"),
+        Field("ntp", "NTP servers", ",".join(dcs[:2]), False, "Insert the NTP servers you want to use. Comma-separated list.", feide_registration_check_hosts, lower=True),
+        Field("sshkey", "SSH public key", feide_registration_discover_sshkey(), True, "Please insert the key value or press ENTER to select the key file.\nssh-ed25519 keys are preferred. The key will be used by the **%s** user\nto admin the host." % FEIDE_REGISTRATION_SSH_ACCOUNT, feide_registration_check_sshkey, "sshkey", fixed=True),
+        Field("join_user", "AD join user", "", True, "Insert the account you will use to join this host to Active Directory. During installation, you will be asked for the password.", feide_registration_check_account, fixed=True),
+        Field("sikt_account", "Sikt account in AD", "feide", True, "Please insert the Sikt account you use in AD.", feide_registration_check_account, fixed=True),
+        Field("add_rc4", "AD requires weak RC4 keys to join", "no", True, "Some sites give the join user only RC4 keys in Active Directory.\nAlmaLinux 9 considers those keys weak and refuses them by default.\nIf you cannot join, switch this to **yes**. The installer will allow RC4 temporarily.\nFor a permanent fix, ask your Active Directory administrators to give the join user AES keys.", feide_registration_check_yes_no, "toggle", fixed=True),
+        Field("release", "AlmaLinux release", feide_registration_discover_release(), True, "Currently we are supporting AlmaLinux 9.%d, minimum." % FEIDE_REGISTRATION_MINIMUM_MINOR, feide_registration_check_release, fixed=True),
+        Field("debug", "Debug build", "no", True, "Enter changes value. Setting this to yes:\n- enables feide-in-a-box to answer an LDAP/LDAPS request from any IP address.\n- creates a throw-away certificate for testing purposes", feide_registration_check_yes_no, "toggle", "NEVER ENABLE DEBUGGING IN PRODUCTION", fixed=True),
+    ]
+
+
+def feide_registration_error(field: Field) -> Optional[str]:
+    """Takes a field; returns a sentence that says what is wrong with its
+    value. Returns None for a good value."""
+    value = field.value.strip()
+    if not value:
+        if not field.required:
             return None
-        if key == curses.KEY_UP:
-            selected = max(0, selected - 1)
-        elif key == curses.KEY_DOWN:
-            selected = min(len(entries) - 1, selected + 1)
-        elif key == curses.KEY_PPAGE:
-            selected = max(0, selected - rows)
-        elif key == curses.KEY_NPAGE:
-            selected = min(len(entries) - 1, selected + rows)
-        elif key == curses.KEY_HOME:
-            selected = 0
-        elif key == curses.KEY_END:
-            selected = len(entries) - 1
-        elif key in (curses.KEY_BACKSPACE, "\x7f", "\b"):
-            directory = os.path.dirname(directory) or "/"
-            selected = 0
-            top = 0
-        elif key in ("\n", curses.KEY_ENTER):
-            path = os.path.normpath(os.path.join(directory, entries[selected]))
-            if os.path.isdir(path):
-                directory = path
-                selected = 0
-                top = 0
-            else:
-                return path
+        return field.empty or "%s is required" % field.label
+    if field.check is not None:
+        return field.check(value)
+    return None
 
 
-class Form:
-    """A curses form over a list of fields."""
+def feide_registration_errors(fields: List[Field]) -> Dict[str, Optional[str]]:
+    """Takes the fields; returns what is wrong with each value, by key.
+    The value is None for a good one. On top of the check of each field:
+    the three certificate fields go together, so with one filled in, an
+    empty one is an error."""
+    errors = {field.key: feide_registration_error(field) for field in fields}
+    acme = [field for field in fields if field.key in FEIDE_REGISTRATION_ACME_KEYS]
+    if any(field.value.strip() for field in acme):
+        for field in acme:
+            if not field.value.strip():
+                errors[field.key] = "Fill in all three certificate values or none"
+    return errors
 
-    def __init__(self, screen: "curses._CursesWindow", fields: List[Field]) -> None:
-        self.screen = screen
-        self.fields = fields
-        self.current = 0
-        self.cursor = len(fields[0].value)
-        self.top = 0
-        self.rows = 1
-        self.message = ""
-        self.label_width = max(len(field.label) for field in fields) + 4
-        self.value_width = 10
-        self.host_gateway = feide_registration.feide_registration_discover_gateway()
-        self.filled_gateway = ""
-        self.filled_netmask = ""
-        self.flashed = ""
 
-    def colours(self) -> None:
-        curses.start_color()
-        curses.use_default_colors()
-        curses.init_pair(1, curses.COLOR_WHITE, curses.COLOR_BLUE)
-        curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_CYAN)
-        curses.init_pair(3, curses.COLOR_RED, -1)
-        curses.init_pair(4, curses.COLOR_GREEN, -1)
-        curses.init_pair(5, -1, -1)
-        curses.init_pair(6, curses.COLOR_BLACK, curses.COLOR_GREEN)
+def feide_registration_validated(field: Field) -> bool:
+    """Takes a field; returns True when it has a value and a check and
+    the value passes the check."""
+    return bool(field.value.strip()) and field.check is not None and field.check(field.value.strip()) is None
 
-    def field(self, key: str) -> Field:
-        return next(field for field in self.fields if field.key == key)
 
-    def field_y(self, index: int) -> int:
-        return index - self.top + 2
+def feide_registration_help(field: Field) -> str:
+    """Takes a field; returns its help, with {value} replaced by the value
+    of the field."""
+    return field.help_text.replace("{value}", field.value.strip())
 
-    def shown_value(self, index: int) -> str:
-        field = self.fields[index]
-        if field.kind == "toggle":
-            return "< %s >" % field.value
-        value = "*" * len(field.value) if field.kind == "secret" else field.value
-        if index == self.current and self.cursor > self.value_width - 1:
-            return value[self.cursor - self.value_width + 1:]
-        return value
 
-    def draw(self) -> None:
-        height, width = self.screen.getmaxyx()
-        self.screen.erase()
-        title = " FEIDE-in-a-box: new organisation "
-        self.screen.addnstr(0, 0, title.ljust(width), width - 1, curses.color_pair(1) | curses.A_BOLD)
-        self.rows = max(1, height - 4 - REGISTER_ORG_WITH_SIKT_HELP_ROWS)
-        if self.current < self.top:
-            self.top = self.current
-        if self.current >= self.top + self.rows:
-            self.top = self.current - self.rows + 1
-        self.value_width = max(10, min(60, width - self.label_width - 5))
-        errors = feide_registration.feide_registration_errors(self.fields)
-        for index in range(self.top, min(len(self.fields), self.top + self.rows)):
-            field = self.fields[index]
-            y = self.field_y(index)
-            marker = "*" if field.required else " "
-            self.screen.addnstr(y, 1, marker, 1, curses.color_pair(3) | curses.A_BOLD)
-            self.screen.addnstr(y, 3, field.label, self.label_width - 3)
-            error = errors[field.key]
-            attribute = curses.color_pair(2) if index == self.current else curses.A_UNDERLINE
-            self.screen.addnstr(y, self.label_width, self.shown_value(index).ljust(self.value_width), self.value_width, attribute)
-            # ok only for a value that passed its check.
-            state = " !" if error else " ok" if feide_registration.feide_registration_validated(field) else ""
-            self.screen.addnstr(y, self.label_width + self.value_width, state, max(0, width - self.label_width - self.value_width - 1), curses.color_pair(3 if error else 4))
-        field = self.fields[self.current]
-        error = errors[field.key]
-        # A fixed field shows its help in every state. Any other field
-        # shows the error in place of the help.
-        show_error = bool(error) and not field.fixed
-        help_text = error if show_error else feide_registration.feide_registration_help(field)
-        help_lines = register_org_with_sikt_wrap(help_text or "", max(10, width - 3))
-        if field.warning and not show_error:
-            help_lines.append([(field.warning, "bold")])
-        help_y = height - 2 - REGISTER_ORG_WITH_SIKT_HELP_ROWS
-        for row, line in enumerate(help_lines[:REGISTER_ORG_WITH_SIKT_HELP_ROWS]):
-            warning = bool(field.warning) and not show_error and row == len(help_lines) - 1
-            x = 1
-            for piece, bold in line:
-                if x >= width - 1:
-                    break
-                if warning:
-                    attribute = curses.color_pair(3) | curses.A_BOLD | curses.A_BLINK
-                elif show_error:
-                    attribute = curses.color_pair(3)
-                else:
-                    attribute = curses.A_BOLD if bold == "bold" else getattr(curses, "A_ITALIC", curses.A_UNDERLINE) if bold == "italic" else curses.A_DIM
-                self.screen.addnstr(help_y + row, x, piece, width - 1 - x, attribute)
-                x += len(piece)
-        if self.message:
-            self.screen.addnstr(height - 2, 1, self.message.ljust(width - 2), width - 2, curses.color_pair(3) | curses.A_BOLD)
-        self.screen.addnstr(height - 1, 0, (" " + REGISTER_ORG_WITH_SIKT_KEYS + " ").ljust(width), width - 1, curses.color_pair(1))
-        if field.kind == "toggle":
-            curses.curs_set(0)
+def feide_registration_marked(text: str) -> List[Tuple[str, str]]:
+    """Takes a help text; returns its pieces in order, each with its
+    style: "bold" when it stood between two **, "italic" when it stood
+    between two __ and "" otherwise. The marks themselves are left out."""
+    pieces: List[Tuple[str, str]] = []
+    position = 0
+    # A bold piece may end in an asterisk of its own, as in **.***.
+    for match in re.finditer(r"\*\*(.+?)\*\*(?!\*)|__(.+?)__", text, re.DOTALL):
+        if match.start() > position:
+            pieces.append((text[position:match.start()], ""))
+        if match.group(1) is not None:
+            pieces.append((match.group(1), "bold"))
         else:
-            curses.curs_set(1)
-            try:
-                self.screen.move(self.field_y(self.current), self.label_width + min(self.cursor, self.value_width - 1))
-            except curses.error:
-                pass
-        self.screen.refresh()
+            pieces.append((match.group(2), "italic"))
+        position = match.end()
+    if position < len(text):
+        pieces.append((text[position:], ""))
+    return pieces
 
-    def flash_field(self, index: int) -> None:
-        """Takes the index of a field. Shows it in green for half a
-        second. Only that field changes on the screen. Does nothing when
-        the field is scrolled off the screen."""
-        if not self.top <= index < self.top + self.rows:
-            return
-        self.screen.addnstr(self.field_y(index), self.label_width, self.shown_value(index).ljust(self.value_width), self.value_width, curses.color_pair(6) | curses.A_BOLD)
-        self.screen.refresh()
-        curses.napms(500)
 
-    def read_key(self):
-        """Returns the next key. Before that, when the SSH key field holds
-        a valid key it has not flashed for yet, waits for the typing or
-        pasting to stop and flashes the field. This covers the key found
-        at the start, the file picker, a typed path and a pasted key."""
-        index = next(index for index, field in enumerate(self.fields) if field.kind == "sshkey")
-        field = self.fields[index]
+def feide_registration_gateway_for(address: str, netmask: str, gateway: str) -> Optional[str]:
+    """Takes the value of the IP field, of the netmask field and a
+    gateway; returns the gateway when it is inside the subnet of the
+    address. Returns None otherwise."""
+    try:
+        if "/" in address:
+            network = ipaddress.IPv4Interface(address.strip()).network
+        else:
+            network = ipaddress.IPv4Interface("%s/%s" % (address.strip(), netmask.strip())).network
+        if ipaddress.IPv4Address(gateway) in network and gateway != address.split("/", 1)[0].strip():
+            return gateway
+    except ValueError:
+        pass
+    return None
+
+
+def feide_registration_netmask_from(value: str) -> Optional[str]:
+    """Takes the value of the IP field; returns the netmask of its prefix
+    when it is an address with a prefix (203.0.113.10/24). Returns None
+    otherwise."""
+    if "/" not in value:
+        return None
+    try:
+        return str(ipaddress.IPv4Interface(value.strip()).netmask)
+    except ValueError:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Output
+# ---------------------------------------------------------------------------
+
+def feide_registration_values(fields: List[Field]) -> Dict[str, str]:
+    """Takes the fields; returns their values by key, the prefix taken off
+    the IP address and the spaces taken out of the contact addresses."""
+    values = {field.key: field.value.strip() for field in fields}
+    values["ip"] = values["ip"].split("/", 1)[0]
+    values["org_mail"] = ",".join(feide_registration_mail_list(values["org_mail"]))
+    return values
+
+
+def feide_registration_pasted_key(values: Dict[str, str]) -> Optional[str]:
+    """Takes the form values; returns the key line when the SSH key field
+    holds a pasted key. Returns None when it holds a file. A pasted key goes in
+    a file before build_iso.sh, which takes key files only."""
+    if feide_registration_key_type(values["sshkey"]) is not None:
+        return values["sshkey"] + "\n"
+    return None
+
+
+def feide_registration_key_path(values: Dict[str, str]) -> str:
+    """Takes the form values; returns the absolute path of the key file in
+    the SSH key field."""
+    return os.path.abspath(os.path.expanduser(values["sshkey"]))
+
+
+def feide_registration_key_file_name(values: Dict[str, str]) -> str:
+    """Takes the form values; returns the file name for a pasted key."""
+    return "feide_sshkey_%s.pub" % values["domain"]
+
+
+def feide_registration_hmac_file_name(values: Dict[str, str]) -> str:
+    """Takes the form values; returns the file name for the EAB HMAC
+    key, which a front end writes readable by its owner only and names in
+    values["acme_eab_hmac_file"]."""
+    return "feide_eab_hmac_%s.key" % values["domain"]
+
+
+def feide_registration_eml_file_name(values: Dict[str, str]) -> str:
+    """Takes the form values; returns the file name for the email."""
+    return "feide_registration_%s.eml" % values["domain"]
+
+
+def feide_registration_iso(values: Dict[str, str]) -> str:
+    return os.path.join(FEIDE_REGISTRATION_ISO_DIR, "AlmaLinux-%s-feide-x86_64-boot.iso" % values["release"])
+
+
+def feide_registration_build_command(values: Dict[str, str]) -> str:
+    """Takes the form values, with sshkey_file set and acme_eab_hmac_file
+    when the certificate fields are filled in; returns the build_iso.sh
+    command on one line."""
+    args = ["sudo", "scripts/build_iso.sh",
+            "--release", values["release"],
+            "--kickstart", "config/feide.ks.template",
+            "--hostname", values["hostname"],
+            "--ip", values["ip"],
+            "--netmask", values["netmask"],
+            "--gateway", values["gateway"],
+            "--nameserver", values["nameservers"],
+            "--sshkey", values["sshkey_file"]]
+    for ntp in [part.strip() for part in values["ntp"].split(",") if part.strip()]:
+        args += ["--ntp-server", ntp]
+    args += ["--join-domain", values["domain"], "--join-user", values["join_user"]]
+    if values["add_rc4"] == "yes":
+        args.append("--add-rc4")
+    if values.get("orgnr"):
+        args += ["--organization", values["orgnr"]]
+    if values.get("name"):
+        args += ["--org-name", values["name"]]
+    args += ["--org-mail", values["org_mail"], "--account-pattern", values["account_pattern"], "--public-name", values["ldap_hostname"]]
+    if values.get("acme_server"):
+        args += ["--acme-server", values["acme_server"], "--acme-eab-kid", values["acme_eab_kid"]]
+        # The key file keeps the HMAC key off the command line.
+        if values.get("acme_eab_hmac_file"):
+            args += ["--acme-eab-hmac-key-file", values["acme_eab_hmac_file"]]
+        else:
+            args += ["--acme-eab-hmac-key", values["acme_eab_hmac"]]
+    if values["sikt_account"] != "feide":
+        args += ["--sikt-account", values["sikt_account"]]
+    if values["debug"] == "yes":
+        args.append("--debug")
+    return " ".join(shlex.quote(arg) for arg in args)
+
+
+def feide_registration_virt_install_command(values: Dict[str, str]) -> str:
+    """Takes the form values; returns the virt-install command on one line
+    that creates the VM and boots it from the ISO, as in the comment of
+    config/feide.ks.template: 4096 MB, 2 CPUs, a 40 GB qcow2 disk in the
+    default pool, UEFI, bridge br0 and the installer on the serial console
+    of the terminal it runs in."""
+    args = ["sudo", "/usr/bin/virt-install",
+            "--name", values["hostname"],
+            "--memory", "4096",
+            "--vcpus", "2",
+            "--disk", "pool=default,size=40,format=qcow2",
+            "--cdrom", feide_registration_iso(values),
+            "--os-variant", "almalinux9",
+            "--boot", "uefi",
+            "--network", "bridge=br0,model=e1000",
+            "--graphics", "none",
+            "--console", "pty,target_type=serial",
+            "--wait=-1"]
+    return " ".join(shlex.quote(arg) for arg in args)
+
+
+def feide_registration_base_dn(domain: str) -> str:
+    return ",".join("dc=" + label for label in domain.split("."))
+
+
+def feide_registration_summary(fields: List[Field]) -> str:
+    """Takes the fields; returns one line per field with its label and
+    value. A secret value is never in it."""
+    width = max(len(field.label) for field in fields) + 1
+    lines = []
+    for field in fields:
         value = field.value.strip()
-        if not feide_registration.feide_registration_validated(field):
-            self.flashed = ""
-        elif value != self.flashed:
-            self.screen.timeout(REGISTER_ORG_WITH_SIKT_QUIET)
-            try:
-                key = self.screen.get_wch()
-            except curses.error:
-                key = None
-            finally:
-                self.screen.timeout(-1)
-            if key is not None:
-                return key
-            self.flashed = value
-            self.flash_field(index)
-            self.draw()
-        return self.screen.get_wch()
-
-    def move(self, step: int) -> None:
-        self.current = (self.current + step) % len(self.fields)
-        self.cursor = len(self.fields[self.current].value)
-
-    def edited(self, field: Field) -> None:
-        """Runs after every change to a text field: an address with its
-        prefix fills the netmask. The netmask is emptied again when the
-        prefix is gone and the netmask still holds what was filled in. The
-        gateway of this host fills the gateway field when it is in the
-        subnet of the address and the field is empty or still holds what
-        was filled in before."""
-        if field.key == "ip":
-            netmask_field = self.field("netmask")
-            netmask = feide_registration.feide_registration_netmask_from(field.value)
-            if netmask is not None:
-                netmask_field.value = netmask
-                self.filled_netmask = netmask
-            elif self.filled_netmask and netmask_field.value.strip() == self.filled_netmask:
-                netmask_field.value = ""
-                self.filled_netmask = ""
-        if field.key in ("ip", "netmask") and self.host_gateway:
-            gateway = self.field("gateway")
-            if gateway.value.strip() in ("", self.filled_gateway):
-                found = feide_registration.feide_registration_gateway_for(self.field("ip").value, self.field("netmask").value, self.host_gateway)
-                gateway.value = found or ""
-                self.filled_gateway = found or ""
-
-    def run(self) -> bool:
-        """Returns True when the form is done with every value valid, False
-        when the user quits."""
-        self.colours()
-        self.screen.keypad(True)
-        while True:
-            self.draw()
-            key = self.read_key()
-            field = self.fields[self.current]
-            self.message = ""
-            if field.kind == "toggle" and key in ("\n", curses.KEY_ENTER, curses.KEY_LEFT, curses.KEY_RIGHT):
-                field.value = "no" if field.value == "yes" else "yes"
-            elif field.kind == "sshkey" and key in ("\n", curses.KEY_ENTER):
-                picked = register_org_with_sikt_pick_file(self.screen, register_org_with_sikt_start(field.value))
-                if picked is not None:
-                    field.value = picked
-                    self.cursor = len(picked)
-                    # A file picked again flashes again.
-                    self.flashed = ""
-            elif key in (curses.KEY_DOWN, "\t", "\n", curses.KEY_ENTER):
-                self.move(1)
-            elif key in (curses.KEY_UP, curses.KEY_BTAB):
-                self.move(-1)
-            elif key == "\x1b":
-                return False
-            elif key in (curses.KEY_F10, "\x04"):
-                errors = feide_registration.feide_registration_errors(self.fields)
-                bad = [index for index, item in enumerate(self.fields) if errors[item.key]]
-                if not bad:
-                    return True
-                self.current = bad[0]
-                self.cursor = len(self.fields[self.current].value)
-                self.message = "%s found! Cursor moved to the first field found that has a problem." % ("1 error" if len(bad) == 1 else "%d errors" % len(bad))
-            elif key == curses.KEY_RESIZE or field.kind == "toggle":
-                pass
-            elif key == curses.KEY_LEFT:
-                self.cursor = max(0, self.cursor - 1)
-            elif key == curses.KEY_RIGHT:
-                self.cursor = min(len(field.value), self.cursor + 1)
-            elif key == curses.KEY_HOME:
-                self.cursor = 0
-            elif key == curses.KEY_END:
-                self.cursor = len(field.value)
-            elif key in (curses.KEY_BACKSPACE, "\x7f", "\b"):
-                if self.cursor > 0:
-                    field.value = field.value[:self.cursor - 1] + field.value[self.cursor:]
-                    self.cursor -= 1
-                    self.edited(field)
-            elif key == curses.KEY_DC:
-                field.value = field.value[:self.cursor] + field.value[self.cursor + 1:]
-                self.edited(field)
-            elif key == "\x17":
-                # Ctrl+W empties the field.
-                field.value = ""
-                self.cursor = 0
-                self.edited(field)
-            elif isinstance(key, str) and key.isprintable():
-                if field.lower:
-                    key = key.lower()
-                field.value = field.value[:self.cursor] + key + field.value[self.cursor:]
-                self.cursor += 1
-                self.edited(field)
+        if field.kind == "secret" and value:
+            value = "(hidden)"
+        lines.append("  %s %s" % ((field.label + ":").ljust(width), value))
+    return "\n".join(lines)
 
 
-def register_org_with_sikt_visible(text: str) -> int:
-    """Takes text; returns its length on the screen, ANSI codes left out."""
-    return len(REGISTER_ORG_WITH_SIKT_ANSI.sub("", text))
+def feide_registration_opening(fields: List[Field], style: Optional[Style] = None) -> str:
+    """Takes the fields and a Style; returns the opening of the output:
+    the greeting, the values and the heading of the next steps."""
+    style = style or Style()
+    lines = [
+        "Dear user: Congrats on configuring \"feide-in-a-box\" for the first time. Here are your values:",
+        "",
+        feide_registration_summary(fields),
+        "",
+        "If you think something is amiss, you can re-run the same script.",
+        "",
+        style.heading("HERE IS WHAT TO DO NEXT:"),
+    ]
+    return "\n".join(lines)
 
 
-def register_org_with_sikt_wrap_line(line: str, width: int = REGISTER_ORG_WITH_SIKT_WIDTH) -> List[str]:
-    """Takes one line of output; returns it broken into lines no wider
-    than width. A continuation line starts under the text: after the
-    indent, after a "1." or "-" marker or after the padding of a
-    "Label:  value" line (two spaces or more after the colon). A word longer than a line is cut."""
-    if register_org_with_sikt_visible(line) <= width:
-        return [line]
-    lead = len(line) - len(line.lstrip(" "))
-    rest = line[lead:]
-    plain = REGISTER_ORG_WITH_SIKT_ANSI.sub("", rest)
-    label = re.match(r"([^\s:-][^:]*:)( {2,})(?=\S)", rest) if lead else None
-    if label is not None:
-        prefix = " " * lead + label.group(0)
-        text = rest[label.end():]
-    elif re.match(r"(\d+\.|-) ", plain):
-        marker, text = rest.split(" ", 1)
-        prefix = " " * lead + marker + " "
+def feide_registration_send_step(style: Optional[Style] = None) -> str:
+    """Takes a Style; returns step 1, sending the email, which a front end
+    shows with the email."""
+    style = style or Style()
+    return "%s Send this registration email:" % style.number("1.")
+
+
+def feide_registration_saved_step(path: str) -> str:
+    """Takes the path of the .eml file; returns the lines a front end
+    shows after the email."""
+    lines = [
+        "I have saved the above message as an eml file, ready to be emailed, at this path:",
+        "",
+        "    %s" % path,
+    ]
+    return "\n".join(lines)
+
+
+def feide_registration_boot_step(style: Optional[Style] = None) -> str:
+    """Takes a Style; returns the last lines of the output, which a front
+    end shows after the virt-install command."""
+    style = style or Style()
+    return "Boot the iso to install %s. Since this is your first time using the software, you will have to remain at the console to enter the join password. Once you are more familiar, you will be able to automate this part." % style.emphasis("feide-in-a-box")
+
+
+def feide_registration_instructions(values: Dict[str, str], style: Optional[Style] = None) -> str:
+    """Takes the form values and a Style; returns what the operator does
+    after sending the email, from step 2 on. The build_iso.sh and
+    virt-install commands are not in it: a front end shows the build
+    command right under the last step."""
+    style = style or Style()
+    public = values["ldap_hostname"]
+    addresses = feide_registration_discover_sikt_addresses()
+    ipv4 = [address for address in addresses if ":" not in address]
+    ipv6 = [address for address in addresses if ":" in address]
+    if values.get("acme_eab_hmac"):
+        certificates = [
+            "%s We have tried to automate the certificates with the HMAC you provided." % style.number("4."),
+            "   If this does not work, you will have to",
+            "       ssh %s@%s" % (FEIDE_REGISTRATION_SSH_ACCOUNT, values["hostname"]),
+            "   and apply your certificates manually.",
+        ]
     else:
-        prefix = " " * lead
-        text = rest
-    hang = register_org_with_sikt_visible(prefix)
-    room = max(10, width - hang)
-    lines: List[str] = []
-    current = prefix
-    length = hang
-    for word in text.split(" "):
-        if not word:
-            continue
-        while register_org_with_sikt_visible(word) > room:
-            if length > hang:
-                lines.append(current)
-                current, length = " " * hang, hang
-            lines.append(current + word[:room])
-            word = word[room:]
-            current, length = " " * hang, hang
-        size = register_org_with_sikt_visible(word)
-        if length > hang and length + 1 + size > width:
-            lines.append(current)
-            current, length = " " * hang, hang
-        if length > hang:
-            current += " "
-            length += 1
-        current += word
-        length += size
-    if length > hang or not lines:
-        lines.append(current)
-    return lines
+        certificates = [
+            "%s You provided no HMAC, so the certificates are not automated. You will have to" % style.number("4."),
+            "       ssh %s@%s" % (FEIDE_REGISTRATION_SSH_ACCOUNT, values["hostname"]),
+            "   and apply your certificates manually.",
+        ]
+    lines = [
+        "%s Create the account %s in your Active Directory." % (style.number("2."), style.account(values["sikt_account"])),
+        "   WARNING: Do not email the password for the %s account. When Sikt replies, agree with them on a secure way to share it." % style.account(values["sikt_account"]),
+        "   Tip: Give the domain controllers certificates with keys of 2048 bits or more. AlmaLinux 9 refuses weaker keys by default. If the key is weak, the connection will fail with \"EE certificate key too weak\" and you will have to run the installation again.",
+        "",
+        "%s DNS and the firewall:" % style.number("3."),
+        "   - In your public-facing DNS, create an A record for %s with your chosen IPv4 address." % public,
+        "     Example:",
+        "       %s.  3600  IN  A  %s" % (public, values["ip"].split("/", 1)[0].strip()),
+        "   - let the Sikt addresses reach port 636 on your %s host:" % values["hostname"],
+        "       IPv4:",
+    ]
+    lines += ["         " + address for address in ipv4]
+    lines += ["       IPv6:"]
+    lines += ["         " + address for address in ipv6]
+    lines += [""] + certificates + [
+        "",
+        "%s Here is the command you can use to build the iso:" % style.number("5."),
+    ]
+    return "\n".join(lines)
 
 
-def register_org_with_sikt_print(text: str = "") -> None:
-    """Prints text, every line wrapped at REGISTER_ORG_WITH_SIKT_WIDTH."""
-    for line in text.split("\n"):
-        for part in register_org_with_sikt_wrap_line(line):
-            print(part)
-
-
-def register_org_with_sikt_main() -> int:
-    if not sys.stdin.isatty() or not sys.stdout.isatty():
-        print("%s: needs a terminal" % sys.argv[0], file=sys.stderr)
-        return 2
-    fields = feide_registration.feide_registration_fields(lambda text: print(text, flush=True))
-    # The contact address starts as feide@<domain>, in this form only.
-    values_by_key = {field.key: field for field in fields}
-    if values_by_key["domain"].value and not values_by_key["org_mail"].value:
-        values_by_key["org_mail"].value = "feide@" + values_by_key["domain"].value
-    os.environ.setdefault("ESCDELAY", "25")
-    done = curses.wrapper(lambda screen: Form(screen, fields).run())
-    if not done:
-        print("Aborting, no file written", file=sys.stderr)
-        return 1
-    style = TerminalStyle(sys.stdout.isatty())
-    values = feide_registration.feide_registration_values(fields)
-    pasted = feide_registration.feide_registration_pasted_key(values)
-    if pasted is None:
-        values["sshkey_file"] = feide_registration.feide_registration_key_path(values)
-    else:
-        values["sshkey_file"] = os.path.abspath(feide_registration.feide_registration_key_file_name(values))
-        with open(values["sshkey_file"], "w", encoding="utf-8") as key:
-            key.write(pasted)
-    if values["acme_eab_hmac"]:
-        values["acme_eab_hmac_file"] = os.path.abspath(feide_registration.feide_registration_hmac_file_name(values))
-        with os.fdopen(os.open(values["acme_eab_hmac_file"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as hmac_file:
-            hmac_file.write(values["acme_eab_hmac"] + "\n")
-        os.chmod(values["acme_eab_hmac_file"], 0o600)
-    message = feide_registration.feide_registration_email(values)
-    path = os.path.abspath(feide_registration.feide_registration_eml_file_name(values))
-    with open(path, "wb") as eml:
-        eml.write(bytes(message))
-    register_org_with_sikt_print()
-    register_org_with_sikt_print(REGISTER_ORG_WITH_SIKT_RULE)
-    register_org_with_sikt_print()
-    register_org_with_sikt_print(feide_registration.feide_registration_opening(fields, style))
-    register_org_with_sikt_print()
-    register_org_with_sikt_print(feide_registration.feide_registration_send_step(style))
-    register_org_with_sikt_print()
-    register_org_with_sikt_print("To: %s" % message["To"])
-    register_org_with_sikt_print("Subject: %s" % message["Subject"])
-    register_org_with_sikt_print()
-    register_org_with_sikt_print(message.get_content().rstrip("\n"))
-    register_org_with_sikt_print()
-    register_org_with_sikt_print(REGISTER_ORG_WITH_SIKT_RULE)
-    register_org_with_sikt_print()
-    register_org_with_sikt_print(feide_registration.feide_registration_saved_step(path))
-    register_org_with_sikt_print()
-    register_org_with_sikt_print(feide_registration.feide_registration_instructions(values, style))
-    print("    " + feide_registration.feide_registration_build_command(values))
-    register_org_with_sikt_print()
-    register_org_with_sikt_print(REGISTER_ORG_WITH_SIKT_RULE)
-    register_org_with_sikt_print()
-    register_org_with_sikt_print(style.strong("If you use libvirt, copy and paste the following command to create the host:"))
-    print("    " + feide_registration.feide_registration_virt_install_command(values))
-    register_org_with_sikt_print()
-    register_org_with_sikt_print(feide_registration.feide_registration_boot_step(style))
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(register_org_with_sikt_main())
+def feide_registration_email(values: Dict[str, str]) -> email.message.EmailMessage:
+    """Takes the form values; returns the registration email to Sikt, with
+    what Sikt asks of a host organisation (ticket #551520): the LDAPS
+    server, the search base, the bind DN of the system user, the
+    organisation and a contact. The password of the system user and the
+    certificate values (ACME, EAB) are never in it."""
+    base_dn = feide_registration_base_dn(values["domain"])
+    message = email.message.EmailMessage()
+    message["To"] = FEIDE_REGISTRATION_SIKT_TO
+    message["From"] = feide_registration_mail_list(values["org_mail"])[0]
+    message["Subject"] = FEIDE_REGISTRATION_SUBJECT
+    message["Date"] = email.utils.formatdate(localtime=True)
+    body = "\n".join([
+        "Greetings,",
+        "",
+        "%s would like to register as a FEIDE host organisation." % values["name"],
+        "",
+        "Here are the details you will need:",
+        "",
+        "Organisation name:       %s" % values["name"],
+        "Organisation number:     %s" % values["orgnr"],
+        "LDAPS server:            %s, port 636" % values["ldap_hostname"],
+        "Search base:             %s" % base_dn,
+        "Bind DN:                 uid=%s,ou=people,%s" % (values["sikt_account"], base_dn),
+        "Password:                sent to you separately",
+        "Point of contact:        %s" % ", ".join(feide_registration_mail_list(values["org_mail"])),
+        "Contact person:          %s" % values["contact_person"],
+        "Contact email:           %s" % values["contact_email"],
+        "",
+        "Let us know what else you need.",
+        "",
+        "Mhv,",
+        values["name"],
+        "",
+    ])
+    message.set_content(body)
+    return message
