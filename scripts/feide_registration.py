@@ -615,6 +615,10 @@ def feide_registration_build_command(values: Dict[str, str]) -> str:
     args += ["--join-domain", values["domain"], "--join-user", values["join_user"]]
     if values["add_rc4"] == "yes":
         args.append("--add-rc4")
+    if values.get("orgnr"):
+        args += ["--organization", values["orgnr"]]
+    if values.get("name"):
+        args += ["--org-name", values["name"]]
     args += ["--org-mail", values["org_mail"], "--account-pattern", values["account_pattern"], "--public-name", values["ldap_hostname"]]
     if values.get("acme_server"):
         args += ["--acme-server", values["acme_server"], "--acme-eab-kid", values["acme_eab_kid"]]
