@@ -1290,27 +1290,39 @@ def feide_people_startup_check(config: Config) -> None:
     """Looks up SIKT_ACCOUNT in Active Directory and logs the outcome.
     Exits when the account is not under AD_BASE_DN, is disabled or is
     matched by an ignore rule. Active Directory not reachable is an ALARM
-    line, not a stopped proxy."""
+    line, not a stopped proxy. In debug mode (DISABLE_SIKT_ADDRESS_CHECKING
+    is true) the check still runs, but every failure is an ALARM line and
+    the proxy keeps running, so the Sikt account can be created after the
+    first boot."""
     account = config["SIKT_ACCOUNT"]
+    debug = not config["SIKT_ADDRESS_CHECK"]
+
+    def fail(message: str) -> None:
+        if debug:
+            feide_people_log("ALARM startup check: %s; running anyway because DISABLE_SIKT_ADDRESS_CHECKING is true" % message)
+            return
+        feide_people_log(message)
+        sys.exit(1)
+
     try:
         found = feide_people_ad_lookup(config, account)
     except ldap.LDAPError as error:
         feide_people_log("ALARM startup check: Active Directory not reachable, lookup of %r failed: %s" % (account, error))
         return
     if found is None:
-        feide_people_log("SIKT_ACCOUNT not under AD_BASE_DN, cannot continue. Please create/configure SIKT_ACCOUNT in your Active Directory")
-        sys.exit(1)
+        fail("SIKT_ACCOUNT not under AD_BASE_DN, cannot continue. Please create/configure SIKT_ACCOUNT in your Active Directory")
+        return
     try:
         control = int(feide_people_first(found, "userAccountControl") or "0")
     except ValueError:
         control = 0
     if control & FEIDE_PEOPLE_UAC_DISABLED:
-        feide_people_log("SIKT_ACCOUNT is disabled in Active Directory, cannot continue")
-        sys.exit(1)
+        fail("SIKT_ACCOUNT is disabled in Active Directory, cannot continue")
+        return
     rule = feide_people_ignored_by(config, found)
     if rule is not None:
-        feide_people_log("ignore value found the same as SIKT_ACCOUNT value. Cannot continue (%s)" % feide_people_rule_text(rule))
-        sys.exit(1)
+        fail("ignore value found the same as SIKT_ACCOUNT value. Cannot continue (%s)" % feide_people_rule_text(rule))
+        return
     feide_people_log("startup check: %r found in Active Directory" % account)
 
 
