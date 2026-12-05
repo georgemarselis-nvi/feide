@@ -303,9 +303,23 @@ orchestrator_has_user() {
 	/usr/bin/ldapsearch -LLL -Q -Y GSSAPI -o ldif-wrap=no -z 1 -H "ldap://$1" -b "$2" -s sub "(&(objectCategory=person)(objectClass=user)$3)" 1.1 2>/dev/null | /usr/bin/grep -q '^dn'
 }
 
+# Takes a server, a base DN and an LDAP filter. Prints the DN of the
+# first user under the base (whole subtree) that matches the filter, and
+# nothing when none matches. A base64 DN (dn::) is decoded.
+orchestrator_user_dn() {
+	/usr/bin/ldapsearch -LLL -Q -Y GSSAPI -o ldif-wrap=no -z 1 -H "ldap://$1" -b "$2" -s sub "(&(objectCategory=person)(objectClass=user)$3)" 1.1 2>/dev/null | while IFS= read -r line; do
+		case "$line" in
+			'dn:: '*) printf '%s\n' "${line#dn:: }" | /usr/bin/base64 -d; echo ;;
+			'dn: '*) printf '%s\n' "${line#dn: }" ;;
+		esac
+	done
+}
+
 # AD_OU_DN is the OU directly under the base DN that holds SIKT_ACCOUNT.
-# OUs without users are dropped first; each remaining one is searched for
-# the account.
+# One recursive search finds the account wherever it lives under the base
+# DN. When the account does not exist yet or sits outside every OU
+# (CN=Users), the first OU directly under the base that holds users is
+# taken and a line says so.
 orchestrator_resolve_ou() {
 	orchestrator_has AD_OU_DN && return 0
 	base=$(echo "$DOMAIN" | /usr/bin/sed 's/\./,DC=/g; s/^/DC=/')
@@ -315,28 +329,31 @@ orchestrator_resolve_ou() {
 		echo "$0: SIKT_ACCOUNT holds characters an account name does not have: $SIKT_ACCOUNT" >&2
 		return 1
 	fi
-	# ldapsearch prints its own error; a failed search counts as no OU.
-	ous=$(orchestrator_list_ous "$AD_SERVER" "$base" || true)
-	with_users=()
+	dn=$(orchestrator_user_dn "$AD_SERVER" "$base" "(sAMAccountName=$SIKT_ACCOUNT)")
+	if [[ -n "$dn" ]]; then
+		# The container directly under the base: the last component left
+		# when the base is taken off the end of the account DN.
+		# An account outside every OU (CN=Users) falls through to the
+		# first OU with users, because CN=Users has no 'ou' attribute.
+		rest="${dn%,"$base"}"
+		top="${rest##*,}"
+		if [[ "$rest" != "$dn" && "${top^^}" == OU=* ]]; then
+			orchestrator_set AD_OU_DN "$top,$base"
+			return 0
+		fi
+	fi
+	# The account does not exist yet or sits outside every OU: AD_OU_DN
+	# only gives the acronym, so the first OU directly under the base that
+	# holds users is taken.
 	while IFS= read -r ou; do
 		[[ -n "$ou" ]] || continue
-		orchestrator_has_user "$AD_SERVER" "$ou" "" && with_users+=("$ou")
-	done <<< "$ous"
-	found=()
-	for ou in ${with_users[@]+"${with_users[@]}"}; do
-		orchestrator_has_user "$AD_SERVER" "$ou" "(sAMAccountName=$SIKT_ACCOUNT)" && found+=("$ou")
-	done
-	if [[ ${#found[@]} -eq 1 ]]; then
-		orchestrator_set AD_OU_DN "${found[0]}"
-		return 0
-	fi
-	if [[ ${#found[@]} -eq 0 ]]; then
-		echo "$0: SIKT_ACCOUNT $SIKT_ACCOUNT is in none of the OUs with users directly under $base on $AD_SERVER. Create it inside the OU of the organisation. OUs searched:" >&2
-		[[ ${#with_users[@]} -gt 0 ]] && printf '  %s\n' "${with_users[@]}" >&2
-	else
-		echo "$0: SIKT_ACCOUNT $SIKT_ACCOUNT is in more than one OU under $base on $AD_SERVER:" >&2
-		printf '  %s\n' "${found[@]}" >&2
-	fi
+		if orchestrator_has_user "$AD_SERVER" "$ou" ""; then
+			echo "$0: SIKT_ACCOUNT $SIKT_ACCOUNT is in no OU under $base on $AD_SERVER; AD_OU_DN taken from the first OU with users: $ou" >&2
+			orchestrator_set AD_OU_DN "$ou"
+			return 0
+		fi
+	done <<< "$(orchestrator_list_ous "$AD_SERVER" "$base" || true)"
+	echo "$0: SIKT_ACCOUNT $SIKT_ACCOUNT is in no OU under $base on $AD_SERVER and no OU directly under it holds users." >&2
 	orchestrator_require AD_OU_DN "OU=XYZ,$base"
 	return 1
 }
