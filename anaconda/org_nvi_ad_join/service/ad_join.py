@@ -3,7 +3,8 @@
 # password the spoke sends, and hands them to the join task at the end of
 # the installation.
 #
-# Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
+# Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
+# Author: George Marselis <george.marselis@vetinst.no>
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

@@ -4,7 +4,8 @@
 # Look up an organisation in Enhetsregisteret by its domain and print
 # the organisation number and the legal name, one per line.
 #
-# Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
+# Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
+# Author: George Marselis <george.marselis@vetinst.no>
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

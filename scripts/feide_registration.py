@@ -6,7 +6,8 @@
 # virt-install command. No user interface: register_org_with_sikt.py is
 # the terminal front end and a web front end can import the same module.
 #
-# Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
+# Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
+# Author: George Marselis <george.marselis@vetinst.no>
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

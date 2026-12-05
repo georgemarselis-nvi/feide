@@ -4,7 +4,8 @@
 # Show the Active Directory entries behind a feide_scanner.py run, one
 # ldapsearch per account.
 #
-# Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
+# Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
+# Author: George Marselis <george.marselis@vetinst.no>
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by

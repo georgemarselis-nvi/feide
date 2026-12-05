@@ -3,7 +3,8 @@
 # and the user, see whether a password is set, set the password and see
 # whether RC4 is allowed. There is no way to read the password back.
 #
-# Copyright (C) 2026 George Marselis <george.marselis@vetinst.no>
+# Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
+# Author: George Marselis <george.marselis@vetinst.no>
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
