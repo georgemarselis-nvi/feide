@@ -718,6 +718,8 @@ def feide_registration_saved_step(path: str) -> str:
         "I have saved the above message as an eml file, ready to be emailed, at this path:",
         "",
         "    %s" % path,
+        "",
+        "Before you send it, fill in the line \"Contact national ID\" with the national identity number of the contact person. Sikt requires it.",
     ]
     return "\n".join(lines)
 
@@ -779,7 +781,9 @@ def feide_registration_email(values: Dict[str, str]) -> email.message.EmailMessa
     what Sikt asks of a host organisation (ticket #551520): the LDAPS
     server, the search base, the bind DN of the system user, the
     organisation and a contact. The password of the system user and the
-    certificate values (ACME, EAB) are never in it."""
+    certificate values (ACME, EAB) are never in it. The line for the
+    national identity number of the contact person is left empty: the
+    form never asks for that number, the operator types it into the email."""
     base_dn = feide_registration_base_dn(values["domain"])
     message = email.message.EmailMessage()
     message["To"] = FEIDE_REGISTRATION_SIKT_TO
@@ -802,6 +806,7 @@ def feide_registration_email(values: Dict[str, str]) -> email.message.EmailMessa
         "Point of contact:        %s" % ", ".join(feide_registration_mail_list(values["org_mail"])),
         "Contact person:          %s" % values["contact_person"],
         "Contact email:           %s" % values["contact_email"],
+        "Contact national ID:     ",
         "",
         "Let us know what else you need.",
         "",
