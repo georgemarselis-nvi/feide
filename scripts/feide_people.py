@@ -103,6 +103,13 @@
 # certificate, CA, network), the lookup is an ALARM line and the program
 # keeps running.
 #
+# Waiting connections: slapd runs SLAPD_THREADS workers (the Dockerfile
+# sets it for the whole container) and each worker opens its own
+# connection to the socket. The socket keeps as many connections waiting
+# as slapd has workers, so a burst of requests never finds the queue
+# full. The program stops when SLAPD_THREADS is not set or is not a whole
+# number above zero.
+#
 # Active Directory bind for searches: AD_BIND_METHOD in the env file
 # chooses how the program authenticates to Active Directory. No password
 # is used either way.
@@ -387,6 +394,11 @@ def feide_people_config() -> Config:
     if braces is not None:
         feide_people_log("FEIDE_PEOPLE_ACCOUNT_PATTERN is not a finished regular expression: %s" % braces)
         sys.exit(1)
+    threads = os.environ.get("SLAPD_THREADS", "")
+    if not threads.isascii() or not threads.isdigit() or int(threads) < 1:
+        feide_people_log("SLAPD_THREADS is not a whole number above zero: " + (threads or "not set"))
+        sys.exit(1)
+    config["BACKLOG"] = int(threads)
     config["AFFILIATIONS"] = config["EDUPERSONAFFILIATION"].split()
     config["PEOPLE_DN"] = "ou=people," + config["BASE_DN"]
     config["PEOPLE_DN_NORMALIZED"] = feide_people_normalize_dn(config["PEOPLE_DN"])
@@ -1388,6 +1400,9 @@ def feide_people_main() -> None:
     # between creating it and the chmod below. The program writes no
     # files, so the umask can stay.
     os.umask(0o077)
+    # One waiting place per slapd worker. socketserver reads this when it
+    # starts to listen, and its own default is 5.
+    feide_people_server.request_queue_size = config["BACKLOG"]
     server = feide_people_server(path, feide_people_handler)
     os.chmod(path, 0o600)
     server.config = config
