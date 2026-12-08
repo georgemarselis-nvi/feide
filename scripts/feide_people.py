@@ -110,6 +110,18 @@
 # full. The program stops when SLAPD_THREADS is not set or is not a whole
 # number above zero.
 #
+# Releasing: every request gets a new thread, a new connection from slapd
+# and a new connection to Active Directory, and all three end with the
+# request; nothing is pooled. Active Directory gets
+# FEIDE_PEOPLE_AD_TIMEOUT seconds to accept a connection and the same for
+# each answer; after that the request is answered "unavailable" and the
+# thread ends. The bind password is taken out of the request as soon as
+# the request is read, the read buffer is closed at the same moment, and
+# the last reference to the password is dropped when Active Directory has
+# answered, before the answer is logged and written. Python frees the
+# memory then; it cannot wipe it. On SIGTERM and SIGINT the program closes
+# the listening socket and deletes the socket file.
+#
 # Active Directory bind for searches: AD_BIND_METHOD in the env file
 # chooses how the program authenticates to Active Directory. No password
 # is used either way.
@@ -188,6 +200,7 @@ import datetime
 import ipaddress
 import os
 import re
+import signal
 import socketserver
 import stat
 import sys
@@ -246,6 +259,10 @@ FEIDE_PEOPLE_SMS_METHOD: str = "urn:mace:feide.no:auth:method:sms"
 # Two-factor for every person on every service, at level 3, the only level
 # FEIDE supports today.
 FEIDE_PEOPLE_SERVICE_AUTHN_LEVEL: str = "urn:mace:feide.no:spid:all urn:mace:feide.no:auth:level:fad08:3"
+# Seconds Active Directory gets to accept a connection, and seconds it gets
+# for each answer after that. A request that waits longer gives up, so a
+# silent Active Directory cannot hold a thread and a slapd worker.
+FEIDE_PEOPLE_AD_TIMEOUT: int = 10
 # Longest request line accepted from slapd, so a broken peer cannot exhaust memory.
 FEIDE_PEOPLE_MAX_LINE: int = 65536
 # Deepest filter nesting accepted. Deeper filters are refused as a bad
@@ -861,7 +878,8 @@ def feide_people_ad_open(config: Config, scheme: str = "ldaps", client_certifica
     conn = ldap.initialize(scheme + "://" + config["AD_SERVER"])
     conn.set_option(ldap.OPT_PROTOCOL_VERSION, 3)
     conn.set_option(ldap.OPT_REFERRALS, 0)
-    conn.set_option(ldap.OPT_NETWORK_TIMEOUT, 10)
+    conn.set_option(ldap.OPT_NETWORK_TIMEOUT, FEIDE_PEOPLE_AD_TIMEOUT)
+    conn.set_option(ldap.OPT_TIMEOUT, FEIDE_PEOPLE_AD_TIMEOUT)
     conn.set_option(ldap.OPT_X_TLS_CACERTFILE, config["FEIDE_PEOPLE_AD_CA"])
     conn.set_option(ldap.OPT_X_TLS_REQUIRE_CERT, ldap.OPT_X_TLS_DEMAND)
     if client_certificate:
@@ -1193,15 +1211,15 @@ def feide_people_search(config: Config, request: Request, write: Callable[[str],
     return FEIDE_PEOPLE_LDAP_SUCCESS, "", count
 
 
-def feide_people_bind(config: Config, request: Request) -> int:
-    """Takes a BIND request; returns the LDAP result code. Only simple binds
+def feide_people_bind(config: Config, request: Request, password: str) -> int:
+    """Takes a BIND request and its password, which the caller has taken
+    out of the request; returns the LDAP result code. Only simple binds
     as uid=<name>,ou=people,<base> are accepted. A person is looked up in
     Active Directory first; one that is not found, or is excluded, gets
     invalid credentials, as if the account did not exist. The system user
     skips the lookup."""
     if request.get("method") != str(FEIDE_PEOPLE_AUTH_SIMPLE):
         return FEIDE_PEOPLE_LDAP_AUTH_METHOD_NOT_SUPPORTED
-    password = request.get("cred", "")
     # slapd writes the password raw on one line; a newline or NUL inside it
     # makes the length disagree, and an empty password would be an
     # anonymous bind in Active Directory. Both are refused.
@@ -1298,11 +1316,21 @@ class feide_people_handler(socketserver.StreamRequestHandler):
             feide_people_log("REQUEST unreadable: %s" % error)
             write(feide_people_result(FEIDE_PEOPLE_LDAP_PROTOCOL_ERROR, info="bad request"))
             return
+        # The whole request is read. Closing the read side frees its buffer,
+        # which holds the request as slapd sent it, password included; the
+        # connection stays open for the answer.
+        self.rfile.close()
+        # The password leaves the request here. Only a BIND keeps it, and
+        # only until Active Directory has answered.
+        password: str = request.pop("cred", "")
+        if command != "BIND":
+            password = ""
         feide_people_log("REQUEST %s %s" % (command or "<empty>", feide_people_describe(command, request)))
 
         if command != "UNBIND" and not feide_people_from_sikt(config, request) and not config["SIKT_ADDRESS_CHECK"]:
             feide_people_log("ALARM %s from %r, which is not a Sikt address; answered because DISABLE_SIKT_ADDRESS_CHECKING is true" % (command or "<empty>", request.get("peername", "")))
         elif command != "UNBIND" and not feide_people_from_sikt(config, request):
+            password = ""
             feide_people_log("ALARM %s from %r, which is not a Sikt address; the firewall should have blocked it" % (command or "<empty>", request.get("peername", "")))
             if command == "BIND":
                 write(feide_people_result(FEIDE_PEOPLE_LDAP_INVALID_CREDENTIALS))
@@ -1321,7 +1349,10 @@ class feide_people_handler(socketserver.StreamRequestHandler):
                 feide_people_log("SEARCH base=%r scope=%s filter=%r code=%d entries=%d" % (request.get("base"), request.get("scope"), request.get("filter"), code, count))
                 write(feide_people_result(code, matched))
             elif command == "BIND":
-                code = feide_people_bind(config, request)
+                try:
+                    code = feide_people_bind(config, request, password)
+                finally:
+                    password = ""
                 feide_people_log("BIND dn=%r code=%d" % (request.get("dn"), code))
                 write(feide_people_result(code))
             elif command == "UNBIND":
@@ -1384,10 +1415,19 @@ def feide_people_startup_check(config: Config) -> None:
     feide_people_log("startup check: %r found in Active Directory" % account)
 
 
+def feide_people_stop(signum: int, frame: Any) -> None:
+    """Takes a signal number and the interrupted frame; ends the program.
+    The exit travels up through serve_forever in the main thread, so
+    feide_people_main closes the listening socket and deletes the socket
+    file on the way out."""
+    sys.exit(0)
+
+
 def feide_people_main() -> None:
     """Reads the command line and the configuration, opens the socket
     readable by its owner only and serves requests until the process is
-    stopped."""
+    stopped. On SIGTERM and SIGINT it closes the listening socket and
+    deletes the socket file."""
     args = feide_people_parse_args(sys.argv[1:])
     config = feide_people_config()
     config["TWO_FACTOR"] = args.two_factor
@@ -1406,8 +1446,18 @@ def feide_people_main() -> None:
     server = feide_people_server(path, feide_people_handler)
     os.chmod(path, 0o600)
     server.config = config
+    signal.signal(signal.SIGTERM, feide_people_stop)
+    signal.signal(signal.SIGINT, feide_people_stop)
     feide_people_log("listening on " + path + " for " + config["PEOPLE_DN"] + ", two-factor " + ("on" if config["TWO_FACTOR"] else "off"))
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+        feide_people_log("stopped, " + path + " closed and deleted")
 
 
 if __name__ == "__main__":
