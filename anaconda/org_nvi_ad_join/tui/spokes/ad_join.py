@@ -9,6 +9,14 @@
 # drives the rest of the installation. After 3 failed tries the field is
 # locked and the installation cannot continue.
 #
+# A password that came with the ISO (build_iso.sh --join-password) is
+# tested the same way, once, before Anaconda decides whether the spoke is
+# complete. When Active Directory accepts it the installation runs
+# without a keypress. When it is refused, or the test cannot run, the
+# spoke is incomplete and shows the reason; a refused value from the ISO
+# uses none of the 3 tries. A test that could not run can be repeated
+# from the spoke.
+#
 # Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
 # Author: George Marselis <george.marselis@vetinst.no>
 #
@@ -56,9 +64,32 @@ class AdJoinSpoke(NormalTUISpoke):
         self._ad_join = AD_JOIN.get_proxy()
         self._failed = 0
         self._message = ""
+        self._kickstart_checked = False
+
+    def _check_kickstart_password(self):
+        """Has the service test the password from the kickstart and keeps
+        the reason, if any, as the message of the spoke."""
+        try:
+            reason = self._ad_join.CheckKickstartPassword()
+        except Exception as error:  # pylint: disable=broad-except
+            reason = "Could not check the join password from the ISO: %s" % error
+        self._message = reason or "Password from the ISO accepted by Active Directory."
+
+    def _check_kickstart_password_once(self):
+        """Runs the test the first time Anaconda asks about the spoke."""
+        if self._kickstart_checked or not self._ad_join.Requested:
+            return
+        self._kickstart_checked = True
+        if self._ad_join.KickstartPasswordPending:
+            self._check_kickstart_password()
+
+    def _check_again(self, data):  # pylint: disable=unused-argument
+        """Repeats a test that could not run."""
+        self._check_kickstart_password()
 
     def refresh(self, args=None):
         super().refresh(args)
+        self._check_kickstart_password_once()
         self.window.add_with_separator(TextWidget("This machine joins Active Directory to get its keytab. Enter 1, 2 and 3 in turn; the password is checked against Active Directory, then 'c' returns to the main menu."))
         if self._message:
             self.window.add_with_separator(TextWidget(self._message))
@@ -68,6 +99,8 @@ class AdJoinSpoke(NormalTUISpoke):
         self._container.add(EntryWidget(title="Enter Active Directory join user", value=self._ad_join.User), callback=self._ask_user)
         if self._failed < AD_JOIN_TRIES:
             self._container.add(EntryWidget(title="Enter Active Directory join password", value="accepted" if self._ad_join.PasswordSet else ""), callback=self._ask_password)
+        if self._ad_join.KickstartPasswordPending:
+            self._container.add(EntryWidget(title="Check the join password from the ISO again", value=""), callback=self._check_again)
         self.window.add_separator()
 
     def _ask_domain(self, data):  # pylint: disable=unused-argument
@@ -127,12 +160,16 @@ class AdJoinSpoke(NormalTUISpoke):
 
     @property
     def completed(self):
+        self._check_kickstart_password_once()
         return not self._ad_join.Requested or self._ad_join.PasswordSet
 
     @property
     def status(self):
+        self._check_kickstart_password_once()
         if self._ad_join.PasswordSet:
             return "Password accepted for %s in %s" % (self._ad_join.User, self._ad_join.Domain)
         if self._failed >= AD_JOIN_TRIES:
             return "No tries left"
+        if self._ad_join.KickstartPasswordPending:
+            return "Required: the join password from the ISO could not be checked; select this entry"
         return "Required: select this entry and enter the AD domain, join user and password"

@@ -1,7 +1,8 @@
 # anaconda/org_nvi_ad_join/service/ad_join_interface.py
 # What the spoke may ask the service over D-Bus: read and set the domain
-# and the user, see whether a password is set, set the password and see
-# whether RC4 is allowed. There is no way to read the password back.
+# and the user, see whether a password is set, set the password, have the
+# password from the kickstart tested and see whether RC4 is allowed. There
+# is no way to read the password back.
 #
 # Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
 # Author: George Marselis <george.marselis@vetinst.no>
@@ -57,6 +58,14 @@ class AdJoinInterface(KickstartModuleInterface):
     @property
     def PasswordSet(self) -> Bool:
         return self.implementation.password_set
+
+    @property
+    def KickstartPasswordPending(self) -> Bool:
+        return self.implementation.kickstart_password_pending
+
+    @emits_properties_changed
+    def CheckKickstartPassword(self) -> Str:
+        return self.implementation.check_kickstart_password()
 
     @emits_properties_changed
     def SetDomain(self, domain: Str):

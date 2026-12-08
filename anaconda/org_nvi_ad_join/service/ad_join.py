@@ -3,6 +3,12 @@
 # password the spoke sends, and hands them to the join task at the end of
 # the installation.
 #
+# A password that came with the ISO (build_iso.sh --join-password) does
+# not count as set until Active Directory has accepted it. The spoke asks
+# for that test before the installation starts. A refused user or
+# password is dropped; a test that could not run (DNS, network) keeps the
+# password so the test can be run again.
+#
 # Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
 # Author: George Marselis <george.marselis@vetinst.no>
 #
@@ -27,6 +33,7 @@ from pyanaconda.core.signal import Signal
 from pyanaconda.modules.common.base import KickstartService
 from pyanaconda.modules.common.containers import TaskContainer
 
+from org_nvi_ad_join.check import AD_JOIN_KICKSTART_TIMEOUT, ad_join_check
 from org_nvi_ad_join.constants import AD_JOIN
 from org_nvi_ad_join.service.ad_join_interface import AdJoinInterface
 from org_nvi_ad_join.service.installation import AdJoinInstallationTask
@@ -44,6 +51,9 @@ class AdJoin(KickstartService):
         self._domain = ""
         self._user = ""
         self._password = ""
+        # True while the password is the one from the kickstart and Active
+        # Directory has not accepted it yet.
+        self._unchecked = False
         self._add_rc4 = False
         self.domain_changed = Signal()
         self.user_changed = Signal()
@@ -67,6 +77,7 @@ class AdJoin(KickstartService):
         self._domain = section.domain
         self._user = section.user
         self._password = section.password
+        self._unchecked = bool(self._password)
         self._add_rc4 = section.add_rc4
         if not self._seen:
             log.info("Active Directory join not requested")
@@ -100,6 +111,7 @@ class AdJoin(KickstartService):
         """A new domain makes the accepted password void."""
         self._domain = domain.strip()
         self._password = ""
+        self._unchecked = False
         self.domain_changed.emit()
         self.password_set_changed.emit()
         log.info("Active Directory join domain set to %r", self._domain)
@@ -108,17 +120,55 @@ class AdJoin(KickstartService):
         """A new user makes the accepted password void."""
         self._user = user.strip()
         self._password = ""
+        self._unchecked = False
         self.user_changed.emit()
         self.password_set_changed.emit()
         log.info("Active Directory join user set to %r", self._user)
 
     @property
     def password_set(self):
-        """True once the spoke has sent a password; the password itself is never read back."""
-        return bool(self._password)
+        """True once a password is held that Active Directory has accepted:
+        one the spoke sent, or the one from the kickstart after its test.
+        The password itself is never read back."""
+        return bool(self._password) and not self._unchecked
+
+    @property
+    def kickstart_password_pending(self):
+        """True while the password from the kickstart waits for its test."""
+        return self._unchecked
+
+    def check_kickstart_password(self):
+        """Tests the password from the kickstart against Active Directory
+        with the domain and user held. Returns "" when there is nothing to
+        test or Active Directory accepts it, and the reason otherwise. A
+        refused user or password is dropped. A test that could not run
+        keeps the password, still not set, so it can be tested again."""
+        if not self._unchecked:
+            return ""
+        if not self._domain or not self._user:
+            self._password = ""
+            self._unchecked = False
+            self.password_set_changed.emit()
+            log.info("Active Directory join password from the kickstart dropped: no domain or no join user with it")
+            return "The ISO gives a join password without the domain or the join user. Enter all three."
+        accepted, reason, refused = ad_join_check(self._domain, self._user, self._password, AD_JOIN_KICKSTART_TIMEOUT)
+        if accepted:
+            self._unchecked = False
+            self.password_set_changed.emit()
+            log.info("Active Directory join password from the kickstart accepted")
+            return ""
+        if refused:
+            self._password = ""
+            self._unchecked = False
+            self.password_set_changed.emit()
+            log.info("Active Directory join user or password from the kickstart refused: %s", reason)
+            return "Active Directory refused the join user or password from the ISO: %s" % reason
+        log.info("Active Directory join password from the kickstart could not be checked: %s", reason)
+        return "Could not check the join password from the ISO: %s" % reason
 
     def set_password(self, password):
         self._password = password
+        self._unchecked = False
         self.password_set_changed.emit()
         log.info("Active Directory join password set")
 
