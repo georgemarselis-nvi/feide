@@ -514,7 +514,7 @@ def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) 
         Field("sikt_account", "Sikt account in AD", "feide", True, "Please insert the Sikt account you use in AD.", feide_registration_check_account, fixed=True),
         Field("add_rc4", "AD requires weak RC4 keys to join", "no", True, "Some sites give the join user only RC4 keys in Active Directory.\nAlmaLinux 9 considers those keys weak and refuses them by default.\nIf you cannot join, switch this to **yes**. The installer will allow RC4 temporarily.\nFor a permanent fix, ask your Active Directory administrators to give the join user AES keys.", feide_registration_check_yes_no, "toggle", fixed=True),
         Field("release", "AlmaLinux release", feide_registration_discover_release(), True, "Currently we are supporting AlmaLinux 9.%d, minimum." % FEIDE_REGISTRATION_MINIMUM_MINOR, feide_registration_check_release, fixed=True),
-        Field("debug", "Debug build", "no", True, "Enter changes value. Setting this to yes:\n- enables feide-in-a-box to answer an LDAP/LDAPS request from any IP address.\n- creates a throw-away certificate for testing purposes", feide_registration_check_yes_no, "toggle", "NEVER ENABLE DEBUGGING IN PRODUCTION", fixed=True),
+        Field("debug", "Debug build", "no", True, "Enter changes value. Setting this to yes:\n- enables feide-in-a-box to answer an LDAP/LDAPS request from any IP address.\n- creates a throw-away certificate for testing purposes\n- starts without the feide account in Active Directory", feide_registration_check_yes_no, "toggle", "NEVER ENABLE DEBUGGING IN PRODUCTION", fixed=True),
     ]
 
 
