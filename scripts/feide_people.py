@@ -302,6 +302,48 @@ def feide_people_parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def feide_people_regex_braces(value: str) -> Optional[str]:
+    """Takes a regular expression that compiles; returns a sentence when
+    it holds a brace that is not a whole repeat count, None otherwise.
+    Python compiles an unclosed { as a literal brace, so "vi[0-9]{" and
+    "vi[0-9]{4" pass re.compile and then match no account. A brace
+    written as \\{ or inside [...] is a literal one and is allowed. The
+    same rule is in feide_registration.py and in build_iso.sh."""
+    position = 0
+    in_class = False
+    while position < len(value):
+        character = value[position]
+        if character == "\\":
+            # \N{NAME} carries braces of its own.
+            named = re.match(r"\\N\{[^}]*\}", value[position:])
+            position += len(named.group(0)) if named else 2
+            continue
+        if in_class:
+            if character == "]":
+                in_class = False
+            position += 1
+            continue
+        if character == "[":
+            in_class = True
+            position += 1
+            # A ] right after [ or [^ is a literal one.
+            if value[position:position + 1] == "^":
+                position += 1
+            if value[position:position + 1] == "]":
+                position += 1
+            continue
+        if character == "{":
+            count = re.match(r"\{(\d+(,\d*)?|,\d+)\}", value[position:])
+            if count is None:
+                return "unfinished { at position %d; write {4}, {2,}, {2,4} or {,4}, or \\{ for a literal brace" % (position + 1)
+            position += len(count.group(0))
+            continue
+        if character == "}":
+            return "the } at position %d has no opening {; write \\} for a literal brace" % (position + 1)
+        position += 1
+    return None
+
+
 def feide_people_config() -> Config:
     """Reads the settings from the environment; returns them checked and
     prepared. Exits with an error line when a setting is missing or does
@@ -340,6 +382,10 @@ def feide_people_config() -> Config:
         config["ACCOUNT_RE"] = re.compile(config["FEIDE_PEOPLE_ACCOUNT_PATTERN"], re.IGNORECASE)
     except re.error as error:
         feide_people_log("FEIDE_PEOPLE_ACCOUNT_PATTERN is not a valid regular expression: %s" % error)
+        sys.exit(1)
+    braces = feide_people_regex_braces(config["FEIDE_PEOPLE_ACCOUNT_PATTERN"])
+    if braces is not None:
+        feide_people_log("FEIDE_PEOPLE_ACCOUNT_PATTERN is not a finished regular expression: %s" % braces)
         sys.exit(1)
     config["AFFILIATIONS"] = config["EDUPERSONAFFILIATION"].split()
     config["PEOPLE_DN"] = "ou=people," + config["BASE_DN"]

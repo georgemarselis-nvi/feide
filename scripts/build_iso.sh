@@ -602,6 +602,66 @@ build_iso_check_ipv4() {
 	done
 }
 
+# Takes the value of --account-pattern. Returns 1 when it holds a brace
+# that is not a whole repeat count such as {4}, {2,}, {2,4} or {,4}.
+# Python compiles an unclosed { as a literal brace, so "vi[0-9]{" would
+# pass feide_people.py and then match no account. A brace written as \{
+# or inside [...] is a literal one and is allowed. The same rule is in
+# feide_registration.py and in feide_people.py.
+build_iso_check_account_pattern() {
+	pattern="$1"
+	named='^\\N\{[^}]*\}'
+	count='^\{([0-9]+(,[0-9]*)?|,[0-9]+)\}'
+	position=0
+	in_class=0
+	while (( position < ${#pattern} )); do
+		character="${pattern:position:1}"
+		rest="${pattern:position}"
+		if [[ "$character" == "\\" ]]; then
+			# \N{NAME} carries braces of its own.
+			if [[ "$rest" =~ $named ]]; then
+				position=$(( position + ${#BASH_REMATCH[0]} ))
+			else
+				position=$(( position + 2 ))
+			fi
+			continue
+		fi
+		if (( in_class )); then
+			if [[ "$character" == "]" ]]; then
+				in_class=0
+			fi
+			position=$(( position + 1 ))
+			continue
+		fi
+		if [[ "$character" == "[" ]]; then
+			in_class=1
+			position=$(( position + 1 ))
+			# A ] right after [ or [^ is a literal one.
+			if [[ "${pattern:position:1}" == "^" ]]; then
+				position=$(( position + 1 ))
+			fi
+			if [[ "${pattern:position:1}" == "]" ]]; then
+				position=$(( position + 1 ))
+			fi
+			continue
+		fi
+		if [[ "$character" == "{" ]]; then
+			if [[ "$rest" =~ $count ]]; then
+				position=$(( position + ${#BASH_REMATCH[0]} ))
+				continue
+			fi
+			build_iso_log "--account-pattern has an unfinished { at position $(( position + 1 )), got '$pattern'. Write {4}, {2,}, {2,4} or {,4}. Write \\{ for a literal brace"
+			return 1
+		fi
+		if [[ "$character" == "}" ]]; then
+			build_iso_log "--account-pattern has a } at position $(( position + 1 )) with no opening {, got '$pattern'. Write \\} for a literal brace"
+			return 1
+		fi
+		position=$(( position + 1 ))
+	done
+	return 0
+}
+
 # Takes a kickstart. Returns 0 when it is a template: a line that is not a
 # comment holds a value marked @NAME@.
 build_iso_is_template() {
@@ -657,6 +717,11 @@ build_iso_fill_kickstart() {
 	build_iso_check_ipv4 --ip "$ip" || return 1
 	build_iso_check_ipv4 --netmask "$netmask" || return 1
 	build_iso_check_ipv4 --gateway "$gateway" || return 1
+	for (( index = 0; index < ${#BUILD_ISO_PREFILL[@]}; index += 2 )); do
+		if [[ "${BUILD_ISO_PREFILL[index]}" == --account-pattern ]]; then
+			build_iso_check_account_pattern "${BUILD_ISO_PREFILL[index + 1]}" || return 1
+		fi
+	done
 	IFS=, read -r -a servers <<< "$nameservers"
 	for server in "${servers[@]}"; do
 		build_iso_check_ipv4 --nameserver "$server" || return 1
