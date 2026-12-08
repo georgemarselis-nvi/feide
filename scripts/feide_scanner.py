@@ -103,9 +103,12 @@ FEIDE_CHECK_SERVER_OPENLDAP: str = "openldap"
 FEIDE_CHECK_STATE_DIR: str = "/var/lib/feide"
 # The report goes out by mail when --mail-relay and --mail-to are given;
 # the relay is checked before the scan, so a dead relay is reported before
-# the directory is read. Plain SMTP on port 25, no authentication: the
-# relay is the internal one of the organisation.
+# the directory is read. Plain SMTP, no authentication: the relay is the
+# internal one of the organisation. --mail-relay takes host or host:port;
+# without a port it is FEIDE_CHECK_MAIL_PORT. The host is a host name or
+# an IPv4 address.
 FEIDE_CHECK_MAIL_PORT: int = 25
+FEIDE_CHECK_MAIL_RELAY_RE: re.Pattern[str] = re.compile(r"([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*)(?::([0-9]{1,5}))?")
 FEIDE_CHECK_MAIL_TIMEOUT: int = 10
 FEIDE_CHECK_MAIL_SUBJECT: str = "FEIDE scanner report"
 FEIDE_CHECK_EXCEPTIONS_FILE: str = "/etc/feide/scanner-exceptions.tsv"
@@ -149,7 +152,7 @@ def feide_check_parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--page-size", type=int, default=500, help="paged search page size")
     parser.add_argument("--exclude", default="", help="comma separated uids to leave out, for example ab1234,ab5678; each becomes an ignore rule for this run, with a warning")
     parser.add_argument("--only", default="", help="print only the findings for these attributes, comma separated and case ignored, for example --only mail,mobile; the state file still records every finding")
-    parser.add_argument("--mail-relay", default=os.environ.get("FEIDE_CHECK_MAIL_RELAY", ""), help="SMTP relay to mail the report through, port 25, for example smtp.example.no; also FEIDE_CHECK_MAIL_RELAY in the environment. Without it nothing is mailed")
+    parser.add_argument("--mail-relay", default=os.environ.get("FEIDE_CHECK_MAIL_RELAY", ""), help="SMTP relay to mail the report through, as host or host:port, for example smtp.example.no or smtp.example.no:587; port 25 without a port; also FEIDE_CHECK_MAIL_RELAY in the environment. Without it nothing is mailed")
     parser.add_argument("--mail-to", default=os.environ.get("FEIDE_CHECK_MAIL_TO", ""), help="where the report goes, for example it@example.no; also FEIDE_CHECK_MAIL_TO. Required with --mail-relay")
     parser.add_argument("--mail-from", default=os.environ.get("FEIDE_CHECK_MAIL_FROM", ""), help="the sender address; also FEIDE_CHECK_MAIL_FROM. Default feide-scanner@<host of --uri>")
     args = parser.parse_args(argv)
@@ -157,6 +160,12 @@ def feide_check_parse_args(argv: list[str]) -> argparse.Namespace:
     unknown: list[str] = [name.strip() for name in args.only.split(",") if name.strip() and name.strip().lower() not in known]
     if unknown:
         parser.error(f"--only: unknown attribute {', '.join(unknown)}; the attributes are {', '.join(FEIDE_CHECK_REPORTED_ATTRS)}")
+    args.mail_host, args.mail_port = "", FEIDE_CHECK_MAIL_PORT
+    if args.mail_relay:
+        relay = feide_check_mail_relay(args.mail_relay)
+        if relay is None:
+            parser.error(f"--mail-relay must be host or host:port with a port from 1 to 65535, for example smtp.example.no:587, got {args.mail_relay!r}")
+        args.mail_host, args.mail_port = relay
     if args.mail_relay and not args.mail_to:
         parser.error("--mail-relay needs --mail-to")
     if args.mail_relay and not args.mail_from:
@@ -716,11 +725,24 @@ def feide_check_report(findings: set[Finding], args: argparse.Namespace) -> int:
     return 1 if findings else 0
 
 
-def feide_check_mail_check(relay: str) -> Optional[str]:
-    """Takes the relay; connects, says EHLO and QUIT. Returns None when the
-    relay answers, or the reason it did not."""
+def feide_check_mail_relay(value: str) -> Optional[tuple[str, int]]:
+    """Takes the value of --mail-relay; returns (host, port), with
+    FEIDE_CHECK_MAIL_PORT when the value has no port, or None when the
+    value is not host or host:port with a port from 1 to 65535."""
+    match = FEIDE_CHECK_MAIL_RELAY_RE.fullmatch(value)
+    if match is None:
+        return None
+    port = int(match.group(4)) if match.group(4) else FEIDE_CHECK_MAIL_PORT
+    if not 1 <= port <= 65535:
+        return None
+    return match.group(1), port
+
+
+def feide_check_mail_check(host: str, port: int) -> Optional[str]:
+    """Takes the host and the port of the relay; connects, says EHLO and
+    QUIT. Returns None when the relay answers, or the reason it did not."""
     try:
-        with smtplib.SMTP(relay, FEIDE_CHECK_MAIL_PORT, timeout=FEIDE_CHECK_MAIL_TIMEOUT) as smtp:
+        with smtplib.SMTP(host, port, timeout=FEIDE_CHECK_MAIL_TIMEOUT) as smtp:
             smtp.ehlo()
     except (OSError, smtplib.SMTPException) as error:
         return str(error)
@@ -737,7 +759,7 @@ def feide_check_mail_send(args: argparse.Namespace, body: str) -> Optional[str]:
     message["To"] = args.mail_to
     message.set_content(body)
     try:
-        with smtplib.SMTP(args.mail_relay, FEIDE_CHECK_MAIL_PORT, timeout=FEIDE_CHECK_MAIL_TIMEOUT) as smtp:
+        with smtplib.SMTP(args.mail_host, args.mail_port, timeout=FEIDE_CHECK_MAIL_TIMEOUT) as smtp:
             smtp.send_message(message)
     except (OSError, smtplib.SMTPException) as error:
         return str(error)
@@ -754,7 +776,7 @@ def feide_check_main(argv: list[str]) -> int:
         return 0
     args = feide_check_parse_args(argv)
     if args.mail_relay:
-        reason = feide_check_mail_check(args.mail_relay)
+        reason = feide_check_mail_check(args.mail_host, args.mail_port)
         if reason is not None:
             print(f"{sys.argv[0]}: mail relay {args.mail_relay} does not answer: {reason}", file=sys.stderr)
             return 2

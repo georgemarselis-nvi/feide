@@ -41,6 +41,10 @@
 #   --sikt-account <account>   SIKT_ACCOUNT
 #   --public-name <name>       LDAP_HOSTNAME, the public name of the proxy,
 #                              the one Sikt connects to
+#   --smtp-host <host[:port]>  SMTP_HOST, the mail relay of the
+#                              organisation, as host or host:port; the
+#                              port is 25 when it is left out. Nothing
+#                              reads SMTP_HOST yet
 #   --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true': the
 #                              proxy answers requests from any address.
 #                              Without --debug it is written as 'false'
@@ -74,6 +78,7 @@ prefill_env_usage() {
 	echo "  --affiliation <list>       EDUPERSONAFFILIATION, space separated" >&2
 	echo "  --sikt-account <account>   SIKT_ACCOUNT" >&2
 	echo "  --public-name <name>       LDAP_HOSTNAME, the public name of the proxy" >&2
+	echo "  --smtp-host <host[:port]>  SMTP_HOST, the mail relay, as host or host:port" >&2
 	echo "  --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true' (default 'false')" >&2
 	echo "  -h, --help                 print this and exit" >&2
 	echo "example: $0 --domain vetinst.no --org-mail ctlr@vetinst.no --account-pattern 'ab[0-9]{4}' /etc/feide/env" >&2
@@ -96,6 +101,7 @@ prefill_env_name() {
 		--affiliation) echo EDUPERSONAFFILIATION ;;
 		--sikt-account) echo SIKT_ACCOUNT ;;
 		--public-name) echo LDAP_HOSTNAME ;;
+		--smtp-host) echo SMTP_HOST ;;
 		*) return 1 ;;
 	esac
 }
@@ -119,6 +125,15 @@ prefill_env_check() {
 		LDAP_HOSTNAME)
 			if [[ ! "$2" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
 				prefill_env_log "--public-name must be a full host name in lower case, such as feide.example.no, got '$2'"
+				return 1
+			fi
+			;;
+		SMTP_HOST)
+			# A host name or an IPv4 address, alone or followed by :port.
+			# The same rule is in build_iso.sh, feide_registration.py and
+			# feide_scanner.py.
+			if [[ ! "$2" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}))?$ ]] || { [[ -n "${BASH_REMATCH[5]}" ]] && (( 10#${BASH_REMATCH[5]} < 1 || 10#${BASH_REMATCH[5]} > 65535 )); }; then
+				prefill_env_log "--smtp-host must be host or host:port in lower case with a port from 1 to 65535, such as smtp.example.no:587, got '$2'"
 				return 1
 			fi
 			;;

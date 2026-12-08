@@ -351,6 +351,16 @@ def feide_registration_check_hosts(value: str) -> Optional[str]:
     return None
 
 
+def feide_registration_check_smtp_host(value: str) -> Optional[str]:
+    """Takes the SMTP host; accepts a host name or an IPv4 address, alone
+    or followed by :port with a port from 1 to 65535. The same rule is in
+    build_iso.sh, prefill_env.sh and feide_scanner.py."""
+    match = re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}))?", value)
+    if match is None or (match.group(5) and not 1 <= int(match.group(5)) <= 65535):
+        return "Insert host or host:port, e.g. smtp.example.no or smtp.example.no:587"
+    return None
+
+
 def feide_registration_check_orgnr(value: str) -> Optional[str]:
     if not re.fullmatch(r"[0-9]{9}", value):
         return "An organisation number has nine digits"
@@ -509,6 +519,7 @@ def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) 
         Field("gateway", "Gateway", "", True, "Default gateway of your host. It is filled in with the gateway of this build host when that gateway is inside the subnet of your host.", feide_registration_check_ipv4),
         Field("nameservers", "DNS servers", ",".join(feide_registration_discover_nameservers()), True, "Insert the DNS servers you want to use. Comma-separated list.", feide_registration_check_ipv4_list, empty="DNS servers are required"),
         Field("ntp", "NTP servers", ",".join(dcs[:2]), False, "Insert the NTP servers you want to use. Comma-separated list.", feide_registration_check_hosts, lower=True),
+        Field("smtp_host", "SMTP host", "", False, "Optional. The mail relay of your organisation, as host or host:port, e.g. smtp.example.no:587.\nWithout a port it is 25. It is stored on the host for the mail alerts; nothing sends mail through it yet.", feide_registration_check_smtp_host, lower=True),
         Field("sshkey", "SSH public key", feide_registration_discover_sshkey(), True, "Please insert the key value or press ENTER to select the key file.\nssh-ed25519 keys are preferred. The key will be used by the **%s** user\nto admin the host." % FEIDE_REGISTRATION_SSH_ACCOUNT, feide_registration_check_sshkey, "sshkey", fixed=True),
         Field("join_user", "AD join user", "", True, "Insert the account you will use to join this host to Active Directory. During installation, you will be asked for the password.", feide_registration_check_account, fixed=True),
         Field("sikt_account", "Sikt account in AD", "feide", True, "Please insert the Sikt account you use in AD.", feide_registration_check_account, fixed=True),
@@ -686,6 +697,8 @@ def feide_registration_build_command(values: Dict[str, str]) -> str:
             args += ["--acme-eab-hmac-key", values["acme_eab_hmac"]]
     if values["sikt_account"] != "feide":
         args += ["--sikt-account", values["sikt_account"]]
+    if values.get("smtp_host"):
+        args += ["--smtp-host", values["smtp_host"]]
     if values["debug"] == "yes":
         args.append("--debug")
     return " ".join(shlex.quote(arg) for arg in args)

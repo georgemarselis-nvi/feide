@@ -136,6 +136,11 @@
 #                              (LDAP_HOSTNAME), such as feide.example.no.
 #                              Without it orchestrator.sh takes
 #                              feide.<domain>
+#   --smtp-host <host[:port]>  template only, optional; the mail relay of
+#                              the organisation (SMTP_HOST), as host or
+#                              host:port, such as smtp.example.no:587.
+#                              The port is 25 when it is left out.
+#                              Nothing reads SMTP_HOST yet
 #   --acme-server <url>        template only, optional; https URL of the
 #                              ACME directory of the certificate authority.
 #                              Give it with --acme-eab-kid and
@@ -266,6 +271,7 @@ build_iso_usage() {
 	echo "  --affiliation <list>       template only, optional; default \"member employee\"" >&2
 	echo "  --sikt-account <account>   template only, optional; default feide" >&2
 	echo "  --public-name <name>       template only, optional; public name of the proxy (default feide.<domain>)" >&2
+	echo "  --smtp-host <host[:port]>  template only, optional; mail relay of the organisation, as host or host:port" >&2
 	echo "  --acme-server <url>        template only, optional; ACME directory URL, with the two --acme-eab options" >&2
 	echo "  --acme-eab-kid <id>        template only, optional; External Account Binding key ID" >&2
 	echo "  --acme-eab-hmac-key <key>  template only, optional; External Account Binding HMAC key (plain text in the ISO)" >&2
@@ -602,6 +608,18 @@ build_iso_check_ipv4() {
 	done
 }
 
+# Takes the value of --smtp-host. Returns 1 when it is not a host name or
+# an IPv4 address in lower case, alone or followed by :port with a port
+# from 1 to 65535. The same rule is in prefill_env.sh,
+# feide_registration.py and feide_scanner.py.
+build_iso_check_smtp_host() {
+	smtp_host='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}))?$'
+	if [[ ! "$1" =~ $smtp_host ]] || { [[ -n "${BASH_REMATCH[5]}" ]] && (( 10#${BASH_REMATCH[5]} < 1 || 10#${BASH_REMATCH[5]} > 65535 )); }; then
+		build_iso_log "--smtp-host must be host or host:port in lower case with a port from 1 to 65535, such as smtp.example.no:587, got '$1'"
+		return 1
+	fi
+}
+
 # Takes the value of --account-pattern. Returns 1 when it holds a brace
 # that is not a whole repeat count such as {4}, {2,}, {2,4} or {,4}.
 # Python compiles an unclosed { as a literal brace, so "vi[0-9]{" would
@@ -693,7 +711,7 @@ build_iso_fill_kickstart() {
 	keyfiles=("$@")
 	if ! build_iso_is_template "$kickstart"; then
 		if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_DEBUG$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
-			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file and --debug are for templates only"
+			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --smtp-host, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file and --debug are for templates only"
 			return 1
 		fi
 		echo "$kickstart"
@@ -720,6 +738,9 @@ build_iso_fill_kickstart() {
 	for (( index = 0; index < ${#BUILD_ISO_PREFILL[@]}; index += 2 )); do
 		if [[ "${BUILD_ISO_PREFILL[index]}" == --account-pattern ]]; then
 			build_iso_check_account_pattern "${BUILD_ISO_PREFILL[index + 1]}" || return 1
+		fi
+		if [[ "${BUILD_ISO_PREFILL[index]}" == --smtp-host ]]; then
+			build_iso_check_smtp_host "${BUILD_ISO_PREFILL[index + 1]}" || return 1
 		fi
 	done
 	IFS=, read -r -a servers <<< "$nameservers"
@@ -948,7 +969,7 @@ build_iso_main() {
 	keyfiles=()
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
-			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
+			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
 				if [[ $# -lt 2 ]]; then
 					build_iso_log "$1 needs a value"
 					build_iso_usage
@@ -969,7 +990,7 @@ build_iso_main() {
 					--ntp-server) ntpservers="${ntpservers:+$ntpservers,}$2" ;;
 					--repo) repo="$2" ;;
 					--sshkey) keyfiles+=("$2") ;;
-					--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name) BUILD_ISO_PREFILL+=("$1" "$2") ;;
+					--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host) BUILD_ISO_PREFILL+=("$1" "$2") ;;
 					--acme-server) BUILD_ISO_ACME_SERVER="$2" ;;
 					--acme-eab-kid) BUILD_ISO_ACME_EAB_KID="$2" ;;
 					--acme-eab-hmac-key) BUILD_ISO_ACME_EAB_HMAC_KEY="$2" ;;
@@ -991,7 +1012,7 @@ build_iso_main() {
 			--ntp-server=*) ntpservers="${ntpservers:+$ntpservers,}${1#*=}"; shift ;;
 			--repo=*) repo="${1#*=}"; shift ;;
 			--sshkey=*) keyfiles+=("${1#*=}"); shift ;;
-			--organization=*|--org-name=*|--ad-ou-dn=*|--org-mail=*|--account-pattern=*|--affiliation=*|--sikt-account=*|--public-name=*) BUILD_ISO_PREFILL+=("${1%%=*}" "${1#*=}"); shift ;;
+			--organization=*|--org-name=*|--ad-ou-dn=*|--org-mail=*|--account-pattern=*|--affiliation=*|--sikt-account=*|--public-name=*|--smtp-host=*) BUILD_ISO_PREFILL+=("${1%%=*}" "${1#*=}"); shift ;;
 			--acme-server=*) BUILD_ISO_ACME_SERVER="${1#*=}"; shift ;;
 			--acme-eab-kid=*) BUILD_ISO_ACME_EAB_KID="${1#*=}"; shift ;;
 			--acme-eab-hmac-key=*) BUILD_ISO_ACME_EAB_HMAC_KEY="${1#*=}"; shift ;;
