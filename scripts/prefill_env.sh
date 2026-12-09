@@ -45,6 +45,10 @@
 #                              organisation, as host or host:port; the
 #                              port is 25 when it is left out. Nothing
 #                              reads SMTP_HOST yet
+#   --allow-weak-dc-key        AD_ALLOW_WEAK_KEY='true': the proxy accepts
+#                              a domain controller certificate with a
+#                              key under 2048 bits. Without the option it
+#                              is written as 'false'
 #   --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true': the
 #                              proxy answers requests from any address.
 #                              Without --debug it is written as 'false'
@@ -79,6 +83,7 @@ prefill_env_usage() {
 	echo "  --sikt-account <account>   SIKT_ACCOUNT" >&2
 	echo "  --public-name <name>       LDAP_HOSTNAME, the public name of the proxy" >&2
 	echo "  --smtp-host <host[:port]>  SMTP_HOST, the mail relay, as host or host:port" >&2
+	echo "  --allow-weak-dc-key        AD_ALLOW_WEAK_KEY='true' (default 'false')" >&2
 	echo "  --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true' (default 'false')" >&2
 	echo "  -h, --help                 print this and exit" >&2
 	echo "example: $0 --domain vetinst.no --org-mail ctlr@vetinst.no --account-pattern 'ab[0-9]{4}' /etc/feide/env" >&2
@@ -154,10 +159,12 @@ prefill_env_main() {
 	names=()
 	values=()
 	debug=false
+	weak_key=false
 	env_file=""
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
 			--debug) debug=true; shift ;;
+			--allow-weak-dc-key) weak_key=true; shift ;;
 			-h|--help) prefill_env_usage; exit 0 ;;
 			--*=*)
 				name=$(prefill_env_name "${1%%=*}") || { prefill_env_log "unknown option ${1%%=*}"; prefill_env_usage; exit 2; }
@@ -195,7 +202,8 @@ prefill_env_main() {
 		orchestrator_set "${names[$i]}" "${values[$i]}" || exit 1
 	done
 	orchestrator_set DISABLE_SIKT_ADDRESS_CHECKING "$debug" || exit 1
-	prefill_env_log "wrote ${#names[@]} values and DISABLE_SIKT_ADDRESS_CHECKING='$debug' to $ORCHESTRATOR_ENV_FILE"
+	orchestrator_set AD_ALLOW_WEAK_KEY "$weak_key" || exit 1
+	prefill_env_log "wrote ${#names[@]} values, DISABLE_SIKT_ADDRESS_CHECKING='$debug' and AD_ALLOW_WEAK_KEY='$weak_key' to $ORCHESTRATOR_ENV_FILE"
 }
 
 # Run main only when executed, not when sourced.

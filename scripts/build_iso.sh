@@ -163,6 +163,11 @@
 #                              line is the HMAC key, in place of
 #                              --acme-eab-hmac-key, so the key is on no
 #                              command line
+#   --allow-weak-dc-key        template only, optional; the host gets
+#                              AD_ALLOW_WEAK_KEY='true': the proxy accepts
+#                              a domain controller certificate with a
+#                              key under 2048 bits. Without the option
+#                              the value is 'false'
 #   --debug                    template only, optional; the host gets
 #                              DISABLE_SIKT_ADDRESS_CHECKING='true' (any
 #                              address may query the proxy) and a throwaway
@@ -238,9 +243,11 @@ BUILD_ISO_CMDLINE="console=ttyS0,115200n8 inst.text"
 # given.
 BUILD_ISO_REPO_DEFAULT="https://github.com/georgemarselis-nvi/feide"
 # Arguments for scripts/prefill_env.sh in %post, as "--option value"
-# pairs; --debug sets BUILD_ISO_DEBUG to "yes".
+# pairs; --debug sets BUILD_ISO_DEBUG to "yes" and --allow-weak-dc-key
+# sets BUILD_ISO_WEAK_KEY to "yes".
 BUILD_ISO_PREFILL=()
 BUILD_ISO_DEBUG=""
+BUILD_ISO_WEAK_KEY=""
 # Values for certbot from --acme-server, --acme-eab-kid and
 # --acme-eab-hmac-key; all three empty leaves certbot unused.
 BUILD_ISO_ACME_SERVER=""
@@ -276,6 +283,7 @@ build_iso_usage() {
 	echo "  --acme-eab-kid <id>        template only, optional; External Account Binding key ID" >&2
 	echo "  --acme-eab-hmac-key <key>  template only, optional; External Account Binding HMAC key (plain text in the ISO)" >&2
 	echo "  --acme-eab-hmac-key-file <file>  template only, optional; file holding the HMAC key, in place of --acme-eab-hmac-key" >&2
+	echo "  --allow-weak-dc-key        template only, optional; AD_ALLOW_WEAK_KEY='true', a domain controller key under 2048 bits is accepted" >&2
 	echo "  --debug                    template only, optional; DISABLE_SIKT_ADDRESS_CHECKING='true' and a throwaway AD CA" >&2
 	echo "  --add-rc4                  optional; lets Kerberos use RC4 for a join user with no AES keys in AD" >&2
 	echo "  -h, --help                 print this and exit" >&2
@@ -710,8 +718,8 @@ build_iso_fill_kickstart() {
 	shift 9
 	keyfiles=("$@")
 	if ! build_iso_is_template "$kickstart"; then
-		if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_DEBUG$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
-			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --smtp-host, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file and --debug are for templates only"
+		if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_DEBUG$BUILD_ISO_WEAK_KEY$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
+			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --smtp-host, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file, --allow-weak-dc-key and --debug are for templates only"
 			return 1
 		fi
 		echo "$kickstart"
@@ -810,6 +818,7 @@ build_iso_fill_kickstart() {
 		prefill="$prefill $(build_iso_quote "$arg")"
 	done
 	[[ -n "$BUILD_ISO_DEBUG" ]] && prefill="$prefill --debug"
+	[[ -n "$BUILD_ISO_WEAK_KEY" ]] && prefill="$prefill --allow-weak-dc-key"
 	prefill="${prefill# }"
 	debug="${BUILD_ISO_DEBUG:-no}"
 	/usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE/fill"
@@ -1018,6 +1027,7 @@ build_iso_main() {
 			--acme-eab-hmac-key=*) BUILD_ISO_ACME_EAB_HMAC_KEY="${1#*=}"; shift ;;
 			--acme-eab-hmac-key-file=*) build_iso_read_hmac "${1#*=}" || exit 1; shift ;;
 			--debug) BUILD_ISO_DEBUG="yes"; shift ;;
+			--allow-weak-dc-key) BUILD_ISO_WEAK_KEY="yes"; shift ;;
 			--add-rc4) BUILD_ISO_ADD_RC4="yes"; shift ;;
 			-h|--help) build_iso_usage; exit 0 ;;
 			*) build_iso_log "unknown option $1"; build_iso_usage; exit 2 ;;
@@ -1030,6 +1040,9 @@ build_iso_main() {
 	fi
 	if [[ -n "$BUILD_ISO_DEBUG" ]]; then
 		build_iso_log "WARNING: --debug: the host answers FEIDE requests from any address and trusts a throwaway AD CA; never use this ISO in production"
+	fi
+	if [[ -n "$BUILD_ISO_WEAK_KEY" ]]; then
+		build_iso_log "WARNING: --allow-weak-dc-key: the proxy accepts a domain controller certificate with a key under 2048 bits; set AD_ALLOW_WEAK_KEY to false in /etc/feide/env when the domain controller has a new certificate"
 	fi
 	build_iso_check_tools || exit 1
 	build_iso_require_root || exit 1
