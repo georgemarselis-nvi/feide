@@ -204,10 +204,26 @@ orchestrator_require() {
 	return 1
 }
 
+# Takes a name. Returns 0 when it is a host name or an IPv4 address:
+# letters, digits and hyphens in labels joined by dots, nothing else. A
+# name that passes holds no character the shell or an LDAP URL reads as
+# anything but itself.
+orchestrator_is_hostname() {
+	[[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]]
+}
+
 # Takes a domain. Prints the first domain controller from its SRV
-# record, or nothing.
+# record, or nothing. The name comes from DNS, which anyone on the path
+# can answer, so a name that is not a host name is refused and logged,
+# and nothing is printed.
 orchestrator_first_dc() {
-	/usr/bin/dig +short SRV "_ldap._tcp.dc._msdcs.$1" 2>/dev/null | /usr/bin/sort -n | /usr/bin/awk 'NR==1 {sub(/\.$/, "", $4); print $4}'
+	first=$(/usr/bin/dig +short SRV "_ldap._tcp.dc._msdcs.$1" 2>/dev/null | /usr/bin/sort -n | /usr/bin/awk 'NR==1 {sub(/\.$/, "", $4); print $4}')
+	[[ -n "$first" ]] || return 0
+	if ! orchestrator_is_hostname "$first"; then
+		echo "$0: DNS names a domain controller for $1 that is not a host name; refused: $(printf '%q' "$first")" >&2
+		return 0
+	fi
+	printf '%s\n' "$first"
 }
 
 orchestrator_resolve_domain() {
@@ -249,9 +265,14 @@ orchestrator_resolve_sikt_test() {
 
 # AD_SERVER is the first domain controller DNS names for DOMAIN. At boot
 # DNS may not answer yet, so the lookup is tried 5 times, waiting 5, 10,
-# 20 and 40 seconds between the tries.
+# 20 and 40 seconds between the tries. An AD_SERVER already in the env
+# file is used only when it is a host name.
 orchestrator_resolve_ad_server() {
-	orchestrator_has AD_SERVER && return 0
+	if orchestrator_has AD_SERVER; then
+		orchestrator_is_hostname "$AD_SERVER" && return 0
+		echo "$0: AD_SERVER in $ORCHESTRATOR_ENV_FILE is not a host name: $(printf '%q' "$AD_SERVER")" >&2
+		return 1
+	fi
 	try=1
 	for wait in 5 10 20 40 0; do
 		dc=$(orchestrator_first_dc "$DOMAIN")
@@ -387,7 +408,9 @@ orchestrator_resolve_acronym() {
 orchestrator_resolve_ad_tls() {
 	orchestrator_has AD_TLS && return 0
 	orchestrator_resolve_ad_server || return 1
-	if /usr/bin/timeout 5 /usr/bin/bash -c "exec 3<>/dev/tcp/$AD_SERVER/636" 2>/dev/null; then
+	# The name goes to bash as an argument, never inside the command
+	# text, so bash cannot read any part of it as a command.
+	if /usr/bin/timeout 5 /usr/bin/bash -c 'exec 3<>"/dev/tcp/$1/636"' bash "$AD_SERVER" 2>/dev/null; then
 		orchestrator_set AD_TLS ldaps
 	else
 		echo "$0: $AD_SERVER does not answer on 636; using StartTLS on 389" >&2
