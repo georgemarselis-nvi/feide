@@ -35,7 +35,8 @@
 #
 # compose.yaml adds NET_ADMIN: the entrypoint starts as root, loads the
 # rate limit on 636 (config/ratelimit.nft, at most 100 new connections a
-# second) and then runs as the ldap user.
+# second), starts feide_people.py as the feide-in-a-box user and then
+# runs slapd as the ldap user.
 #
 # The entrypoint reads the env file, fills the slapd.conf template, prints the
 # settings it is running with, starts feide_people.py (which answers the
@@ -72,12 +73,13 @@ RUN /usr/bin/dnf install -y openldap-servers openldap-clients cyrus-sasl-gssapi 
 # first stage.
 COPY --from=python-ldap /opt/python-ldap /usr/lib64/python3.14/site-packages/
 
-# Kerberos: feide_people.py runs as the ldap user and binds to Active
-# Directory over SASL GSSAPI as the machine account. The keytab of the host is
-# mounted at /etc/krb5.keytab; the entrypoint, as root, copies it here
-# for the ldap user. With a client keytab set, libkrb5 fetches its own
-# ticket from the keytab and renews it; no kinit, no ccache to manage.
-ENV KRB5_CLIENT_KTNAME=/run/openldap/krb5.keytab
+# Kerberos: feide_people.py runs as the feide-in-a-box user and binds to
+# Active Directory over SASL GSSAPI as the machine account. The keytab of
+# the host is mounted at /etc/krb5.keytab; the entrypoint, as root, copies
+# it here for the feide-in-a-box user alone, so slapd (ldap) cannot read
+# it. With a client keytab set, libkrb5 fetches its own ticket from the
+# keytab and renews it; no kinit, no ccache to manage.
+ENV KRB5_CLIENT_KTNAME=/run/feide-in-a-box/krb5.keytab
 
 # slapd worker threads. The entrypoint writes this value into the threads
 # line of slapd.conf. Each request to back-sock holds one worker thread
@@ -118,6 +120,17 @@ COPY config/ignore /etc/feide/ignore
 RUN /usr/bin/rm -rf /etc/openldap/slapd.d
 RUN /usr/bin/mkdir -p /etc/feide /run/openldap
 RUN /usr/bin/chown -R ldap:ldap /etc/openldap /run/openldap
+# Two users: slapd runs as ldap and holds the LDAPS key; feide_people.py
+# runs as feide-in-a-box and holds the keytab. /run/feide-in-a-box holds
+# the keytab copy and the socket. ldap joins the feide-in-a-box group for
+# the socket alone: the keytab copy is mode 0400 and the directory gives
+# the group no write.
+RUN /usr/sbin/groupadd -r feide-in-a-box
+RUN /usr/sbin/useradd -r -g feide-in-a-box -d /run/feide-in-a-box -s /sbin/nologin -c "FEIDE-in-a-box proxy" feide-in-a-box
+RUN /usr/sbin/usermod -aG feide-in-a-box ldap
+RUN /usr/bin/mkdir -p /run/feide-in-a-box
+RUN /usr/bin/chown feide-in-a-box:feide-in-a-box /run/feide-in-a-box
+RUN /usr/bin/chmod 0750 /run/feide-in-a-box
 RUN /usr/bin/chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/feide_people.py
 RUN /usr/bin/chown root:root /etc/feide/ignore
 RUN /usr/bin/chmod 0644 /etc/feide/ignore
@@ -125,5 +138,5 @@ RUN /usr/bin/chmod 0644 /etc/feide/ignore
 EXPOSE 636
 
 # No USER line: the entrypoint starts as root to load the rate limit and
-# drops to ldap itself.
+# starts feide_people.py as feide-in-a-box and slapd as ldap itself.
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

@@ -95,7 +95,10 @@ database                 sock
 suffix                   "${BASE_DN}"
 rootdn                   "cn=admin,${BASE_DN}"
 readonly                 on
-socketpath               /run/openldap/feide-people.sock
+# The socket belongs to the feide-in-a-box user, which feide_people.py
+# runs as; slapd (ldap) reaches it as a member of the feide-in-a-box
+# group.
+socketpath               /run/feide-in-a-box/feide-people.sock
 # Every request carries the DN the connection is bound as and the
 # client address, so feide_people.py can refuse searches from anyone but
 # the system user and requests from anywhere but Sikt.

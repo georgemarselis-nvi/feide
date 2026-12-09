@@ -110,6 +110,12 @@
 # full. The program stops when SLAPD_THREADS is not set or is not a whole
 # number above zero.
 #
+# Users: the program runs as its own user (feide-in-a-box in the image),
+# which alone can read the keytab or the client key. slapd runs as
+# another user and cannot. The socket is mode 0660 and belongs to the
+# group of this program; slapd is a member of that group, and that is
+# all it shares with this program.
+#
 # Releasing: every request gets a new thread, a new connection from slapd
 # and a new connection to Active Directory, and all three end with the
 # request; nothing is pooled. Active Directory gets
@@ -1425,9 +1431,10 @@ def feide_people_stop(signum: int, frame: Any) -> None:
 
 def feide_people_main() -> None:
     """Reads the command line and the configuration, opens the socket
-    readable by its owner only and serves requests until the process is
-    stopped. On SIGTERM and SIGINT it closes the listening socket and
-    deletes the socket file."""
+    for its owner and its group only and serves requests until the
+    process is stopped. slapd runs as another user and reaches the
+    socket through that group. On SIGTERM and SIGINT it closes the
+    listening socket and deletes the socket file."""
     args = feide_people_parse_args(sys.argv[1:])
     config = feide_people_config()
     config["TWO_FACTOR"] = args.two_factor
@@ -1436,15 +1443,16 @@ def feide_people_main() -> None:
     if os.path.exists(path):
         os.unlink(path)
     # The socket is created with the umask, so set it first: the socket is
-    # never reachable by anyone but its owner, not even for the moment
-    # between creating it and the chmod below. The program writes no
-    # files, so the umask can stay.
-    os.umask(0o077)
+    # never reachable by anyone but its owner and its group, not even for
+    # the moment between creating it and the chmod below. The group is
+    # the one slapd is a member of. The program writes no files, so the
+    # umask can stay.
+    os.umask(0o007)
     # One waiting place per slapd worker. socketserver reads this when it
     # starts to listen, and its own default is 5.
     feide_people_server.request_queue_size = config["BACKLOG"]
     server = feide_people_server(path, feide_people_handler)
-    os.chmod(path, 0o600)
+    os.chmod(path, 0o660)
     server.config = config
     signal.signal(signal.SIGTERM, feide_people_stop)
     signal.signal(signal.SIGINT, feide_people_stop)

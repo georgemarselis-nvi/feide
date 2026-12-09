@@ -37,15 +37,31 @@
 # machine keytab of a host joined to the domain; certificate needs a
 # client certificate (/etc/pki/tls/certs/ad-client.crt) and its key
 # (/etc/pki/tls/private/ad-client.key), issued by the Active Directory
-# certificate authority for the account in AD_CLIENT_ACCOUNT. The client
-# key is read from the mount like the LDAPS key, so on the host it is
-# ldap:ldap, mode 0400.
+# certificate authority for the account in AD_CLIENT_ACCOUNT.
 #
-# The container starts as root only to load the rate limit on 636
-# (ratelimit.nft, which needs NET_ADMIN, added in compose.yaml)
-# and, when it is mounted, to copy the machine keytab (/etc/krb5.keytab),
-# readable by root alone, to a copy the ldap user can read. It then runs
-# itself again as the ldap user for everything else.
+# Two users, so that a bug in one program does not hand over the secret
+# of the other:
+#   ldap            slapd. Faces the network and is the only one that
+#                   can read the LDAPS key.
+#   feide-in-a-box  feide_people.py. The only one that can read the
+#                   machine keytab, or the client key of the certificate
+#                   method.
+# They meet at the Unix socket, which belongs to feide-in-a-box, mode
+# 0660; the ldap user is a member of the feide-in-a-box group, and that
+# membership gives it the socket and nothing else.
+#
+# The container starts as root, and root does four things: it loads the
+# rate limit on 636 (ratelimit.nft, which needs NET_ADMIN, added in
+# compose.yaml); it copies the machine keytab (/etc/krb5.keytab) and,
+# when it is mounted, the client key, both readable by root or ldap on
+# the host, to copies only feide-in-a-box can read; it starts
+# feide_people.py as feide-in-a-box; and it hands over to slapd as ldap.
+# Root never reads the env file. The script runs itself again for each
+# step under the user of that step:
+#   --prepare  as ldap: fill slapd.conf and print the settings
+#   --people   as feide-in-a-box: run feide_people.py
+#   --slapd    as ldap: run slapd
+# Started as any other user, the script stops: it cannot split the users.
 #
 # The LDAPS key (/etc/pki/tls/private/feide.key) is not copied: slapd
 # reads it straight from the mount, so on the host it is ldap:ldap,
@@ -76,15 +92,19 @@ set -eu
 
 ENTRYPOINT_ENV_FILE="${ENTRYPOINT_ENV_FILE:-/etc/feide/env}"
 ENTRYPOINT_KEYTAB_MOUNT=/etc/krb5.keytab
-ENTRYPOINT_KEYTAB="${KRB5_CLIENT_KTNAME:-/run/openldap/krb5.keytab}"
+ENTRYPOINT_KEYTAB="${KRB5_CLIENT_KTNAME:-/run/feide-in-a-box/krb5.keytab}"
+ENTRYPOINT_SLAPD_USER=ldap
+ENTRYPOINT_PEOPLE_USER=feide-in-a-box
 ENTRYPOINT_CERT=/etc/pki/tls/certs/feide.crt
 ENTRYPOINT_KEY=/etc/pki/tls/private/feide.key
 ENTRYPOINT_AD_CA=/etc/pki/tls/certs/ad-ca.crt
 ENTRYPOINT_AD_CLIENT_CERT=/etc/pki/tls/certs/ad-client.crt
-ENTRYPOINT_AD_CLIENT_KEY=/etc/pki/tls/private/ad-client.key
+# The client key as mounted, and the copy feide_people.py reads.
+ENTRYPOINT_AD_CLIENT_KEY_MOUNT=/etc/pki/tls/private/ad-client.key
+ENTRYPOINT_AD_CLIENT_KEY=/run/feide-in-a-box/ad-client.key
 ENTRYPOINT_CONF=/etc/openldap/slapd.conf
 ENTRYPOINT_PEOPLE=/usr/local/bin/feide_people.py
-ENTRYPOINT_PEOPLE_SOCKET=/run/openldap/feide-people.sock
+ENTRYPOINT_PEOPLE_SOCKET=/run/feide-in-a-box/feide-people.sock
 ENTRYPOINT_RATELIMIT=/etc/nftables/feide-ratelimit.nft
 ENTRYPOINT_SELF=/usr/local/bin/entrypoint.sh
 
@@ -141,15 +161,21 @@ entrypoint_derive() {
 	fi
 }
 
-entrypoint_check_mounts() {
+# What slapd needs, checked as the ldap user.
+entrypoint_check_slapd_mounts() {
+	[[ -r "$ENTRYPOINT_CERT" ]] || entrypoint_fail "certificate $ENTRYPOINT_CERT is missing"
+	[[ -r "$ENTRYPOINT_KEY" ]] || entrypoint_fail "key $ENTRYPOINT_KEY is missing or not readable by $(/usr/bin/id -un); on the host: chown ldap:ldap and chmod 0400 the key"
+}
+
+# What feide_people.py needs, checked as the feide-in-a-box user. The
+# keytab and the client key are the copies root made at start.
+entrypoint_check_people_mounts() {
 	if [[ "$AD_BIND_METHOD" == keytab ]]; then
 		[[ -r "$ENTRYPOINT_KEYTAB" ]] || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB is missing or not readable by $(/usr/bin/id -un); mount the machine keytab at $ENTRYPOINT_KEYTAB_MOUNT"
 	else
 		[[ -r "$ENTRYPOINT_AD_CLIENT_CERT" ]] || entrypoint_fail "Active Directory client certificate $ENTRYPOINT_AD_CLIENT_CERT is missing"
-		[[ -r "$ENTRYPOINT_AD_CLIENT_KEY" ]] || entrypoint_fail "Active Directory client key $ENTRYPOINT_AD_CLIENT_KEY is missing or not readable by $(/usr/bin/id -un); on the host: chown ldap:ldap and chmod 0400 the key"
+		[[ -r "$ENTRYPOINT_AD_CLIENT_KEY" ]] || entrypoint_fail "Active Directory client key $ENTRYPOINT_AD_CLIENT_KEY is missing or not readable by $(/usr/bin/id -un); mount the key at $ENTRYPOINT_AD_CLIENT_KEY_MOUNT"
 	fi
-	[[ -r "$ENTRYPOINT_CERT" ]] || entrypoint_fail "certificate $ENTRYPOINT_CERT is missing"
-	[[ -r "$ENTRYPOINT_KEY" ]] || entrypoint_fail "key $ENTRYPOINT_KEY is missing or not readable by $(/usr/bin/id -un); on the host: chown ldap:ldap and chmod 0400 the key"
 	[[ -r "$ENTRYPOINT_AD_CA" ]] || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is missing"
 }
 
@@ -201,8 +227,10 @@ entrypoint_summary() {
 	else
 		entrypoint_show AD_CLIENT_ACCOUNT "$AD_CLIENT_ACCOUNT"
 		entrypoint_show "AD client certificate" "$ENTRYPOINT_AD_CLIENT_CERT"
-		entrypoint_show "AD client key" "$ENTRYPOINT_AD_CLIENT_KEY"
+		entrypoint_show "AD client key" "$ENTRYPOINT_AD_CLIENT_KEY_MOUNT, copied to $ENTRYPOINT_AD_CLIENT_KEY"
 	fi
+	entrypoint_show "slapd runs as" "$ENTRYPOINT_SLAPD_USER"
+	entrypoint_show "feide_people.py runs as" "$ENTRYPOINT_PEOPLE_USER"
 	entrypoint_show certificate "$ENTRYPOINT_CERT"
 	entrypoint_show key "$ENTRYPOINT_KEY"
 	entrypoint_show "AD CA certificate" "$ENTRYPOINT_AD_CA"
@@ -211,11 +239,12 @@ entrypoint_summary() {
 	echo
 }
 
-# Starts feide_people.py in the background and waits up to ten seconds
-# for its socket; slapd cannot answer anything without it. When the socket
-# does not appear, says whether feide_people.py exited or is still running.
+# As root: starts feide_people.py in the background as the feide-in-a-box
+# user and waits up to ten seconds for its socket; slapd cannot answer
+# anything without it. When the socket does not appear, says whether
+# feide_people.py exited or is still running.
 entrypoint_start_people() {
-	/usr/bin/python3.14 "$ENTRYPOINT_PEOPLE" &
+	/usr/sbin/runuser -u "$ENTRYPOINT_PEOPLE_USER" -- "$ENTRYPOINT_SELF" --people &
 	people_pid=$!
 	for second in 1 2 3 4 5 6 7 8 9 10; do
 		[[ -S "$ENTRYPOINT_PEOPLE_SOCKET" ]] && return 0
@@ -226,7 +255,7 @@ entrypoint_start_people() {
 		fi
 		/usr/bin/sleep 1
 	done
-	entrypoint_fail "feide_people.py is still running after 10 seconds without opening $ENTRYPOINT_PEOPLE_SOCKET; its startup check is most likely still waiting for Active Directory on $AD_SERVER port $([[ "$AD_TLS" == starttls ]] && echo 389 || echo 636)"
+	entrypoint_fail "feide_people.py is still running after 10 seconds without opening $ENTRYPOINT_PEOPLE_SOCKET; its startup check is most likely still waiting for Active Directory (AD_SERVER, port 636, or 389 with AD_TLS=starttls)"
 }
 
 # Asks the LDAP test tool of Sikt to check the proxy from the outside and
@@ -259,40 +288,77 @@ sys.exit(0 if all(d[k] is True for k in keys) else 1)') && status=0 || status=$?
 }
 
 # As root: takes what a file is, a mounted file and a destination;
-# copies the file to the destination owned by ldap, readable by nobody
-# else.
-entrypoint_copy_for_ldap() {
+# copies the file to the destination owned by the feide-in-a-box user,
+# readable by nobody else.
+entrypoint_copy_for_people() {
 	[[ -f "$2" ]] || entrypoint_fail "$1 $2 is not mounted"
-	/usr/bin/install -o ldap -g ldap -m 0400 "$2" "$3" || entrypoint_fail "could not copy $1 $2 to $3"
+	/usr/bin/install -o "$ENTRYPOINT_PEOPLE_USER" -g "$ENTRYPOINT_PEOPLE_USER" -m 0400 "$2" "$3" || entrypoint_fail "could not copy $1 $2 to $3"
 }
 
-# As root: loads the rate limit on 636, then runs this script again as
-# ldap. Fails when the rule cannot be loaded, since a proxy without the
-# limit must not start quietly.
+# As root: loads the rate limit on 636. Fails when the rule cannot be
+# loaded, since a proxy without the limit must not start quietly.
 entrypoint_ratelimit() {
 	/usr/sbin/nft -f "$ENTRYPOINT_RATELIMIT" || entrypoint_fail "could not load $ENTRYPOINT_RATELIMIT; start the container with --cap-add NET_ADMIN"
-	exec /usr/sbin/runuser -u ldap -- "$ENTRYPOINT_SELF" "$@"
+}
+
+# As root, the whole start: the copies for feide-in-a-box, the rate
+# limit, slapd.conf and the summary as ldap, feide_people.py as
+# feide-in-a-box, then slapd as ldap in place of this script.
+entrypoint_root() {
+	# Without a keytab mounted, AD_BIND_METHOD must be certificate;
+	# entrypoint_check_people_mounts refuses a missing keytab otherwise.
+	if [[ -e "$ENTRYPOINT_KEYTAB_MOUNT" ]]; then
+		entrypoint_copy_for_people keytab "$ENTRYPOINT_KEYTAB_MOUNT" "$ENTRYPOINT_KEYTAB"
+	fi
+	if [[ -e "$ENTRYPOINT_AD_CLIENT_KEY_MOUNT" ]]; then
+		entrypoint_copy_for_people "Active Directory client key" "$ENTRYPOINT_AD_CLIENT_KEY_MOUNT" "$ENTRYPOINT_AD_CLIENT_KEY"
+	fi
+	entrypoint_ratelimit
+	/usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- "$ENTRYPOINT_SELF" --prepare || exit 1
+	entrypoint_start_people
+	exec /usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- "$ENTRYPOINT_SELF" --slapd
+}
+
+# Takes the user a step must run as. Fails when the script runs as
+# anyone else, so no step can run with the wrong secrets in reach.
+entrypoint_require_user() {
+	[[ "$(/usr/bin/id -un)" == "$1" ]] || entrypoint_fail "this step runs as $1, not as $(/usr/bin/id -un); start the container as root and let the entrypoint choose the users"
 }
 
 entrypoint_main() {
-	if [[ "$(/usr/bin/id -u)" -eq 0 ]]; then
-		# Without a keytab mounted, AD_BIND_METHOD must be certificate;
-		# entrypoint_check_mounts refuses a missing keytab otherwise.
-		if [[ -e "$ENTRYPOINT_KEYTAB_MOUNT" ]]; then
-			entrypoint_copy_for_ldap keytab "$ENTRYPOINT_KEYTAB_MOUNT" "$ENTRYPOINT_KEYTAB"
-		fi
-		entrypoint_ratelimit "$@"
-	fi
-	entrypoint_load_env
-	entrypoint_derive
-	entrypoint_check_mounts
-	entrypoint_render
-	entrypoint_summary
-	entrypoint_start_people
-	entrypoint_sikt_test &
-	# -d 0 keeps slapd in the foreground and writes nothing to stderr;
-	# the loglevel in slapd.conf goes to syslog through /dev/log.
-	exec /usr/sbin/slapd -d 0 -f "$ENTRYPOINT_CONF" -h "ldaps:///"
+	case "${1:-}" in
+		--prepare)
+			entrypoint_require_user "$ENTRYPOINT_SLAPD_USER"
+			entrypoint_load_env
+			entrypoint_derive
+			entrypoint_check_slapd_mounts
+			entrypoint_render
+			entrypoint_summary
+			;;
+		--people)
+			entrypoint_require_user "$ENTRYPOINT_PEOPLE_USER"
+			entrypoint_load_env
+			entrypoint_derive
+			entrypoint_check_people_mounts
+			exec /usr/bin/python3.14 "$ENTRYPOINT_PEOPLE"
+			;;
+		--slapd)
+			entrypoint_require_user "$ENTRYPOINT_SLAPD_USER"
+			entrypoint_load_env
+			entrypoint_derive
+			entrypoint_sikt_test &
+			# -d 0 keeps slapd in the foreground and writes nothing to stderr;
+			# the loglevel in slapd.conf goes to syslog through /dev/log.
+			exec /usr/sbin/slapd -d 0 -f "$ENTRYPOINT_CONF" -h "ldaps:///"
+			;;
+		'')
+			[[ "$(/usr/bin/id -u)" -eq 0 ]] || entrypoint_fail "the container must start as root: the entrypoint runs slapd as $ENTRYPOINT_SLAPD_USER and feide_people.py as $ENTRYPOINT_PEOPLE_USER itself"
+			entrypoint_root
+			;;
+		*)
+			entrypoint_fail "unknown argument $1"
+			;;
+	esac
 }
 
 # Run main only when executed, not when sourced.
