@@ -271,8 +271,9 @@ EOF
 # Active Directory publishes; when that fails, TLS to AD fails against
 # the throwaway and the real CA certificate is placed by hand, followed
 # by a restart of feide-start.service. orchestrator.sh knows the
-# throwaway by its common name: keep the name below and
-# ORCHESTRATOR_THROWAWAY_CA in scripts/orchestrator.sh the same.
+# throwaway by the start of its common name: keep the part before the
+# comma below and ORCHESTRATOR_THROWAWAY_CA in scripts/orchestrator.sh
+# the same.
 if [[ '@DEBUG@' == yes ]]; then
 	/usr/bin/certtool --generate-privkey --outfile /root/ad-ca-throwaway.key
 	/usr/bin/printf 'cn = "FEIDE throwaway AD CA, replace me"\nexpiration_days = 30\nca\ncert_signing_key\n' > /root/ad-ca-throwaway.template

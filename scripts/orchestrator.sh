@@ -150,9 +150,11 @@ ORCHESTRATOR_AD_CLIENT_CERT="${ORCHESTRATOR_AD_CLIENT_CERT:-/etc/pki/tls/certs/a
 ORCHESTRATOR_AD_CLIENT_KEY="${ORCHESTRATOR_AD_CLIENT_KEY:-/etc/pki/tls/private/ad-client.key}"
 ORCHESTRATOR_CCACHE="${ORCHESTRATOR_CCACHE:-/run/feide-orchestrator.ccache}"
 ORCHESTRATOR_AD_CA="${ORCHESTRATOR_AD_CA:-/etc/pki/tls/certs/ad-ca.crt}"
-# The common name of the throwaway CA config/feide.ks.template makes for
-# a --debug installation.
-ORCHESTRATOR_THROWAWAY_CA="FEIDE throwaway AD CA, replace me"
+# The start of the common name of the throwaway CA
+# config/feide.ks.template makes for a --debug installation. Only the
+# part before the comma: certtool prints a comma inside a name with a
+# backslash before it, so the whole name never matches its output.
+ORCHESTRATOR_THROWAWAY_CA="FEIDE throwaway AD CA"
 # How the AD CA file came to be, for the summary.
 ORCHESTRATOR_AD_CA_SOURCE=""
 ORCHESTRATOR_DEFAULT_SCHEMA_VERSION="2.0"
