@@ -68,6 +68,12 @@ AD_BIND_METHOD='keytab'
 # Set by hand when AD_BIND_METHOD is certificate: the sAMAccountName the
 # client certificate is issued for.
 AD_CLIENT_ACCOUNT=''
+# Set by hand: true makes feide_people.py accept a domain controller
+# certificate with a key under 2048 bits, which the TLS library refuses
+# otherwise ("EE certificate key too weak"); an ALARM line is logged at
+# every start while it is true. Default false. Set it back to false when
+# the domain controller has a new certificate.
+AD_ALLOW_WEAK_KEY='false'
 
 # People
 

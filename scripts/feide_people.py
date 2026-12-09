@@ -159,6 +159,31 @@
 # The simple binds that check user passwords never present the client
 # certificate.
 #
+# Domain controller check: the CA and the name in the certificate prove
+# a machine of the domain, not a domain controller; a member server can
+# hold a certificate from the same CA. So on every connection, once TLS
+# is up and before a bind, a password or a search is sent, the program
+# reads the certificate the server presented and requires one of the
+# marks an Active Directory CA gives to domain controllers only:
+#   the template name DomainController (extension 1.3.6.1.4.1.311.20.2)
+#   the key purpose KDC Authentication (1.3.6.1.5.2.3.5), from the
+#     Kerberos Authentication template
+#   the key purpose smart card logon (1.3.6.1.4.1.311.20.2.2), from the
+#     Domain Controller Authentication template
+# Without a mark the connection is closed, an ALARM line names the
+# server and the request is answered "unavailable". On LDAPS the TLS
+# handshake happens with the first request, so an anonymous read of the
+# root entry is sent first: it carries no credential.
+#
+# Weak key: AD_ALLOW_WEAK_KEY in the env file, false when absent. A
+# domain controller whose certificate has a key under 2048 bits is
+# refused by the TLS library ("EE certificate key too weak"). true makes
+# the connections to Active Directory accept such a key, by lowering the
+# OpenSSL security level of those connections from 2 to 1; one ALARM
+# line at start says so. It is for the time until the domain controller
+# has a new certificate. Everything else about the certificate is still
+# checked: the CA, the name and the domain controller mark.
+#
 # Logging: every request is logged on a REQUEST line when it arrives
 # (command, binddn, dn, base, scope and filter; never the password) and on
 # one more line with its outcome. No log line carries a raw value: every
@@ -217,6 +242,10 @@ import ldap
 import ldap.dn
 import ldap.sasl
 from ldap.controls import SimplePagedResultsControl
+from pyasn1.codec.der import decoder as der_decoder
+from pyasn1.error import PyAsn1Error
+from pyasn1.type import char as asn1_char
+from pyasn1_modules import rfc5280
 
 # Active Directory attributes of one user: name as Active Directory spells it -> values.
 AdAttrs = dict[str, list[str]]
@@ -269,6 +298,17 @@ FEIDE_PEOPLE_SERVICE_AUTHN_LEVEL: str = "urn:mace:feide.no:spid:all urn:mace:fei
 # for each answer after that. A request that waits longer gives up, so a
 # silent Active Directory cannot hold a thread and a slapd worker.
 FEIDE_PEOPLE_AD_TIMEOUT: int = 10
+# The marks an Active Directory CA puts in the certificate of a domain
+# controller and of nothing else: the name of the old template, and the
+# key purposes of the two newer templates.
+FEIDE_PEOPLE_DC_TEMPLATE_EXTENSION: str = "1.3.6.1.4.1.311.20.2"
+FEIDE_PEOPLE_DC_TEMPLATE_NAME: str = "DomainController"
+FEIDE_PEOPLE_EKU_EXTENSION: str = "2.5.29.37"
+FEIDE_PEOPLE_DC_KEY_PURPOSES: dict[str, str] = {"1.3.6.1.5.2.3.5": "KDC Authentication", "1.3.6.1.4.1.311.20.2.2": "smart card logon"}
+# OpenSSL cipher list for AD_ALLOW_WEAK_KEY=true: the default suites at
+# security level 1, which accepts a certificate key of 1024 bits. The
+# system default is level 2, which wants 2048.
+FEIDE_PEOPLE_WEAK_KEY_CIPHERS: str = "DEFAULT:@SECLEVEL=1"
 # Longest request line accepted from slapd, so a broken peer cannot exhaust memory.
 FEIDE_PEOPLE_MAX_LINE: int = 65536
 # Deepest filter nesting accepted. Deeper filters are refused as a bad
@@ -305,6 +345,11 @@ FEIDE_PEOPLE_SCOPES: tuple[int, ...] = (ldap.SCOPE_BASE, ldap.SCOPE_ONELEVEL, ld
 
 class feide_people_bad_request(ValueError):
     """A request from slapd that cannot be answered as sent."""
+
+
+class feide_people_not_domain_controller(ldap.LDAPError):
+    """The server at AD_SERVER presented a certificate without a domain
+    controller mark."""
 
 
 def feide_people_log_clean(text: str) -> str:
@@ -445,6 +490,16 @@ def feide_people_config() -> Config:
         feide_people_log("DISABLE_SIKT_ADDRESS_CHECKING is neither true nor false: %s" % disable)
         sys.exit(1)
     config["SIKT_ADDRESS_CHECK"] = disable == "false"
+    weak = os.environ.get("AD_ALLOW_WEAK_KEY", "false").strip().lower() or "false"
+    if weak not in ("true", "false"):
+        feide_people_log("AD_ALLOW_WEAK_KEY is neither true nor false: %s" % weak)
+        sys.exit(1)
+    config["AD_ALLOW_WEAK_KEY"] = weak == "true"
+    if config["AD_ALLOW_WEAK_KEY"]:
+        feide_people_log("ALARM AD_ALLOW_WEAK_KEY is true: a domain controller certificate with a key under 2048 bits is accepted; set it to false when the domain controller has a new certificate")
+    if not hasattr(ldap, "OPT_X_TLS_PEERCERT"):
+        feide_people_log("this python-ldap cannot read the certificate of the server (no OPT_X_TLS_PEERCERT; it needs OpenLDAP 2.5 or newer), so the domain controller check cannot run")
+        sys.exit(1)
     if not config["SIKT_ADDRESS_CHECK"]:
         feide_people_log("ALARM DISABLE_SIKT_ADDRESS_CHECKING is true: requests from any address are answered; set it to false before production")
     return config
@@ -891,6 +946,8 @@ def feide_people_ad_open(config: Config, scheme: str = "ldaps", client_certifica
     if client_certificate:
         conn.set_option(ldap.OPT_X_TLS_CERTFILE, config["FEIDE_PEOPLE_AD_CLIENT_CERT"])
         conn.set_option(ldap.OPT_X_TLS_KEYFILE, config["FEIDE_PEOPLE_AD_CLIENT_KEY"])
+    if config["AD_ALLOW_WEAK_KEY"]:
+        conn.set_option(ldap.OPT_X_TLS_CIPHER_SUITE, FEIDE_PEOPLE_WEAK_KEY_CIPHERS)
     # The TLS options above take effect only in a new TLS context, so this
     # comes after them.
     conn.set_option(ldap.OPT_X_TLS_NEWCTX, 0)
@@ -900,19 +957,64 @@ def feide_people_ad_open(config: Config, scheme: str = "ldaps", client_certifica
     return conn
 
 
-def feide_people_ad_open_tls(config: Config) -> ldap.ldapobject.LDAPObject:
-    """Takes the configuration; returns an unbound connection to Active
-    Directory that is already protected by TLS the way AD_TLS chooses:
-    LDAPS, or 389 with StartTLS. Raises ldap.LDAPError when TLS cannot be
-    set up, and closes the connection first."""
-    if config["AD_TLS"] == "ldaps":
-        return feide_people_ad_open(config)
-    conn = feide_people_ad_open(config, "ldap")
+def feide_people_certificate_marks(der: bytes) -> list[str]:
+    """Takes a certificate in DER; returns the domain controller marks it
+    carries, in words, or an empty list. A certificate that does not parse
+    carries none."""
+    marks: list[str] = []
     try:
-        conn.start_tls_s()
+        certificate, _ = der_decoder.decode(der, asn1Spec=rfc5280.Certificate())
+        for extension in certificate["tbsCertificate"]["extensions"]:
+            oid = str(extension["extnID"])
+            value = bytes(extension["extnValue"])
+            if oid == FEIDE_PEOPLE_DC_TEMPLATE_EXTENSION:
+                name, _ = der_decoder.decode(value, asn1Spec=asn1_char.BMPString())
+                if str(name) == FEIDE_PEOPLE_DC_TEMPLATE_NAME:
+                    marks.append("template " + FEIDE_PEOPLE_DC_TEMPLATE_NAME)
+            elif oid == FEIDE_PEOPLE_EKU_EXTENSION:
+                purposes, _ = der_decoder.decode(value, asn1Spec=rfc5280.ExtKeyUsageSyntax())
+                for purpose in purposes:
+                    if str(purpose) in FEIDE_PEOPLE_DC_KEY_PURPOSES:
+                        marks.append("key purpose " + FEIDE_PEOPLE_DC_KEY_PURPOSES[str(purpose)])
+    except (PyAsn1Error, ValueError, TypeError, KeyError):
+        return []
+    return marks
+
+
+def feide_people_ad_handshake(config: Config, conn: ldap.ldapobject.LDAPObject, scheme: str) -> None:
+    """Takes the configuration, a new connection and its URL scheme; sets
+    up TLS now and requires a domain controller mark in the certificate of
+    the server, before anything else is sent on the connection. Raises
+    ldap.LDAPError when TLS cannot be set up and
+    feide_people_not_domain_controller when the mark is missing, and
+    closes the connection first."""
+    try:
+        if scheme == "ldap":
+            conn.start_tls_s()
+        else:
+            # LDAPS does its handshake with the first request. An anonymous
+            # read of the root entry, which Active Directory answers before
+            # any bind, makes it happen now and carries no credential.
+            conn.search_s("", ldap.SCOPE_BASE, "(objectClass=*)", ["supportedLDAPVersion"])
+        der = conn.get_option(ldap.OPT_X_TLS_PEERCERT)
+        if not der or not feide_people_certificate_marks(der):
+            feide_people_log("ALARM the certificate of %r carries no domain controller mark (template %s, or key purpose %s); connection closed" % (config["AD_SERVER"], FEIDE_PEOPLE_DC_TEMPLATE_NAME, " or ".join(FEIDE_PEOPLE_DC_KEY_PURPOSES.values())))
+            raise feide_people_not_domain_controller({"desc": "the certificate of %s carries no domain controller mark" % config["AD_SERVER"]})
     except ldap.LDAPError:
         feide_people_ad_close(conn)
         raise
+
+
+def feide_people_ad_open_tls(config: Config) -> ldap.ldapobject.LDAPObject:
+    """Takes the configuration; returns an unbound connection to Active
+    Directory that is already protected by TLS the way AD_TLS chooses,
+    LDAPS, or 389 with StartTLS, and whose server has shown a domain
+    controller certificate. Raises ldap.LDAPError when TLS cannot be set
+    up or the certificate has no domain controller mark, and closes the
+    connection first."""
+    scheme = "ldaps" if config["AD_TLS"] == "ldaps" else "ldap"
+    conn = feide_people_ad_open(config, scheme)
+    feide_people_ad_handshake(config, conn, scheme)
     return conn
 
 
@@ -943,6 +1045,7 @@ def feide_people_ad_connect_certificate(config: Config) -> ldap.ldapobject.LDAPO
     account = config["AD_CLIENT_ACCOUNT"]
     conn = feide_people_ad_open(config, "ldaps", client_certificate=True)
     try:
+        feide_people_ad_handshake(config, conn, "ldaps")
         answer = conn.whoami_s()
         if feide_people_whoami_is(answer, account):
             return conn
@@ -951,8 +1054,8 @@ def feide_people_ad_connect_certificate(config: Config) -> ldap.ldapobject.LDAPO
         feide_people_log("ALARM LDAPS to Active Directory with the client certificate failed: %s; trying StartTLS" % error)
     feide_people_ad_close(conn)
     conn = feide_people_ad_open(config, "ldap", client_certificate=True)
+    feide_people_ad_handshake(config, conn, "ldap")
     try:
-        conn.start_tls_s()
         conn.sasl_interactive_bind_s("", ldap.sasl.external())
         answer = conn.whoami_s()
     except ldap.LDAPError:
