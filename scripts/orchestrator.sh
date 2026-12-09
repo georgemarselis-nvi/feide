@@ -105,6 +105,20 @@
 # scripts/prefill_env.sh writes values into the env file before the first
 # run; this script keeps them.
 #
+# The CA certificates of Active Directory are fetched too. feide_people.py
+# trusts a domain controller only when a CA in
+# /etc/pki/tls/certs/ad-ca.crt signed its certificate. Active Directory
+# publishes its CA certificates in the directory, under
+# CN=Certification Authorities,CN=Public Key Services,CN=Services in the
+# configuration partition. When the file is missing, empty or the
+# throwaway certificate of a --debug installation, the script reads every
+# certificate there, with the Kerberos ticket and over a connection
+# Kerberos signs, and writes them to the file. Kerberos proves the answer
+# comes from a domain controller of the domain, so the certificates need
+# no other check. A file the operator placed is kept. A failed fetch is
+# reported and does not stop the run; the file is then placed by hand. To
+# fetch again, after the CA was renewed, delete the file and run again.
+#
 # The credentials for Active Directory are checked last. With keytab, a
 # missing machine keytab stops the run and tells the operator to run
 # join_domain.sh first; joining a domain is provisioning done once by
@@ -135,6 +149,12 @@ ORCHESTRATOR_KEYTAB="${ORCHESTRATOR_KEYTAB:-/etc/krb5.keytab}"
 ORCHESTRATOR_AD_CLIENT_CERT="${ORCHESTRATOR_AD_CLIENT_CERT:-/etc/pki/tls/certs/ad-client.crt}"
 ORCHESTRATOR_AD_CLIENT_KEY="${ORCHESTRATOR_AD_CLIENT_KEY:-/etc/pki/tls/private/ad-client.key}"
 ORCHESTRATOR_CCACHE="${ORCHESTRATOR_CCACHE:-/run/feide-orchestrator.ccache}"
+ORCHESTRATOR_AD_CA="${ORCHESTRATOR_AD_CA:-/etc/pki/tls/certs/ad-ca.crt}"
+# The common name of the throwaway CA config/feide.ks.template makes for
+# a --debug installation.
+ORCHESTRATOR_THROWAWAY_CA="FEIDE throwaway AD CA, replace me"
+# How the AD CA file came to be, for the summary.
+ORCHESTRATOR_AD_CA_SOURCE=""
 ORCHESTRATOR_DEFAULT_SCHEMA_VERSION="2.0"
 ORCHESTRATOR_DEFAULT_AFFILIATION="member employee"
 ORCHESTRATOR_DEFAULT_SIKT_ACCOUNT="feide"
@@ -438,6 +458,75 @@ orchestrator_resolve_sikt() {
 	orchestrator_set SIKT_BIND_DN "uid=$SIKT_ACCOUNT,ou=people,$base"
 }
 
+# Takes a server. Prints the DN of the configuration partition of the
+# forest, read from the root entry, or nothing.
+orchestrator_configuration_dn() {
+	/usr/bin/ldapsearch -LLL -Q -Y GSSAPI -O minssf=1 -o ldif-wrap=no -H "ldap://$1" -b "" -s base configurationNamingContext 2>/dev/null | /usr/bin/awk -F': ' '/^configurationNamingContext:/ {print $2; exit}'
+}
+
+# Takes a server and the DN of the configuration partition. Prints every
+# CA certificate Active Directory publishes, in PEM. The connection is
+# signed by Kerberos (minssf=1), so nobody on the network can put a
+# certificate of their own in the answer.
+orchestrator_read_ad_ca() {
+	/usr/bin/ldapsearch -LLL -Q -Y GSSAPI -O minssf=1 -o ldif-wrap=no -H "ldap://$1" -b "CN=Certification Authorities,CN=Public Key Services,CN=Services,$2" -s one '(objectClass=certificationAuthority)' cACertificate 2>/dev/null | while IFS= read -r line; do
+		case "$line" in
+			'cACertificate:: '*|'cACertificate;binary:: '*)
+				echo "-----BEGIN CERTIFICATE-----"
+				printf '%s\n' "${line#*:: }" | /usr/bin/fold -w 64
+				echo "-----END CERTIFICATE-----"
+				;;
+		esac
+	done
+}
+
+# Takes nothing. Returns 0 when the AD CA file must be fetched: it is
+# missing, empty or the throwaway certificate of a --debug installation.
+orchestrator_ad_ca_wanted() {
+	[[ -s "$ORCHESTRATOR_AD_CA" ]] || return 0
+	/usr/bin/certtool --certificate-info --infile "$ORCHESTRATOR_AD_CA" 2>/dev/null | /usr/bin/grep -qF "$ORCHESTRATOR_THROWAWAY_CA"
+}
+
+# Takes nothing. Fills the AD CA file from Active Directory when it is
+# wanted. Never stops the run: on any failure it says what failed and
+# leaves the file as it was, for the operator to place by hand.
+orchestrator_resolve_ad_ca() {
+	if ! orchestrator_ad_ca_wanted; then
+		ORCHESTRATOR_AD_CA_SOURCE="kept as found"
+		return 0
+	fi
+	ORCHESTRATOR_AD_CA_SOURCE="NOT fetched; place the CA certificate of Active Directory there by hand"
+	if ! orchestrator_resolve_ad_server || ! orchestrator_kinit; then
+		echo "$0: cannot fetch the CA certificates of Active Directory for $ORCHESTRATOR_AD_CA without a domain controller and a Kerberos ticket" >&2
+		return 0
+	fi
+	configuration=$(orchestrator_configuration_dn "$AD_SERVER") || configuration=""
+	if [[ -z "$configuration" ]]; then
+		echo "$0: $AD_SERVER did not give the configuration partition; $ORCHESTRATOR_AD_CA is not fetched" >&2
+		return 0
+	fi
+	fetched=$(/usr/bin/mktemp "$ORCHESTRATOR_AD_CA.XXXXXX") || return 0
+	orchestrator_read_ad_ca "$AD_SERVER" "$configuration" > "$fetched" || true
+	count=$(/usr/bin/grep -c '^-----BEGIN CERTIFICATE-----$' "$fetched") || count=0
+	if (( count == 0 )); then
+		echo "$0: Active Directory publishes no CA certificate under CN=Certification Authorities,CN=Public Key Services,CN=Services,$configuration; $ORCHESTRATOR_AD_CA is not fetched" >&2
+		/usr/bin/rm -f "$fetched"
+		return 0
+	fi
+	if ! /usr/bin/certtool --certificate-info --infile "$fetched" > /dev/null 2>&1; then
+		echo "$0: the CA certificates read from $AD_SERVER do not parse; $ORCHESTRATOR_AD_CA is not fetched" >&2
+		/usr/bin/rm -f "$fetched"
+		return 0
+	fi
+	/usr/bin/chmod 0644 "$fetched"
+	if ! /usr/bin/mv -f "$fetched" "$ORCHESTRATOR_AD_CA"; then
+		/usr/bin/rm -f "$fetched"
+		return 0
+	fi
+	ORCHESTRATOR_AD_CA_SOURCE="fetched from $AD_SERVER, $count certificates"
+	echo "$0: wrote $count CA certificates of Active Directory from $AD_SERVER to $ORCHESTRATOR_AD_CA" >&2
+}
+
 orchestrator_resolve_bind_method() {
 	orchestrator_has AD_BIND_METHOD || orchestrator_set AD_BIND_METHOD keytab
 	case "$AD_BIND_METHOD" in
@@ -514,6 +603,7 @@ orchestrator_summary() {
 		orchestrator_show "AD client certificate" "$ORCHESTRATOR_AD_CLIENT_CERT"
 		orchestrator_show "AD client key" "$ORCHESTRATOR_AD_CLIENT_KEY"
 	fi
+	orchestrator_show "AD CA certificate" "$ORCHESTRATOR_AD_CA ($ORCHESTRATOR_AD_CA_SOURCE)"
 	echo
 	echo "Check the organisation number against Brønnøysundregisteret before going further."
 }
@@ -534,6 +624,7 @@ orchestrator() {
 	orchestrator_resolve_address_checking || return 1
 	orchestrator_resolve_bind_method || return 1
 	orchestrator_resolve_credentials || return 1
+	orchestrator_resolve_ad_ca
 	orchestrator_summary
 }
 

@@ -266,8 +266,13 @@ EOF
 
 #
 # --debug only: a throwaway self-signed CA certificate in place of the AD
-# CA, so the container starts. TLS to AD fails against it; replace it with
-# the real CA certificate and restart feide-start.service.
+# CA, so the container starts even when orchestrator.sh cannot fetch the
+# real one. orchestrator.sh replaces it at boot with the CA certificates
+# Active Directory publishes; when that fails, TLS to AD fails against
+# the throwaway and the real CA certificate is placed by hand, followed
+# by a restart of feide-start.service. orchestrator.sh knows the
+# throwaway by its common name: keep the name below and
+# ORCHESTRATOR_THROWAWAY_CA in scripts/orchestrator.sh the same.
 if [[ '@DEBUG@' == yes ]]; then
 	/usr/bin/certtool --generate-privkey --outfile /root/ad-ca-throwaway.key
 	/usr/bin/printf 'cn = "FEIDE throwaway AD CA, replace me"\nexpiration_days = 30\nca\ncert_signing_key\n' > /root/ad-ca-throwaway.template
@@ -280,7 +285,8 @@ fi
 # FEIDE proxy at boot: feide-build builds the image once docker is up;
 # feide-orchestrator fills /etc/feide/env (orchestrator.sh, with a ticket
 # from the machine keytab); feide-start starts the container after both,
-# but only once the AD CA certificate exists. Until then it is skipped;
+# but only once the AD CA certificate exists; orchestrator.sh fetches it
+# from Active Directory. When it is still missing the start is skipped;
 # start it by hand with systemctl start feide-start.service. Read what
 # happened with journalctl -u feide-orchestrator -u feide-start.
 /usr/bin/cat > /etc/systemd/system/feide-build.service << 'EOF'
