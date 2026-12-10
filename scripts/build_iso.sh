@@ -289,7 +289,7 @@ build_iso_usage() {
 	echo "  --acme-eab-kid <id>        template only, optional; External Account Binding key ID" >&2
 	echo "  --acme-eab-hmac-key <key>  template only, optional; External Account Binding HMAC key (plain text in the ISO)" >&2
 	echo "  --acme-eab-hmac-key-file <file>  template only, optional; file holding the HMAC key, in place of --acme-eab-hmac-key" >&2
-	echo "  --two-factor <on|off>      template only, optional; off: FEIDE asks nobody for a second factor (default on)" >&2
+	echo "  --two-factor <on|off>      template only, optional; off: Disable FEIDE second factor authentication (default on)" >&2
 	echo "  --allow-weak-dc-key        template only, optional; AD_ALLOW_WEAK_KEY='true', a domain controller key under 2048 bits is accepted" >&2
 	echo "  --debug                    template only, optional; DISABLE_SIKT_ADDRESS_CHECKING='true' and a throwaway AD CA" >&2
 	echo "  --add-rc4                  optional; lets Kerberos use RC4 for a join user with no AES keys in AD" >&2

@@ -394,7 +394,7 @@ def feide_people_parse_args(argv: list[str]) -> argparse.Namespace:
     choice is --two-factor on or --two-factor off, on by default; the
     result is in two_factor, True or False."""
     parser = argparse.ArgumentParser(description="Answer the back-sock requests of slapd for ou=people from Active Directory.")
-    parser.add_argument("--two-factor", dest="two_factor", choices=("on", "off"), default="on", help="on (default): send the SMS two-factor method and require two-factor on every service; off: send no two-factor attributes, so FEIDE asks for no second factor")
+    parser.add_argument("--two-factor", dest="two_factor", choices=("on", "off"), default="on", help="on (default): send the SMS two-factor method and require two-factor on every service; off: send no two-factor attributes")
     args = parser.parse_args(argv)
     args.two_factor = args.two_factor == "on"
     return args
