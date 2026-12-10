@@ -159,8 +159,9 @@ file, so a check of one account never replaces the baseline.
 ## Mailing the report
 
 With --mail-relay and --mail-to the report is printed as usual and the
-same text goes out as one plain-text mail through the relay, port 25,
-no authentication:
+same text goes out as one plain-text mail through the relay, with no
+authentication. --mail-relay takes host or host:port, such as
+smtp.example.no:587; without a port it uses port 25:
 
     scripts/feide_scanner.py --uri ldap://dc01.example.no --mail-relay smtp.example.no --mail-to it@example.no
 
