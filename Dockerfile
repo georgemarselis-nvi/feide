@@ -78,7 +78,8 @@ COPY --from=python-ldap /opt/python-ldap /usr/lib64/python3.14/site-packages/
 # the host is mounted at /etc/krb5.keytab; the entrypoint, as root, copies
 # it here for the feide-in-a-box user alone, so slapd (ldap) cannot read
 # it. With a client keytab set, libkrb5 fetches its own ticket from the
-# keytab and renews it; no kinit, no ccache to manage.
+# keytab and renews it; no kinit. The entrypoint sets KRB5CCNAME for
+# feide_people.py, so the ticket is kept in the memory of that process.
 ENV KRB5_CLIENT_KTNAME=/run/feide-in-a-box/krb5.keytab
 
 # slapd worker threads. The entrypoint writes this value into the threads

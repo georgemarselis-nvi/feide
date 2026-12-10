@@ -105,6 +105,13 @@ ENTRYPOINT_AD_CLIENT_KEY=/run/feide-in-a-box/ad-client.key
 ENTRYPOINT_CONF=/etc/openldap/slapd.conf
 ENTRYPOINT_PEOPLE=/usr/local/bin/feide_people.py
 ENTRYPOINT_PEOPLE_SOCKET=/run/feide-in-a-box/feide-people.sock
+# Where feide_people.py keeps its Kerberos ticket: in its own memory. The
+# default of AlmaLinux, KEYRING:persistent:<uid>, is the kernel keyring,
+# which Docker denies to containers (the keyctl system call is not in its
+# default seccomp profile); libkrb5 then fails with "Invalid UID in
+# persistent keyring name". A MEMORY cache is never on disk, no other
+# process can read it and it is gone when feide_people.py stops.
+ENTRYPOINT_PEOPLE_CCACHE=MEMORY:feide-people
 ENTRYPOINT_RATELIMIT=/etc/nftables/feide-ratelimit.nft
 ENTRYPOINT_SELF=/usr/local/bin/entrypoint.sh
 
@@ -228,6 +235,7 @@ entrypoint_summary() {
 	entrypoint_show AD_BIND_METHOD "$AD_BIND_METHOD"
 	if [[ "$AD_BIND_METHOD" == keytab ]]; then
 		entrypoint_show keytab "$ENTRYPOINT_KEYTAB_MOUNT, copied to $ENTRYPOINT_KEYTAB"
+		entrypoint_show "Kerberos ticket" "$ENTRYPOINT_PEOPLE_CCACHE"
 	else
 		entrypoint_show AD_CLIENT_ACCOUNT "$AD_CLIENT_ACCOUNT"
 		entrypoint_show "AD client certificate" "$ENTRYPOINT_AD_CLIENT_CERT"
@@ -344,6 +352,7 @@ entrypoint_main() {
 			entrypoint_load_env
 			entrypoint_derive
 			entrypoint_check_people_mounts
+			export KRB5CCNAME="$ENTRYPOINT_PEOPLE_CCACHE"
 			exec /usr/bin/python3.14 "$ENTRYPOINT_PEOPLE"
 			;;
 		--slapd)
