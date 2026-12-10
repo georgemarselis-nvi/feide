@@ -164,9 +164,8 @@
 #                              line is the HMAC key, in place of
 #                              --acme-eab-hmac-key, so the key is on no
 #                              command line
-#   --two-factor <on|off>      template only, optional; off makes the
-#                              proxy send no two-factor attributes, so
-#                              FEIDE asks nobody for a second factor
+#   --two-factor <on|off>      template only, optional; off: Disable FEIDE
+#                              second factor authentication
 #                              (TWO_FACTOR='false' on the host). Default
 #                              on
 #   --allow-weak-dc-key        template only, optional; the host gets
@@ -763,7 +762,7 @@ build_iso_fill_kickstart() {
 				return 1
 			fi
 			if [[ "${BUILD_ISO_PREFILL[index + 1]}" == off ]]; then
-				build_iso_log "WARNING: --two-factor off: FEIDE asks nobody at this organisation for a second factor; set TWO_FACTOR to true in /etc/feide/env to turn it on"
+				build_iso_log "WARNING: FEIDE second factor authentication disabled."
 			fi
 		fi
 	done
