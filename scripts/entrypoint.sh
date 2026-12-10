@@ -114,6 +114,8 @@ ENTRYPOINT_PEOPLE_SOCKET=/run/feide-in-a-box/feide-people.sock
 # persistent keyring name". A MEMORY cache is never on disk, no other
 # process can read it and it is gone when feide_people.py stops.
 ENTRYPOINT_PEOPLE_CCACHE=MEMORY:feide-people
+# Seconds the start waits for feide_people.py to open its socket.
+ENTRYPOINT_PEOPLE_WAIT=60
 ENTRYPOINT_RATELIMIT=/etc/nftables/feide-ratelimit.nft
 ENTRYPOINT_SELF=/usr/local/bin/entrypoint.sh
 
@@ -254,13 +256,16 @@ entrypoint_summary() {
 }
 
 # As root: starts feide_people.py in the background as the feide-in-a-box
-# user and waits up to ten seconds for its socket; slapd cannot answer
-# anything without it. When the socket does not appear, says whether
-# feide_people.py exited or is still running.
+# user and waits up to ENTRYPOINT_PEOPLE_WAIT seconds for its socket;
+# slapd cannot answer anything without it. feide_people.py opens the
+# socket after its startup check, and the first lookup in Active
+# Directory has taken 8 seconds and more on a real network. When the
+# socket does not appear, says whether feide_people.py exited or is
+# still running.
 entrypoint_start_people() {
 	/usr/sbin/runuser -u "$ENTRYPOINT_PEOPLE_USER" -- "$ENTRYPOINT_SELF" --people &
 	people_pid=$!
-	for second in 1 2 3 4 5 6 7 8 9 10; do
+	for (( second = 0; second < ENTRYPOINT_PEOPLE_WAIT; second++ )); do
 		[[ -S "$ENTRYPOINT_PEOPLE_SOCKET" ]] && return 0
 		if ! kill -0 "$people_pid" 2> /dev/null; then
 			people_status=0
@@ -269,7 +274,7 @@ entrypoint_start_people() {
 		fi
 		/usr/bin/sleep 1
 	done
-	entrypoint_fail "feide_people.py is still running after 10 seconds without opening $ENTRYPOINT_PEOPLE_SOCKET; its startup check is most likely still waiting for Active Directory (AD_SERVER, port 636, or 389 with AD_TLS=starttls)"
+	entrypoint_fail "feide_people.py is still running after $ENTRYPOINT_PEOPLE_WAIT seconds without opening $ENTRYPOINT_PEOPLE_SOCKET; its startup check is most likely still waiting for Active Directory (AD_SERVER, port 636, or 389 with AD_TLS=starttls)"
 }
 
 # Asks the LDAP test tool of Sikt to check the proxy from the outside and
