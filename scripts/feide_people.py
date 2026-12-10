@@ -56,6 +56,18 @@
 # line is logged.
 # The system user in SIKT_BIND_DN is exempt for binds only.
 #
+# Failed logins: every wrong password is a failed bind in Active
+# Directory, and Active Directory locks the Windows account after
+# lockoutThreshold of them. At start the program reads that threshold
+# and its window from the domain. Once an account has
+# FEIDE_PEOPLE_GUARD_MARGIN fewer failed logins in a row than the
+# threshold, further logins for it are refused without asking Active
+# Directory, on a LOCKOUTGUARD line, until the window has passed since
+# the last failed one. The person cannot log in to FEIDE for that time,
+# with the right password either, and the Windows account stays
+# unlocked. The counts are kept in memory only and are empty after a
+# restart. The system user is not limited.
+#
 # Excluded accounts are filtered the same way, with the reason in the
 # FILTERED line, even when they are people:
 #   disabled accounts;
@@ -239,6 +251,8 @@ import signal
 import socketserver
 import stat
 import sys
+import threading
+import time
 import unicodedata
 from typing import Any, Callable, Iterator, Optional
 
@@ -324,6 +338,11 @@ FEIDE_PEOPLE_MAX_FILTER_DEPTH: int = 32
 # rebuilt from this string, never passed on as received.
 FEIDE_PEOPLE_ACCOUNT_CHARS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_"
 
+# The limit on failed logins per account stays this many below the
+# lockout threshold of Active Directory, since Windows logins with a
+# wrong password count against the same threshold. With a threshold of
+# 4 a person gets 3 tries.
+FEIDE_PEOPLE_GUARD_MARGIN: int = 1
 FEIDE_PEOPLE_LDAP_SUCCESS: int = 0
 FEIDE_PEOPLE_LDAP_PROTOCOL_ERROR: int = 2
 FEIDE_PEOPLE_LDAP_SIZELIMIT_EXCEEDED: int = 4
@@ -1206,6 +1225,85 @@ def feide_people_ad_bind(config: Config, uid: str, password: str) -> int:
             pass
 
 
+def feide_people_lockout_policy(config: Config) -> tuple[int, float]:
+    """Takes the configuration; returns the lockout policy of the domain as
+    (threshold, window in seconds), read from the domain object that the
+    root entry of Active Directory names. A threshold of 0 means Active
+    Directory locks no account."""
+    conn = feide_people_ad_connect(config)
+    try:
+        root = conn.search_s("", ldap.SCOPE_BASE, "(objectClass=*)", ["defaultNamingContext"])
+        domain = root[0][1]["defaultNamingContext"][0].decode("utf-8")
+        found = conn.search_s(domain, ldap.SCOPE_BASE, "(objectClass=*)", ["lockoutThreshold", "lockOutObservationWindow"])
+        attrs = found[0][1]
+        threshold = int(attrs["lockoutThreshold"][0])
+        # The window is stored as a negative count of 100 nanoseconds.
+        window = abs(int(attrs["lockOutObservationWindow"][0])) / 10000000
+        return threshold, window
+    finally:
+        feide_people_ad_close(conn)
+
+
+def feide_people_guard_setup(config: Config) -> None:
+    """Reads the lockout policy of Active Directory and prepares the limit
+    on failed logins per account. The counts live in the memory of this
+    process only and start empty at every start. When the policy cannot
+    be read, or Active Directory locks no account, there is no limit."""
+    config["GUARD_LIMIT"] = 0
+    config["GUARD_WINDOW"] = 0.0
+    config["GUARD_FAILED"] = {}
+    config["GUARD_LOCK"] = threading.Lock()
+    try:
+        threshold, window = feide_people_lockout_policy(config)
+    except (ldap.LDAPError, KeyError, IndexError, ValueError) as error:
+        feide_people_log("ALARM the lockout policy of Active Directory could not be read, failed logins are not limited: %r" % (error,))
+        return
+    if threshold <= 0:
+        feide_people_log("Active Directory locks no account, failed logins are not limited")
+        return
+    config["GUARD_LIMIT"] = max(1, threshold - FEIDE_PEOPLE_GUARD_MARGIN)
+    config["GUARD_WINDOW"] = max(window, 60.0)
+    feide_people_log("failed logins are limited to %d per account in %d minutes; Active Directory locks an account at %d" % (config["GUARD_LIMIT"], round(config["GUARD_WINDOW"] / 60), threshold))
+
+
+def feide_people_guard_blocked(config: Config, account: str) -> bool:
+    """Takes an account name; returns True when the account has reached
+    the limit on failed logins and the window since its last failed
+    login has not passed. Once it has passed the count is forgotten."""
+    if not config.get("GUARD_LIMIT"):
+        return False
+    key = account.lower()
+    with config["GUARD_LOCK"]:
+        entry = config["GUARD_FAILED"].get(key)
+        if entry is None:
+            return False
+        if time.monotonic() - entry[1] > config["GUARD_WINDOW"]:
+            del config["GUARD_FAILED"][key]
+            return False
+        return entry[0] >= config["GUARD_LIMIT"]
+
+
+def feide_people_guard_record(config: Config, account: str, code: int) -> None:
+    """Takes an account name and the result code of its bind to Active
+    Directory. A wrong password adds one to the count of the account, or
+    starts it at one when the window since the last one has passed, which
+    is how Active Directory counts. A good password forgets the count.
+    Any other result changes nothing."""
+    if not config.get("GUARD_LIMIT"):
+        return
+    key = account.lower()
+    with config["GUARD_LOCK"]:
+        if code == FEIDE_PEOPLE_LDAP_SUCCESS:
+            config["GUARD_FAILED"].pop(key, None)
+        elif code == FEIDE_PEOPLE_LDAP_INVALID_CREDENTIALS:
+            now = time.monotonic()
+            entry = config["GUARD_FAILED"].get(key)
+            if entry is None or now - entry[1] > config["GUARD_WINDOW"]:
+                config["GUARD_FAILED"][key] = (1, now)
+            else:
+                config["GUARD_FAILED"][key] = (entry[0] + 1, now)
+
+
 # ---------------------------------------------------------------------------
 # Requests
 # ---------------------------------------------------------------------------
@@ -1407,7 +1505,12 @@ def feide_people_bind(config: Config, request: Request, password: str) -> int:
     if reason is not None:
         feide_people_filtered("BIND", uid, request, reason)
         return FEIDE_PEOPLE_LDAP_INVALID_CREDENTIALS
-    return feide_people_ad_bind(config, uid, password)
+    if feide_people_guard_blocked(config, uid):
+        feide_people_log("LOCKOUTGUARD account=%r has %d failed logins in a row. Active Directory was not asked, so the Windows account stays unlocked." % (uid, config["GUARD_LIMIT"]))
+        return FEIDE_PEOPLE_LDAP_INVALID_CREDENTIALS
+    code = feide_people_ad_bind(config, uid, password)
+    feide_people_guard_record(config, uid, code)
+    return code
 
 
 def feide_people_read_request(rfile: Any) -> tuple[str, Request]:
@@ -1619,6 +1722,7 @@ def feide_people_main() -> None:
     config = feide_people_config()
     config["TWO_FACTOR"] = args.two_factor
     feide_people_startup_check(config)
+    feide_people_guard_setup(config)
     path: str = config["FEIDE_PEOPLE_SOCKET"]
     if os.path.exists(path):
         os.unlink(path)
