@@ -50,9 +50,11 @@
 # 0660; the ldap user is a member of the feide-in-a-box group, and that
 # membership gives it the socket and nothing else.
 #
-# The container starts as root, and root does four things: it loads the
+# The container starts as root, and root does five things: it loads the
 # rate limit on 636 (ratelimit.nft, which needs NET_ADMIN, added in
-# compose.yaml); it copies the machine keytab (/etc/krb5.keytab) and,
+# compose.yaml); it loads the rule that lets only the addresses in
+# FEIDE_PEOPLE_SIKT_ADDRESSES open a connection to 636, read from the
+# env file as text; it copies the machine keytab (/etc/krb5.keytab) and,
 # when it is mounted, the client key, both readable by root or ldap on
 # the host, to copies only feide-in-a-box can read; it starts
 # feide_people.py as feide-in-a-box; and it hands over to slapd as ldap.
@@ -313,8 +315,78 @@ entrypoint_ratelimit() {
 	/usr/sbin/nft -f "$ENTRYPOINT_RATELIMIT" || entrypoint_fail "could not load $ENTRYPOINT_RATELIMIT; start the container with --cap-add NET_ADMIN"
 }
 
+# As root: takes a variable name; prints the value of its last
+# assignment in the env file with one pair of quotes around it taken
+# off. The file is read as text and never run: root does not source a
+# file another party writes.
+entrypoint_env_text() {
+	line=$(/usr/bin/grep -E "^$1=" "$ENTRYPOINT_ENV_FILE" | /usr/bin/tail -n 1) || line=""
+	value="${line#*=}"
+	case "$value" in
+		\'*\') value="${value#\'}"; value="${value%\'}" ;;
+		\"*\") value="${value#\"}"; value="${value%\"}" ;;
+	esac
+	printf '%s' "$value"
+}
+
+# As root: lets only the addresses of Sikt open a connection to 636.
+# FEIDE_PEOPLE_SIKT_ADDRESSES of the env file becomes two nft sets, IPv4
+# and IPv6, and a new connection to 636 from any other address is
+# dropped before slapd sees it, so the TLS and LDAP code of slapd is not
+# reachable from the rest of the network. feide_people.py still checks
+# the address of every request; this rule is the first of the two locks.
+# Connections from inside the container (lo) pass. slapd and
+# feide_people.py run without NET_ADMIN and cannot change the rule.
+# With DISABLE_SIKT_ADDRESS_CHECKING=true, the debug case, no rule is
+# loaded and every address reaches 636. Fails on an entry that is not
+# an address or a network, and when the rule cannot be loaded.
+entrypoint_sikt_only() {
+	[[ -f "$ENTRYPOINT_ENV_FILE" ]] || entrypoint_fail "no env file at $ENTRYPOINT_ENV_FILE"
+	disable=$(entrypoint_env_text DISABLE_SIKT_ADDRESS_CHECKING)
+	case "${disable,,}" in
+		true)
+			echo "$0: ALARM DISABLE_SIKT_ADDRESS_CHECKING is true: 636 is open to every address"
+			return 0
+			;;
+		false|'') ;;
+		*) entrypoint_fail "DISABLE_SIKT_ADDRESS_CHECKING in $ENTRYPOINT_ENV_FILE is neither true nor false" ;;
+	esac
+	addresses=$(entrypoint_env_text FEIDE_PEOPLE_SIKT_ADDRESSES)
+	[[ -n "${addresses// /}" ]] || entrypoint_fail "FEIDE_PEOPLE_SIKT_ADDRESSES is not set in $ENTRYPOINT_ENV_FILE; run orchestrator.sh on the host"
+	sikt4=""
+	sikt6=""
+	count=0
+	for address in $addresses; do
+		if [[ "$address" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(/[0-9]{1,2})?$ ]]; then
+			# nft looks a number above 255 up in DNS as a host name.
+			for octet in "${BASH_REMATCH[@]:1:4}"; do
+				(( 10#$octet <= 255 )) || entrypoint_fail "FEIDE_PEOPLE_SIKT_ADDRESSES in $ENTRYPOINT_ENV_FILE holds an entry that is not an address or a network"
+			done
+			sikt4="$sikt4${sikt4:+, }$address"
+		elif [[ "$address" == *:* && "$address" =~ ^[0-9A-Fa-f:]+(/[0-9]{1,3})?$ ]]; then
+			sikt6="$sikt6${sikt6:+, }$address"
+		else
+			entrypoint_fail "FEIDE_PEOPLE_SIKT_ADDRESSES in $ENTRYPOINT_ENV_FILE holds an entry that is not an address or a network"
+		fi
+		count=$((count + 1))
+	done
+	{
+		echo "table inet feide_sikt_only {"
+		echo "    set sikt4 { type ipv4_addr; flags interval; ${sikt4:+elements = { $sikt4 \}} }"
+		echo "    set sikt6 { type ipv6_addr; flags interval; ${sikt6:+elements = { $sikt6 \}} }"
+		echo "    chain input {"
+		echo "        type filter hook input priority -10; policy accept;"
+		echo "        iifname != \"lo\" tcp dport 636 ct state new ip saddr != @sikt4 drop"
+		echo "        iifname != \"lo\" tcp dport 636 ct state new ip6 saddr != @sikt6 drop"
+		echo "    }"
+		echo "}"
+	} | /usr/sbin/nft -f - || entrypoint_fail "could not load the rule that lets only FEIDE_PEOPLE_SIKT_ADDRESSES reach 636; check the entries in $ENTRYPOINT_ENV_FILE and start the container with --cap-add NET_ADMIN"
+	echo "$0: 636 accepts new connections from the $count entries of FEIDE_PEOPLE_SIKT_ADDRESSES only"
+}
+
 # As root, the whole start: the copies for feide-in-a-box, the rate
-# limit, slapd.conf and the summary as ldap, feide_people.py as
+# limit, the Sikt-only rule, slapd.conf and the summary as ldap,
+# feide_people.py as
 # feide-in-a-box, then slapd as ldap in place of this script.
 entrypoint_root() {
 	# Without a keytab mounted, AD_BIND_METHOD must be certificate;
@@ -326,6 +398,7 @@ entrypoint_root() {
 		entrypoint_copy_for_people "Active Directory client key" "$ENTRYPOINT_AD_CLIENT_KEY_MOUNT" "$ENTRYPOINT_AD_CLIENT_KEY"
 	fi
 	entrypoint_ratelimit
+	entrypoint_sikt_only
 	/usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- "$ENTRYPOINT_SELF" --prepare || exit 1
 	entrypoint_start_people
 	exec /usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- "$ENTRYPOINT_SELF" --slapd
