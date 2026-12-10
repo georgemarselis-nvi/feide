@@ -67,7 +67,7 @@ LABEL org.opencontainers.image.source="https://github.com/georgemarselis-nvi/fei
 LABEL org.opencontainers.image.licenses="GPL-3.0-or-later"
 
 RUN /usr/bin/dnf install -y epel-release
-RUN /usr/bin/dnf install -y openldap-servers openldap-clients cyrus-sasl-gssapi krb5-workstation gettext python3.14 nftables util-linux && /usr/bin/dnf clean all
+RUN /usr/bin/dnf install -y openldap-servers openldap-clients cyrus-sasl-gssapi krb5-workstation gnutls-utils gettext python3.14 nftables util-linux && /usr/bin/dnf clean all
 
 # python-ldap and its pyasn1 dependencies, compiled for Python 3.14 in the
 # first stage.
