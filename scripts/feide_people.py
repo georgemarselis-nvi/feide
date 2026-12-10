@@ -188,7 +188,9 @@
 #
 # Logging: every request is logged on a REQUEST line when it arrives
 # (command, binddn, dn, base, scope and filter; never the password) and on
-# one more line with its outcome. No log line carries a raw value: every
+# one more line with its outcome. A search that asks for attributes this
+# program never returns is logged on a NOTSERVED line with their names;
+# the rest of the answer is not affected. No log line carries a raw value: every
 # character outside printable ASCII and the letters in
 # FEIDE_PEOPLE_LOG_LETTERS is written as U+FFFD, so a value holding a line
 # break cannot forge a log line.
@@ -1455,6 +1457,23 @@ def feide_people_from_sikt(config: Config, request: Request) -> bool:
     return any(ip in network for network in config["SIKT_NETWORKS"])
 
 
+def feide_people_not_served(request: Request) -> list[str]:
+    """Takes a SEARCH request; returns the attribute names it asks for that
+    this program never returns, as they were written, each one once.
+    slapd sends the wanted attributes on the attrs line, space separated,
+    or the word all. The markers *, + and 1.1 name no attribute."""
+    served = set(FEIDE_PEOPLE_ATTR_NAMES) | {"dn"}
+    missing: list[str] = []
+    seen: set[str] = set()
+    for name in request.get("attrs", "").split():
+        lower = name.lower()
+        if lower in ("all", "*", "+", "1.1") or lower in served or lower in seen:
+            continue
+        seen.add(lower)
+        missing.append(name)
+    return missing
+
+
 def feide_people_describe(command: str, request: Request) -> str:
     """Takes a command and its request; returns the fields worth logging.
     The password (cred) is never included."""
@@ -1489,6 +1508,10 @@ class feide_people_handler(socketserver.StreamRequestHandler):
         if command != "BIND":
             password = ""
         feide_people_log("REQUEST %s %s" % (command or "<empty>", feide_people_describe(command, request)))
+        if command == "SEARCH":
+            missing = feide_people_not_served(request)
+            if missing:
+                feide_people_log("NOTSERVED Requested attributes=%r, filter=%r. These were not returned." % (missing, request.get("filter", "")))
 
         if command != "UNBIND" and not feide_people_from_sikt(config, request) and not config["SIKT_ADDRESS_CHECK"]:
             feide_people_log("ALARM %s from %r, which is not a Sikt address; answered because DISABLE_SIKT_ADDRESS_CHECKING is true" % (command or "<empty>", request.get("peername", "")))
