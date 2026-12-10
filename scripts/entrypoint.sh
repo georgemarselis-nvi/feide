@@ -202,14 +202,14 @@ entrypoint_check_people_mounts() {
 	if [[ "$AD_BIND_METHOD" == keytab ]]; then
 		[[ -r "$ENTRYPOINT_KEYTAB" ]] || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB is missing or not readable by $(/usr/bin/id -un); mount the machine keytab at $ENTRYPOINT_KEYTAB_MOUNT"
 		principals=$(/usr/bin/klist -k "$ENTRYPOINT_KEYTAB" 2>/dev/null | /usr/bin/grep -c '@') || principals=0
-		(( principals > 0 )) || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB_MOUNT holds no principal; it is empty or not a keytab. Join the host to the domain again (scripts/join_domain.sh)"
+		(( principals > 0 )) || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB_MOUNT contains no principals. Join the domain to get a host principal (scripts/join_domain.sh)"
 	else
 		[[ -r "$ENTRYPOINT_AD_CLIENT_CERT" ]] || entrypoint_fail "Active Directory client certificate $ENTRYPOINT_AD_CLIENT_CERT is missing"
 		[[ -r "$ENTRYPOINT_AD_CLIENT_KEY" ]] || entrypoint_fail "Active Directory client key $ENTRYPOINT_AD_CLIENT_KEY is missing or not readable by $(/usr/bin/id -un); mount the key at $ENTRYPOINT_AD_CLIENT_KEY_MOUNT"
 	fi
 	[[ -r "$ENTRYPOINT_AD_CA" ]] || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is missing"
 	ca_info=$(/usr/bin/certtool --certificate-info --infile "$ENTRYPOINT_AD_CA" 2>/dev/null) || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is empty or not a certificate; put the CA certificate of Active Directory there or run orchestrator.sh on the host"
-	[[ "$ca_info" == *"Certificate Authority (CA): TRUE"* ]] || entrypoint_fail "$ENTRYPOINT_AD_CA holds a certificate that is not a CA certificate; put the CA certificate of Active Directory there"
+	[[ "$ca_info" == *"Certificate Authority (CA): TRUE"* ]] || entrypoint_fail "$ENTRYPOINT_AD_CA is not a CA certificate. Replace it with the CA certificate of your Active Directory."
 }
 
 entrypoint_render() {
@@ -344,7 +344,7 @@ entrypoint_copy_for_people() {
 # standard input to it, mode 0400. Only the two copies of
 # entrypoint_root are accepted as destination.
 entrypoint_keep() {
-	[[ "$1" == "$ENTRYPOINT_KEYTAB" || "$1" == "$ENTRYPOINT_AD_CLIENT_KEY" ]] || entrypoint_fail "--keep does not write to $1"
+	[[ "$1" == "$ENTRYPOINT_KEYTAB" || "$1" == "$ENTRYPOINT_AD_CLIENT_KEY" ]] || entrypoint_fail "--keep writes the keytab copy and the client key copy, not $1"
 	umask 0377
 	# A copy from an earlier start is mode 0400 and cannot be written over.
 	/usr/bin/rm -f "$1" || entrypoint_fail "could not remove the old $1"

@@ -145,7 +145,7 @@ def feide_check_parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--exceptions", default=FEIDE_CHECK_EXCEPTIONS_FILE, help=f"file of accepted findings, one per line: uid, attribute or *, until date (YYYY-MM-DD) and reason, tab separated; default {FEIDE_CHECK_EXCEPTIONS_FILE}")
     parser.add_argument("--eppn-attr", default=None, help="attribute that becomes eduPersonPrincipalName; default userPrincipalName on Active Directory, eduPersonPrincipalName on OpenLDAP")
     parser.add_argument("--uid-attr", default=None, help="attribute that becomes uid; default sAMAccountName on Active Directory, uid on OpenLDAP")
-    parser.add_argument("--account-pattern", default=None, help="check only accounts whose uid (see --uid-attr) matches one entry of this comma separated list of regular expressions in full, ignoring case; for example ab[0-9]{4},13jane; without it every account is checked")
+    parser.add_argument("--account-pattern", default=None, help="check only accounts whose uid (see --uid-attr) fully matches one of these comma separated regular expressions entries, ignoring case; for example ab[0-9]{4},13jane; without it every account is checked")
     parser.add_argument("--blocklist", default="", help="space separated uids to leave out, for example ab0001; each becomes an ignore rule for this run, with a warning")
     parser.add_argument("--ignore", default=FEIDE_CHECK_IGNORE_FILE, help=f"ignore file shared with feide_people.py: accounts it matches are left out and counted per rule, and its plain-text patterns are checked for misspellings; default {FEIDE_CHECK_IGNORE_FILE}")
     parser.add_argument("--stale-days", type=int, default=180, help="Active Directory only: report accounts with no logon in this many days")
