@@ -179,8 +179,9 @@ EOF
 # a local user could log in with a Kerberos ticket. root does not log in
 # at all, with a password, a key or a ticket: the administrator logs in
 # as the kickstart user and uses sudo. The host only runs the proxy, so
-# X11, TCP and agent forwarding are off. Check the result on the
-# installed host with: sshd -T
+# every kind of forwarding is off: DisableForwarding covers X11, TCP,
+# agent and Unix socket forwarding. Check the result on the installed
+# host with: sshd -T
 /usr/bin/cat > /etc/ssh/sshd_config.d/00-feide.conf << 'EOF'
 PasswordAuthentication no
 PubkeyAuthentication yes
@@ -190,6 +191,7 @@ PermitRootLogin no
 X11Forwarding no
 AllowTcpForwarding no
 AllowAgentForwarding no
+DisableForwarding yes
 EOF
 /usr/bin/chmod 0600 /etc/ssh/sshd_config.d/00-feide.conf
 
