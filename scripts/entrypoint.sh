@@ -286,7 +286,10 @@ entrypoint_start_people() {
 	/usr/sbin/runuser -u "$ENTRYPOINT_PEOPLE_USER" -- "$ENTRYPOINT_SELF" --people &
 	people_pid=$!
 	for (( second = 0; second < ENTRYPOINT_PEOPLE_WAIT; second++ )); do
-		[[ -S "$ENTRYPOINT_PEOPLE_SOCKET" ]] && return 0
+		# Asked as the slapd user: root has no capability to look into
+		# the directory of feide-in-a-box, and slapd is the one that has
+		# to reach the socket.
+		/usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- /usr/bin/test -S "$ENTRYPOINT_PEOPLE_SOCKET" && return 0
 		if ! kill -0 "$people_pid" 2> /dev/null; then
 			people_status=0
 			wait "$people_pid" || people_status=$?
