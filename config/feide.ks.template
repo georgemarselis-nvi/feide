@@ -176,13 +176,20 @@ EOF
 # there sets GSSAPIAuthentication yes, so a line further down in
 # sshd_config comes too late. This file sorts before 50-redhat.conf and
 # is read first. Without it an Active Directory account with the name of
-# a local user could log in with a Kerberos ticket. Check the result on
-# the installed host with: sshd -T
+# a local user could log in with a Kerberos ticket. root does not log in
+# at all, with a password, a key or a ticket: the administrator logs in
+# as the kickstart user and uses sudo. The host only runs the proxy, so
+# X11, TCP and agent forwarding are off. Check the result on the
+# installed host with: sshd -T
 /usr/bin/cat > /etc/ssh/sshd_config.d/00-feide.conf << 'EOF'
 PasswordAuthentication no
 PubkeyAuthentication yes
 AuthenticationMethods publickey
 GSSAPIAuthentication no
+PermitRootLogin no
+X11Forwarding no
+AllowTcpForwarding no
+AllowAgentForwarding no
 EOF
 /usr/bin/chmod 0600 /etc/ssh/sshd_config.d/00-feide.conf
 
