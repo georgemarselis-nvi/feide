@@ -297,6 +297,8 @@ class Form:
         self.filled_gateway = ""
         self.filled_netmask = ""
         self.flashed = ""
+        # Keys of the fields with a default that the user chose to edit.
+        self.unlocked: set = set()
 
     def colours(self) -> None:
         curses.start_color()
@@ -310,6 +312,20 @@ class Form:
 
     def field(self, key: str) -> Field:
         return next(field for field in self.fields if field.key == key)
+
+    def locked(self, field: Field) -> bool:
+        """Takes a field; returns True when it holds its default and the
+        user has not asked to edit it."""
+        return bool(field.default) and field.key not in self.unlocked
+
+    def ask(self, question: str) -> bool:
+        """Takes a question; shows it on the message line and returns
+        True when the next key is y."""
+        self.message = question
+        self.draw()
+        key = self.screen.get_wch()
+        self.message = ""
+        return key in ("y", "Y")
 
     def field_y(self, index: int) -> int:
         return index - self.top + 2
@@ -343,6 +359,9 @@ class Form:
             self.screen.addnstr(y, 3, field.label, self.label_width - 3)
             error = errors[field.key]
             attribute = curses.color_pair(2) if index == self.current else curses.A_UNDERLINE
+            # A default nobody changed is greyed out.
+            if field.default and field.value == field.default:
+                attribute |= curses.A_DIM
             self.screen.addnstr(y, self.label_width, self.shown_value(index).ljust(self.value_width), self.value_width, attribute)
             # ok only for a value that passed its check.
             state = " !" if error else " ok" if feide_registration.feide_registration_validated(field) else ""
@@ -465,6 +484,12 @@ class Form:
                     self.cursor = len(picked)
                     # A file picked again flashes again.
                     self.flashed = ""
+            elif self.locked(field) and key in ("\n", curses.KEY_ENTER):
+                if self.ask("Do you want to edit the default? (y/n)"):
+                    self.unlocked.add(field.key)
+                    self.cursor = len(field.value)
+                else:
+                    self.move(1)
             elif key in (curses.KEY_DOWN, "\t", "\n", curses.KEY_ENTER):
                 self.move(1)
             elif key in (curses.KEY_UP, curses.KEY_BTAB):
@@ -481,6 +506,8 @@ class Form:
                 self.message = "%s found! Cursor moved to the first field found that has a problem." % ("1 error" if len(bad) == 1 else "%d errors" % len(bad))
             elif key == curses.KEY_RESIZE or field.kind == "toggle":
                 pass
+            elif self.locked(field):
+                self.message = "This is the default. Press ENTER to edit it."
             elif key == curses.KEY_LEFT:
                 self.cursor = max(0, self.cursor - 1)
             elif key == curses.KEY_RIGHT:

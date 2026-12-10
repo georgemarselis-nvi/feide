@@ -71,6 +71,10 @@ FEIDE_REGISTRATION_DEFAULT_RELEASE = "9.8"
 FEIDE_REGISTRATION_MINIMUM_MINOR = 8
 # The account build_iso.sh installs the SSH key for.
 FEIDE_REGISTRATION_SSH_ACCOUNT = "alma"
+# The same two defaults are in orchestrator.sh and in build_iso.sh. A
+# value equal to its default is left out of the build command.
+FEIDE_REGISTRATION_DEFAULT_AFFILIATION = "member employee"
+FEIDE_REGISTRATION_DEFAULT_REPO = "https://github.com/georgemarselis-nvi/feide"
 FEIDE_REGISTRATION_ACME_KEYS = ("acme_server", "acme_eab_kid", "acme_eab_hmac")
 FEIDE_REGISTRATION_ISO_DIR = "/var/lib/libvirt/iso"
 FEIDE_REGISTRATION_KEY_TYPES = ("ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com")
@@ -91,9 +95,11 @@ class Field:
     under the help in red, when the front end can. empty is the error for
     a required field with no value. Without it the error is "<label> is
     required". fixed means the help is shown in every state of the field,
-    in place of the error too."""
+    in place of the error too. default, when set, is the value the field
+    starts with: a front end shows it greyed out while it is unchanged and
+    asks before it lets the user edit it."""
 
-    def __init__(self, key: str, label: str, value: str, required: bool, help_text: str, check: Optional[Validator] = None, kind: str = "text", warning: str = "", empty: str = "", fixed: bool = False, lower: bool = False) -> None:
+    def __init__(self, key: str, label: str, value: str, required: bool, help_text: str, check: Optional[Validator] = None, kind: str = "text", warning: str = "", empty: str = "", fixed: bool = False, lower: bool = False, default: str = "") -> None:
         self.key = key
         self.label = label
         self.value = value
@@ -105,6 +111,7 @@ class Field:
         self.empty = empty
         self.fixed = fixed
         self.lower = lower
+        self.default = default
 
 
 class Style:
@@ -496,6 +503,19 @@ def feide_registration_check_regex(value: str) -> Optional[str]:
     return None
 
 
+def feide_registration_check_affiliation(value: str) -> Optional[str]:
+    if not re.fullmatch(r"[a-z][a-z-]*( +[a-z][a-z-]*)*", value.strip()):
+        return "This is not a list of affiliations in lower case with spaces between them, e.g. %s" % FEIDE_REGISTRATION_DEFAULT_AFFILIATION
+    return None
+
+
+def feide_registration_check_repo(value: str) -> Optional[str]:
+    # The same rule is in build_iso.sh.
+    if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+", value.strip()):
+        return "This is not an https URL with no spaces or quotes, e.g. %s" % FEIDE_REGISTRATION_DEFAULT_REPO
+    return None
+
+
 def feide_registration_check_sshkey(value: str) -> Optional[str]:
     if feide_registration_key_type(value) is not None:
         return None
@@ -562,6 +582,7 @@ def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) 
         Field("contact_person", "Contact person", "", True, "Full name of the person who signs the registration documents for your organisation.", feide_registration_check_person, empty="A contact person is required"),
         Field("contact_email", "Contact email", "", True, "Email of the contact person who signs the documents.\nIt may be the same as a FEIDE contact address above.", feide_registration_check_single_mail, empty="A contact email is required"),
         Field("account_pattern", "People account pattern", ".*", True, "Comma separated list of regular expressions, in case your organisation requires a pattern, such as \"foo[0-9]{4},13jane\".\nAn account is a person when its whole name matches one entry.\nThe default **.*** matches every account.", feide_registration_check_regex),
+        Field("affiliation", "Affiliation", FEIDE_REGISTRATION_DEFAULT_AFFILIATION, True, "The affiliations every person gets in FEIDE. Space separated list.\nThe default is **%s**. Press ENTER to change it." % FEIDE_REGISTRATION_DEFAULT_AFFILIATION, feide_registration_check_affiliation, lower=True, default=FEIDE_REGISTRATION_DEFAULT_AFFILIATION),
         Field("ldap_hostname", "Public name of the proxy", "feide." + domain if domain else "", True, "The name Sikt connects to on port 636. Sikt insists on LDAPS and does not accept StartTLS", feide_registration_check_hostname, lower=True),
         Field("acme_server", "ACME directory URL", "", False, "Optional. This is the address of the ACME service of your certificate authority.\nIf you have these three values, we can automate certificate generation for __feide-in-a-box__.", feide_registration_check_acme_url),
         Field("acme_eab_kid", "EAB key ID", "", False, "Optional. This is the key ID that your certificate authority gave you.\nIf you have these three values, we can automate certificate generation for __feide-in-a-box__.", feide_registration_check_eab),
@@ -579,6 +600,7 @@ def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) 
         Field("add_rc4", "AD requires weak RC4 keys to join", "no", True, "Some sites give the join user only RC4 keys in Active Directory.\nAlmaLinux 9 considers those keys weak and refuses them by default.\nIf you cannot join, switch this to **yes**. The installer will allow RC4 temporarily.\nFor a permanent fix, ask your Active Directory administrators to give the join user AES keys.", feide_registration_check_yes_no, "toggle", fixed=True),
         Field("ad_allow_weak_key", "AD domain controller has a weak key", "no", True, "Some domain controllers have a certificate with a key under 2048 bits.\nAlmaLinux 9 considers such a key weak and feide-in-a-box refuses the domain controller.\nIf the log says \"EE certificate key too weak\", switch this to **yes**.\nFor a permanent fix, ask your Active Directory administrators for a new certificate on the domain controller.", feide_registration_check_yes_no, "toggle", fixed=True),
         Field("release", "AlmaLinux release", feide_registration_discover_release(), True, "Currently we are supporting AlmaLinux 9.%d, minimum." % FEIDE_REGISTRATION_MINIMUM_MINOR, feide_registration_check_release, fixed=True),
+        Field("repo", "Repository", FEIDE_REGISTRATION_DEFAULT_REPO, True, "The repository the host clones __feide-in-a-box__ from, as an https URL.\nChange it only when you install from your own copy. Press ENTER to change it.", feide_registration_check_repo, default=FEIDE_REGISTRATION_DEFAULT_REPO),
         Field("debug", "Debug build", "no", True, "Enter changes value. Setting this to yes:\n- enables feide-in-a-box to answer an LDAP/LDAPS request from any IP address.\n- creates a throw-away certificate for testing purposes\n- starts without the feide account in Active Directory", feide_registration_check_yes_no, "toggle", "NEVER ENABLE DEBUGGING IN PRODUCTION", fixed=True),
     ]
 
@@ -680,6 +702,7 @@ def feide_registration_values(fields: List[Field]) -> Dict[str, str]:
     values = {field.key: field.value.strip() for field in fields}
     values["ip"] = values["ip"].split("/", 1)[0]
     values["org_mail"] = ",".join(feide_registration_mail_list(values["org_mail"]))
+    values["affiliation"] = " ".join(values["affiliation"].split())
     return values
 
 
@@ -749,6 +772,10 @@ def feide_registration_build_command(values: Dict[str, str]) -> str:
             args += ["--acme-eab-hmac-key-file", values["acme_eab_hmac_file"]]
         else:
             args += ["--acme-eab-hmac-key", values["acme_eab_hmac"]]
+    if values.get("affiliation", FEIDE_REGISTRATION_DEFAULT_AFFILIATION) != FEIDE_REGISTRATION_DEFAULT_AFFILIATION:
+        args += ["--affiliation", values["affiliation"]]
+    if values.get("repo", FEIDE_REGISTRATION_DEFAULT_REPO) != FEIDE_REGISTRATION_DEFAULT_REPO:
+        args += ["--repo", values["repo"]]
     if values["sikt_account"] != "feide":
         args += ["--sikt-account", values["sikt_account"]]
     if values.get("smtp_host"):
