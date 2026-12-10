@@ -634,4 +634,10 @@ def register_org_with_sikt_main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(register_org_with_sikt_main())
+    try:
+        sys.exit(register_org_with_sikt_main())
+    except KeyboardInterrupt:
+        # Ctrl-C at any point, in the discovery, the form or the output.
+        # curses.wrapper has put the terminal back by the time this runs.
+        print("\nControl+C detected, exiting. No data written.", file=sys.stderr)
+        sys.exit(130)
