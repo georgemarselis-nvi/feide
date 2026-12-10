@@ -205,16 +205,10 @@ EOF
 #
 # FEIDE proxy: the container's slapd runs as ldap (uid and gid 55) and
 # reads the LDAPS key straight from the mount, so the host gets the same
-# ldap user and the key is owned by it. The key is a self-signed test
-# certificate for feide.vetinst.no; Sikt will not accept it.
+# ldap user and the key is owned by it. The certificate is made further
+# down, once /etc/feide/env holds the public name of the proxy.
 /usr/sbin/groupadd -r -g 55 ldap
 /usr/sbin/useradd -r -u 55 -g 55 -d /var/lib/ldap -s /sbin/nologin -c "LDAP User" ldap
-/usr/bin/certtool --generate-privkey --outfile /etc/pki/tls/private/feide.key
-/usr/bin/printf 'organization = "Veterinærinstituttet"\nunit = "VI"\nlocality = "Ås"\nstate = "Akershus"\ncountry = NO\ncn = "feide.vetinst.no"\nemail = "feide@vetinst.no"\ndns_name = "feide.vetinst.no"\nexpiration_days = 30\ntls_www_server\nsigning_key\nencryption_key\n' > /root/feide.template
-/usr/bin/certtool --generate-self-signed --load-privkey /etc/pki/tls/private/feide.key --outfile /etc/pki/tls/certs/feide.crt --template /root/feide.template
-/usr/bin/rm -f /root/feide.template
-/usr/bin/chown ldap:ldap /etc/pki/tls/private/feide.key
-/usr/bin/chmod 0400 /etc/pki/tls/private/feide.key
 /usr/bin/mkdir -p /etc/feide
 
 #
@@ -225,6 +219,45 @@ EOF
 # /etc/feide/env: the values given to build_iso.sh; orchestrator.sh looks
 # up the rest at first boot
 /opt/feide/scripts/prefill_env.sh @PREFILL@ /etc/feide/env
+
+#
+# Self-signed test certificate for the public name of the proxy, so slapd
+# can start before a real certificate is in place; Sikt will not accept
+# it. The name is LDAP_HOSTNAME of /etc/feide/env (--public-name), else
+# feide.<DOMAIN>, else the host name of this machine. NAVN (--org-name),
+# when given, becomes the organisation. The values are read from the file
+# as text; the file is not sourced here.
+feide_env_text() {
+	line=$(/usr/bin/grep -E "^$1=" /etc/feide/env | /usr/bin/tail -n 1) || line=""
+	value="${line#*=}"
+	case "$value" in
+		\'*\') value="${value#\'}"; value="${value%\'}" ;;
+		\"*\") value="${value#\"}"; value="${value%\"}" ;;
+	esac
+	printf '%s' "$value"
+}
+feide_public_name=$(feide_env_text LDAP_HOSTNAME)
+feide_domain=$(feide_env_text DOMAIN)
+feide_org_name=$(feide_env_text NAVN)
+if [[ -z "$feide_public_name" && -n "$feide_domain" ]]; then
+	feide_public_name="feide.$feide_domain"
+fi
+if [[ ! "$feide_public_name" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
+	feide_public_name='@HOSTNAME@'
+fi
+/usr/bin/certtool --generate-privkey --outfile /etc/pki/tls/private/feide.key
+{
+	# certtool reads the name between double quotes, so a name holding a
+	# quote or a backslash is left out.
+	if [[ -n "$feide_org_name" && "$feide_org_name" != *[\'\"\\]* ]]; then
+		/usr/bin/printf 'organization = "%s"\n' "$feide_org_name"
+	fi
+	/usr/bin/printf 'country = NO\ncn = "%s"\ndns_name = "%s"\nexpiration_days = 30\ntls_www_server\nsigning_key\nencryption_key\n' "$feide_public_name" "$feide_public_name"
+} > /root/feide.template
+/usr/bin/certtool --generate-self-signed --load-privkey /etc/pki/tls/private/feide.key --outfile /etc/pki/tls/certs/feide.crt --template /root/feide.template
+/usr/bin/rm -f /root/feide.template
+/usr/bin/chown ldap:ldap /etc/pki/tls/private/feide.key
+/usr/bin/chmod 0400 /etc/pki/tls/private/feide.key
 
 #
 # LDAPS certificate from the certificate authority, with certbot (ACME
