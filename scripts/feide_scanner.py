@@ -145,7 +145,7 @@ def feide_check_parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--exceptions", default=FEIDE_CHECK_EXCEPTIONS_FILE, help=f"file of accepted findings, one per line: uid, attribute or *, until date (YYYY-MM-DD) and reason, tab separated; default {FEIDE_CHECK_EXCEPTIONS_FILE}")
     parser.add_argument("--eppn-attr", default=None, help="attribute that becomes eduPersonPrincipalName; default userPrincipalName on Active Directory, eduPersonPrincipalName on OpenLDAP")
     parser.add_argument("--uid-attr", default=None, help="attribute that becomes uid; default sAMAccountName on Active Directory, uid on OpenLDAP")
-    parser.add_argument("--account-pattern", default=None, help="check only accounts whose uid (see --uid-attr) matches this regular expression in full, ignoring case; any pattern works, for example ab[0-9]{4} or emp[0-9]{5}; without it every account is checked")
+    parser.add_argument("--account-pattern", default=None, help="check only accounts whose uid (see --uid-attr) matches one entry of this comma separated list of regular expressions in full, ignoring case; for example ab[0-9]{4},13jane; without it every account is checked")
     parser.add_argument("--blocklist", default="", help="space separated uids to leave out, for example ab0001; each becomes an ignore rule for this run, with a warning")
     parser.add_argument("--ignore", default=FEIDE_CHECK_IGNORE_FILE, help=f"ignore file shared with feide_people.py: accounts it matches are left out and counted per rule, and its plain-text patterns are checked for misspellings; default {FEIDE_CHECK_IGNORE_FILE}")
     parser.add_argument("--stale-days", type=int, default=180, help="Active Directory only: report accounts with no logon in this many days")
@@ -170,7 +170,16 @@ def feide_check_parse_args(argv: list[str]) -> argparse.Namespace:
         parser.error("--mail-relay needs --mail-to")
     if args.mail_relay and not args.mail_from:
         args.mail_from = "feide-scanner@" + (urllib.parse.urlsplit(args.uri).hostname or "localhost")
-    args.account_re = re.compile(args.account_pattern, re.IGNORECASE) if args.account_pattern else None
+    args.account_res = None
+    if args.account_pattern:
+        args.account_res = []
+        for pattern in feide_check_split_patterns(args.account_pattern):
+            if not pattern:
+                parser.error("--account-pattern has an empty entry between its commas")
+            try:
+                args.account_res.append(re.compile(pattern, re.IGNORECASE))
+            except re.error as error:
+                parser.error("--account-pattern entry '%s' is not a valid regular expression: %s" % (pattern, error))
     try:
         args.ignore_rules = feide_check_load_ignore(args.ignore)
     except ValueError as error:
@@ -474,11 +483,59 @@ def feide_check_typo(value: str, letters: str) -> bool:
     return any(feide_check_distance(candidate, letters) <= FEIDE_CHECK_TYPO_DISTANCE for candidate in candidates)
 
 
+def feide_check_split_patterns(value: str) -> list[str]:
+    """Takes a comma separated list of regular expressions; returns the
+    entries with the spaces around them removed. A comma splits only
+    outside [...], {...} and (...) and when no backslash stands before it,
+    so vi[0-9]{2,4} stays one entry. The same rule is in feide_people.py and in
+    feide_registration.py."""
+    entries: list[str] = []
+    current = ""
+    depth = 0
+    in_class = False
+    position = 0
+    while position < len(value):
+        character = value[position]
+        if character == "\\":
+            current += value[position:position + 2]
+            position += 2
+            continue
+        if in_class:
+            if character == "]":
+                in_class = False
+        elif character == "[":
+            in_class = True
+            current += character
+            position += 1
+            # A ] right after [ or [^ is a literal one.
+            if value[position:position + 1] == "^":
+                current += "^"
+                position += 1
+            if value[position:position + 1] == "]":
+                current += "]"
+                position += 1
+            continue
+        elif character in "({":
+            depth += 1
+        elif character in ")}":
+            depth = max(0, depth - 1)
+        elif character == "," and depth == 0:
+            entries.append(current.strip())
+            current = ""
+            position += 1
+            continue
+        current += character
+        position += 1
+    entries.append(current.strip())
+    return entries
+
+
 def feide_check_is_person(attrs: Attrs, args: argparse.Namespace) -> bool:
     """Takes the decoded attributes; returns True when the account is a
-    person by --account-pattern. Without a pattern every account is."""
+    person by --account-pattern: the uid matches one entry of the list in
+    full. Without a pattern every account is."""
     uid = (attrs.get(args.uid_attr.lower()) or [""])[0]
-    return args.account_re is None or args.account_re.fullmatch(uid) is not None
+    return args.account_res is None or any(pattern.fullmatch(uid) is not None for pattern in args.account_res)
 
 
 def feide_check_filetime(value: str) -> Optional[datetime.datetime]:

@@ -394,6 +394,53 @@ def feide_registration_check_single_mail(value: str) -> Optional[str]:
     return None
 
 
+def feide_registration_split_patterns(value: str) -> list[str]:
+    """Takes a comma separated list of regular expressions; returns the
+    entries with the spaces around them removed. A comma splits only
+    outside [...], {...} and (...) and when no backslash stands before it,
+    so vi[0-9]{2,4} stays one entry. The same rule is in feide_people.py and in
+    feide_scanner.py."""
+    entries: list[str] = []
+    current = ""
+    depth = 0
+    in_class = False
+    position = 0
+    while position < len(value):
+        character = value[position]
+        if character == "\\":
+            current += value[position:position + 2]
+            position += 2
+            continue
+        if in_class:
+            if character == "]":
+                in_class = False
+        elif character == "[":
+            in_class = True
+            current += character
+            position += 1
+            # A ] right after [ or [^ is a literal one.
+            if value[position:position + 1] == "^":
+                current += "^"
+                position += 1
+            if value[position:position + 1] == "]":
+                current += "]"
+                position += 1
+            continue
+        elif character in "({":
+            depth += 1
+        elif character in ")}":
+            depth = max(0, depth - 1)
+        elif character == "," and depth == 0:
+            entries.append(current.strip())
+            current = ""
+            position += 1
+            continue
+        current += character
+        position += 1
+    entries.append(current.strip())
+    return entries
+
+
 def feide_registration_regex_braces(value: str) -> Optional[str]:
     """Takes a regular expression that compiles; returns a sentence when
     it holds a brace that is not a whole repeat count, None otherwise.
@@ -436,11 +483,17 @@ def feide_registration_regex_braces(value: str) -> Optional[str]:
 
 
 def feide_registration_check_regex(value: str) -> Optional[str]:
-    try:
-        re.compile(value)
-    except re.error as error:
-        return "This is not a valid regular expression: %s" % error
-    return feide_registration_regex_braces(value)
+    for pattern in feide_registration_split_patterns(value):
+        if not pattern:
+            return "There is an empty entry between the commas"
+        try:
+            re.compile(pattern)
+        except re.error as error:
+            return "This is not a valid regular expression: '%s': %s" % (pattern, error)
+        braces = feide_registration_regex_braces(pattern)
+        if braces is not None:
+            return "'%s': %s" % (pattern, braces)
+    return None
 
 
 def feide_registration_check_sshkey(value: str) -> Optional[str]:
@@ -508,7 +561,7 @@ def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) 
         Field("org_mail", "FEIDE contact addresses", "", True, "Where Sikt and FEIDE users can reach your organisation. Comma-separated list.", feide_registration_check_mail, empty="FEIDE contact addresses are required"),
         Field("contact_person", "Contact person", "", True, "Full name of the person who signs the registration documents for your organisation.", feide_registration_check_person, empty="A contact person is required"),
         Field("contact_email", "Contact email", "", True, "Email of the contact person who signs the documents.\nIt may be the same as a FEIDE contact address above.", feide_registration_check_single_mail, empty="A contact email is required"),
-        Field("account_pattern", "People account pattern", ".*", True, "Regular expression field, in case your organisation requires a pattern, such as \"foo1234bar\".\nThe default **.*** matches every account.", feide_registration_check_regex),
+        Field("account_pattern", "People account pattern", ".*", True, "Comma separated list of regular expressions, in case your organisation requires a pattern, such as \"foo[0-9]{4},13jane\".\nAn account is a person when its whole name matches one entry.\nThe default **.*** matches every account.", feide_registration_check_regex),
         Field("ldap_hostname", "Public name of the proxy", "feide." + domain if domain else "", True, "The name Sikt connects to on port 636. Sikt insists on LDAPS and does not accept StartTLS", feide_registration_check_hostname, lower=True),
         Field("acme_server", "ACME directory URL", "", False, "Optional. This is the address of the ACME service of your certificate authority.\nIf you have these three values, we can automate certificate generation for __feide-in-a-box__.", feide_registration_check_acme_url),
         Field("acme_eab_kid", "EAB key ID", "", False, "Optional. This is the key ID that your certificate authority gave you.\nIf you have these three values, we can automate certificate generation for __feide-in-a-box__.", feide_registration_check_eab),

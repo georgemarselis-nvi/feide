@@ -122,10 +122,11 @@
 #   --org-mail <addresses>     template only; FEIDE contact addresses
 #                              (ORG_MAIL), comma separated. Without it
 #                              orchestrator.sh stops at boot
-#   --account-pattern <regex>  template only; which account names are
-#                              people (FEIDE_PEOPLE_ACCOUNT_PATTERN), such
-#                              as ab[0-9]{4}. Without it orchestrator.sh
-#                              stops at boot
+#   --account-pattern <list>   template only; which account names are
+#                              people (FEIDE_PEOPLE_ACCOUNT_PATTERN), a
+#                              comma separated list of regular expressions
+#                              such as ab[0-9]{4},13jane. Without it
+#                              orchestrator.sh stops at boot
 #   --affiliation <list>       template only, optional; affiliations every
 #                              person gets, space separated; default
 #                              "member employee"
@@ -274,7 +275,7 @@ build_iso_usage() {
 	echo "  --org-name <name>          template only, optional; legal name of the organisation" >&2
 	echo "  --ad-ou-dn <dn>            template only, optional; the OU whose name is the acronym" >&2
 	echo "  --org-mail <addresses>     template only; FEIDE contact addresses, comma separated" >&2
-	echo "  --account-pattern <regex>  template only; which account names are people, such as ab[0-9]{4}" >&2
+	echo "  --account-pattern <list>   template only; which account names are people, a comma separated list of regular expressions such as ab[0-9]{4},13jane" >&2
 	echo "  --affiliation <list>       template only, optional; default \"member employee\"" >&2
 	echo "  --sikt-account <account>   template only, optional; default feide" >&2
 	echo "  --public-name <name>       template only, optional; public name of the proxy (default feide.<domain>)" >&2

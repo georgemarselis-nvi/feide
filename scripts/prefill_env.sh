@@ -36,7 +36,7 @@
 #   --org-name <name>          NAVN, the legal name
 #   --ad-ou-dn <dn>            AD_OU_DN, the OU whose name is the acronym
 #   --org-mail <addresses>     ORG_MAIL, comma separated
-#   --account-pattern <regex>  FEIDE_PEOPLE_ACCOUNT_PATTERN
+#   --account-pattern <list>   FEIDE_PEOPLE_ACCOUNT_PATTERN, comma separated
 #   --affiliation <list>       EDUPERSONAFFILIATION, space separated
 #   --sikt-account <account>   SIKT_ACCOUNT
 #   --public-name <name>       LDAP_HOSTNAME, the public name of the proxy,
@@ -78,7 +78,7 @@ prefill_env_usage() {
 	echo "  --org-name <name>          NAVN" >&2
 	echo "  --ad-ou-dn <dn>            AD_OU_DN" >&2
 	echo "  --org-mail <addresses>     ORG_MAIL, comma separated" >&2
-	echo "  --account-pattern <regex>  FEIDE_PEOPLE_ACCOUNT_PATTERN" >&2
+	echo "  --account-pattern <list>   FEIDE_PEOPLE_ACCOUNT_PATTERN, comma separated" >&2
 	echo "  --affiliation <list>       EDUPERSONAFFILIATION, space separated" >&2
 	echo "  --sikt-account <account>   SIKT_ACCOUNT" >&2
 	echo "  --public-name <name>       LDAP_HOSTNAME, the public name of the proxy" >&2

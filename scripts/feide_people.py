@@ -47,7 +47,9 @@
 # the real reason is logged on the FILTERED line.
 #
 # Only accounts whose sAMAccountName matches FEIDE_PEOPLE_ACCOUNT_PATTERN in
-# the env file (whole name, case ignored; for example ab[0-9]{4}) are people. Every
+# the env file are people. It is a comma separated list of regular
+# expressions; the whole name must match one of them, case ignored; for
+# example ab[0-9]{4},13jane. Every
 # other account (shared mailboxes, rooms, instruments, admin and service
 # accounts) is filtered: searches never return it, a base search on it
 # answers "no such object", a bind as it fails, and each time a FILTERED
@@ -377,6 +379,53 @@ def feide_people_parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def feide_people_split_patterns(value: str) -> list[str]:
+    """Takes a comma separated list of regular expressions; returns the
+    entries with the spaces around them removed. A comma splits only
+    outside [...], {...} and (...) and when no backslash stands before it,
+    so vi[0-9]{2,4} stays one entry. The same rule is in feide_registration.py and in
+    feide_scanner.py."""
+    entries: list[str] = []
+    current = ""
+    depth = 0
+    in_class = False
+    position = 0
+    while position < len(value):
+        character = value[position]
+        if character == "\\":
+            current += value[position:position + 2]
+            position += 2
+            continue
+        if in_class:
+            if character == "]":
+                in_class = False
+        elif character == "[":
+            in_class = True
+            current += character
+            position += 1
+            # A ] right after [ or [^ is a literal one.
+            if value[position:position + 1] == "^":
+                current += "^"
+                position += 1
+            if value[position:position + 1] == "]":
+                current += "]"
+                position += 1
+            continue
+        elif character in "({":
+            depth += 1
+        elif character in ")}":
+            depth = max(0, depth - 1)
+        elif character == "," and depth == 0:
+            entries.append(current.strip())
+            current = ""
+            position += 1
+            continue
+        current += character
+        position += 1
+    entries.append(current.strip())
+    return entries
+
+
 def feide_people_regex_braces(value: str) -> Optional[str]:
     """Takes a regular expression that compiles; returns a sentence when
     it holds a brace that is not a whole repeat count, None otherwise.
@@ -453,15 +502,20 @@ def feide_people_config() -> Config:
         except ldap.DECODING_ERROR:
             feide_people_log(name + " is not a valid DN: " + config[name])
             sys.exit(1)
-    try:
-        config["ACCOUNT_RE"] = re.compile(config["FEIDE_PEOPLE_ACCOUNT_PATTERN"], re.IGNORECASE)
-    except re.error as error:
-        feide_people_log("FEIDE_PEOPLE_ACCOUNT_PATTERN is not a valid regular expression: %s" % error)
-        sys.exit(1)
-    braces = feide_people_regex_braces(config["FEIDE_PEOPLE_ACCOUNT_PATTERN"])
-    if braces is not None:
-        feide_people_log("FEIDE_PEOPLE_ACCOUNT_PATTERN is not a finished regular expression: %s" % braces)
-        sys.exit(1)
+    config["ACCOUNT_RES"] = []
+    for pattern in feide_people_split_patterns(config["FEIDE_PEOPLE_ACCOUNT_PATTERN"]):
+        if not pattern:
+            feide_people_log("FEIDE_PEOPLE_ACCOUNT_PATTERN has an empty entry between its commas: " + config["FEIDE_PEOPLE_ACCOUNT_PATTERN"])
+            sys.exit(1)
+        try:
+            config["ACCOUNT_RES"].append(re.compile(pattern, re.IGNORECASE))
+        except re.error as error:
+            feide_people_log("FEIDE_PEOPLE_ACCOUNT_PATTERN is not a valid regular expression: entry '%s': %s" % (pattern, error))
+            sys.exit(1)
+        braces = feide_people_regex_braces(pattern)
+        if braces is not None:
+            feide_people_log("FEIDE_PEOPLE_ACCOUNT_PATTERN is not a finished regular expression: entry '%s': %s" % (pattern, braces))
+            sys.exit(1)
     threads = os.environ.get("SLAPD_THREADS", "")
     if not threads.isascii() or not threads.isdigit() or int(threads) < 1:
         feide_people_log("SLAPD_THREADS is not a whole number above zero: " + (threads or "not set"))
@@ -571,9 +625,9 @@ def feide_people_clean_account(text: str) -> Optional[str]:
 
 
 def feide_people_is_person(config: Config, account: str) -> bool:
-    """Takes an sAMAccountName; returns True when it matches the account
-    pattern in full."""
-    return config["ACCOUNT_RE"].fullmatch(account) is not None
+    """Takes an sAMAccountName; returns True when it matches one entry of
+    the account pattern list in full."""
+    return any(pattern.fullmatch(account) is not None for pattern in config["ACCOUNT_RES"])
 
 
 def feide_people_filetime(value: str) -> Optional[datetime.datetime]:
