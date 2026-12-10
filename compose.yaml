@@ -30,9 +30,21 @@ services:
     image: localhost/feide-in-a-box
     pull_policy: build
     container_name: feide
-    # The entrypoint loads the rate limit on 636 with nft, as root.
+    # Root in the container keeps four capabilities and loses the rest:
+    # NET_ADMIN for nft (the rate limit and the Sikt-only rule on 636),
+    # SETUID and SETGID for runuser (slapd as ldap, feide_people.py as
+    # feide-in-a-box) and KILL, so that runuser can pass the stop signal
+    # of `docker stop` on to slapd. No process can gain rights it did not
+    # start with.
+    cap_drop:
+      - ALL
     cap_add:
       - NET_ADMIN
+      - SETUID
+      - SETGID
+      - KILL
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "636:636"
     logging:

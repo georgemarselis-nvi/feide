@@ -33,10 +33,11 @@
 # at /etc/feide/ignore, owned by root; another organisation mounts its own
 # over it.
 #
-# compose.yaml adds NET_ADMIN: the entrypoint starts as root, loads the
-# rate limit on 636 (config/ratelimit.nft, at most 100 new connections a
-# second), starts feide_people.py as the feide-in-a-box user and then
-# runs slapd as the ldap user.
+# compose.yaml leaves root four capabilities, NET_ADMIN, SETUID, SETGID
+# and KILL: the entrypoint starts as root, loads the rate limit on 636
+# (config/ratelimit.nft, at most 100 new connections a second), starts
+# feide_people.py as the feide-in-a-box user and then runs slapd as the
+# ldap user.
 #
 # The entrypoint reads the env file, fills the slapd.conf template, prints the
 # settings it is running with, starts feide_people.py (which answers the

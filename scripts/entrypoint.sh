@@ -55,14 +55,22 @@
 # compose.yaml); it loads the rule that lets only the addresses in
 # FEIDE_PEOPLE_SIKT_ADDRESSES open a connection to 636, read from the
 # env file as text; it copies the machine keytab (/etc/krb5.keytab) and,
-# when it is mounted, the client key, both readable by root or ldap on
-# the host, to copies only feide-in-a-box can read; it starts
-# feide_people.py as feide-in-a-box; and it hands over to slapd as ldap.
+# when it is mounted, the client key, both owned by root on the host,
+# to copies only feide-in-a-box can read; it starts feide_people.py as
+# feide-in-a-box; and it hands over to slapd as ldap.
 # Root never reads the env file. The script runs itself again for each
 # step under the user of that step:
 #   --prepare  as ldap: fill slapd.conf and print the settings
+#   --keep     as feide-in-a-box: write a secret that root opened into
+#              /run/feide-in-a-box
 #   --people   as feide-in-a-box: run feide_people.py
 #   --slapd    as ldap: run slapd
+#
+# compose.yaml drops every capability of root except NET_ADMIN (nft),
+# SETUID and SETGID (runuser) and KILL (runuser passes the stop signal
+# on to slapd). Root can therefore read only the files it owns and
+# cannot write into /run/feide-in-a-box; that is why the copies are
+# written by feide-in-a-box in the --keep step.
 # Started as any other user, the script stops: it cannot split the users.
 #
 # The LDAPS key (/etc/pki/tls/private/feide.key) is not copied: slapd
@@ -316,10 +324,24 @@ sys.exit(0 if all(d[k] is True for k in keys) else 1)') && status=0 || status=$?
 
 # As root: takes what a file is, a mounted file and a destination;
 # copies the file to the destination owned by the feide-in-a-box user,
-# readable by nobody else.
+# readable by nobody else. Root opens the file and the feide-in-a-box
+# user writes the copy (--keep), so root needs no capability to write
+# into the directory of another user or to give a file away.
 entrypoint_copy_for_people() {
 	[[ -f "$2" ]] || entrypoint_fail "$1 $2 is not mounted"
-	/usr/bin/install -o "$ENTRYPOINT_PEOPLE_USER" -g "$ENTRYPOINT_PEOPLE_USER" -m 0400 "$2" "$3" || entrypoint_fail "could not copy $1 $2 to $3"
+	[[ -r "$2" ]] || entrypoint_fail "$1 $2 is not readable by root; on the host: chown root:root and chmod 0600 the file"
+	/usr/sbin/runuser -u "$ENTRYPOINT_PEOPLE_USER" -- "$ENTRYPOINT_SELF" --keep "$3" < "$2" || entrypoint_fail "could not copy $1 $2 to $3"
+}
+
+# As feide-in-a-box: takes a destination and writes what arrives on
+# standard input to it, mode 0400. Only the two copies of
+# entrypoint_root are accepted as destination.
+entrypoint_keep() {
+	[[ "$1" == "$ENTRYPOINT_KEYTAB" || "$1" == "$ENTRYPOINT_AD_CLIENT_KEY" ]] || entrypoint_fail "--keep does not write to $1"
+	umask 0377
+	# A copy from an earlier start is mode 0400 and cannot be written over.
+	/usr/bin/rm -f "$1" || entrypoint_fail "could not remove the old $1"
+	/usr/bin/cat > "$1" || entrypoint_fail "could not write $1"
 }
 
 # As root: loads the rate limit on 636. Fails when the rule cannot be
@@ -432,6 +454,10 @@ entrypoint_main() {
 			entrypoint_check_slapd_mounts
 			entrypoint_render
 			entrypoint_summary
+			;;
+		--keep)
+			entrypoint_require_user "$ENTRYPOINT_PEOPLE_USER"
+			entrypoint_keep "${2:-}"
 			;;
 		--people)
 			entrypoint_require_user "$ENTRYPOINT_PEOPLE_USER"

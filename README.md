@@ -193,7 +193,8 @@ The logs stay in the journal of the virtual machine. The certificate and key are
 placed on the virtual machine by hand and mounted into the container.
 
 Start the proxy with `docker compose up` in the repository. compose.yaml
-builds the image, adds NET_ADMIN, publishes 636, sets the journald log
+builds the image, drops every capability except NET_ADMIN, SETUID,
+SETGID and KILL, forbids new privileges, publishes 636, sets the journald log
 driver and mounts these files from the virtual machine, read-only. A file
 that is missing on the virtual machine stops the start.
 
