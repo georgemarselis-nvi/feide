@@ -170,11 +170,21 @@ EOF
 #   This eventually will run in Ansible
 ###################################################################################################
 #
-# SSHd: allow logins exclusively by openssh public key
-/usr/bin/sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/'      /etc/ssh/sshd_config    # disable password   auth
-/usr/bin/sed -i 's/^#*PubkeyAuthentication.*/PubkeyAuthentication yes/'         /etc/ssh/sshd_config    # enable  public key auth
-/usr/bin/sed -i 's/^#*AuthenticationMethods.*/AuthenticationMethods publickey/' /etc/ssh/sshd_config    # enable  public key auth only
-/usr/bin/sed -i 's/^#*GSSAPIAuthentication.*/GSSAPIAuthentication no/'          /etc/ssh/sshd_config    # disable kerberos   auth
+# SSHd: allow logins exclusively by openssh public key.
+# sshd keeps the first value it reads for a keyword. /etc/ssh/sshd_config
+# includes /etc/ssh/sshd_config.d/*.conf at its top, and 50-redhat.conf
+# there sets GSSAPIAuthentication yes, so a line further down in
+# sshd_config comes too late. This file sorts before 50-redhat.conf and
+# is read first. Without it an Active Directory account with the name of
+# a local user could log in with a Kerberos ticket. Check the result on
+# the installed host with: sshd -T
+/usr/bin/cat > /etc/ssh/sshd_config.d/00-feide.conf << 'EOF'
+PasswordAuthentication no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+GSSAPIAuthentication no
+EOF
+/usr/bin/chmod 0600 /etc/ssh/sshd_config.d/00-feide.conf
 
 #
 # Docker CE: not in AlmaLinux, comes from download.docker.com
