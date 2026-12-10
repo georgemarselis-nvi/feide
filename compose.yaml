@@ -30,19 +30,18 @@ services:
     image: localhost/feide-in-a-box
     pull_policy: build
     container_name: feide
-    # Root in the container keeps four capabilities and loses the rest:
+    # Root in the container keeps three capabilities and loses the rest:
     # NET_ADMIN for nft (the rate limit and the Sikt-only rule on 636),
     # SETUID and SETGID for runuser (slapd as ldap, feide_people.py as
-    # feide-in-a-box) and KILL, so that runuser can pass the stop signal
-    # of `docker stop` on to slapd. No process can gain rights it did not
-    # start with.
+    # feide-in-a-box). No process can gain rights it did not start with.
+    # `docker stop` ends the container after the 10 seconds Docker waits;
+    # nothing is lost, since no process keeps state on disk.
     cap_drop:
       - ALL
     cap_add:
       - NET_ADMIN
       - SETUID
       - SETGID
-      - KILL
     security_opt:
       - no-new-privileges:true
     ports:

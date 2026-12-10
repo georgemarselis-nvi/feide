@@ -67,10 +67,9 @@
 #   --slapd    as ldap: run slapd
 #
 # compose.yaml drops every capability of root except NET_ADMIN (nft),
-# SETUID and SETGID (runuser) and KILL (runuser passes the stop signal
-# on to slapd). Root can therefore read only the files it owns and
-# cannot write into /run/feide-in-a-box; that is why the copies are
-# written by feide-in-a-box in the --keep step.
+# SETUID and SETGID (runuser). Root can therefore read only the files it
+# owns and cannot write into /run/feide-in-a-box; that is why the copies
+# are written by feide-in-a-box in the --keep step.
 # Started as any other user, the script stops: it cannot split the users.
 #
 # The LDAPS key (/etc/pki/tls/private/feide.key) is not copied: slapd
