@@ -164,6 +164,11 @@
 #                              line is the HMAC key, in place of
 #                              --acme-eab-hmac-key, so the key is on no
 #                              command line
+#   --two-factor <on|off>      template only, optional; off makes the
+#                              proxy send no two-factor attributes, so
+#                              FEIDE asks nobody for a second factor
+#                              (TWO_FACTOR='false' on the host). Default
+#                              on
 #   --allow-weak-dc-key        template only, optional; the host gets
 #                              AD_ALLOW_WEAK_KEY='true': the proxy accepts
 #                              a domain controller certificate with a
@@ -284,6 +289,7 @@ build_iso_usage() {
 	echo "  --acme-eab-kid <id>        template only, optional; External Account Binding key ID" >&2
 	echo "  --acme-eab-hmac-key <key>  template only, optional; External Account Binding HMAC key (plain text in the ISO)" >&2
 	echo "  --acme-eab-hmac-key-file <file>  template only, optional; file holding the HMAC key, in place of --acme-eab-hmac-key" >&2
+	echo "  --two-factor <on|off>      template only, optional; off: FEIDE asks nobody for a second factor (default on)" >&2
 	echo "  --allow-weak-dc-key        template only, optional; AD_ALLOW_WEAK_KEY='true', a domain controller key under 2048 bits is accepted" >&2
 	echo "  --debug                    template only, optional; DISABLE_SIKT_ADDRESS_CHECKING='true' and a throwaway AD CA" >&2
 	echo "  --add-rc4                  optional; lets Kerberos use RC4 for a join user with no AES keys in AD" >&2
@@ -720,7 +726,7 @@ build_iso_fill_kickstart() {
 	keyfiles=("$@")
 	if ! build_iso_is_template "$kickstart"; then
 		if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_DEBUG$BUILD_ISO_WEAK_KEY$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
-			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --smtp-host, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file, --allow-weak-dc-key and --debug are for templates only"
+			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --smtp-host, --two-factor, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file, --allow-weak-dc-key and --debug are for templates only"
 			return 1
 		fi
 		echo "$kickstart"
@@ -750,6 +756,15 @@ build_iso_fill_kickstart() {
 		fi
 		if [[ "${BUILD_ISO_PREFILL[index]}" == --smtp-host ]]; then
 			build_iso_check_smtp_host "${BUILD_ISO_PREFILL[index + 1]}" || return 1
+		fi
+		if [[ "${BUILD_ISO_PREFILL[index]}" == --two-factor ]]; then
+			if [[ "${BUILD_ISO_PREFILL[index + 1]}" != on && "${BUILD_ISO_PREFILL[index + 1]}" != off ]]; then
+				build_iso_log "--two-factor must be on or off, got '${BUILD_ISO_PREFILL[index + 1]}'"
+				return 1
+			fi
+			if [[ "${BUILD_ISO_PREFILL[index + 1]}" == off ]]; then
+				build_iso_log "WARNING: --two-factor off: FEIDE asks nobody at this organisation for a second factor; set TWO_FACTOR to true in /etc/feide/env to turn it on"
+			fi
 		fi
 	done
 	IFS=, read -r -a servers <<< "$nameservers"
@@ -979,7 +994,7 @@ build_iso_main() {
 	keyfiles=()
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
-			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
+			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--two-factor|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
 				if [[ $# -lt 2 ]]; then
 					build_iso_log "$1 needs a value"
 					build_iso_usage
@@ -1000,7 +1015,7 @@ build_iso_main() {
 					--ntp-server) ntpservers="${ntpservers:+$ntpservers,}$2" ;;
 					--repo) repo="$2" ;;
 					--sshkey) keyfiles+=("$2") ;;
-					--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host) BUILD_ISO_PREFILL+=("$1" "$2") ;;
+					--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--two-factor) BUILD_ISO_PREFILL+=("$1" "$2") ;;
 					--acme-server) BUILD_ISO_ACME_SERVER="$2" ;;
 					--acme-eab-kid) BUILD_ISO_ACME_EAB_KID="$2" ;;
 					--acme-eab-hmac-key) BUILD_ISO_ACME_EAB_HMAC_KEY="$2" ;;
@@ -1022,7 +1037,7 @@ build_iso_main() {
 			--ntp-server=*) ntpservers="${ntpservers:+$ntpservers,}${1#*=}"; shift ;;
 			--repo=*) repo="${1#*=}"; shift ;;
 			--sshkey=*) keyfiles+=("${1#*=}"); shift ;;
-			--organization=*|--org-name=*|--ad-ou-dn=*|--org-mail=*|--account-pattern=*|--affiliation=*|--sikt-account=*|--public-name=*|--smtp-host=*) BUILD_ISO_PREFILL+=("${1%%=*}" "${1#*=}"); shift ;;
+			--organization=*|--org-name=*|--ad-ou-dn=*|--org-mail=*|--account-pattern=*|--affiliation=*|--sikt-account=*|--public-name=*|--smtp-host=*|--two-factor=*) BUILD_ISO_PREFILL+=("${1%%=*}" "${1#*=}"); shift ;;
 			--acme-server=*) BUILD_ISO_ACME_SERVER="${1#*=}"; shift ;;
 			--acme-eab-kid=*) BUILD_ISO_ACME_EAB_KID="${1#*=}"; shift ;;
 			--acme-eab-hmac-key=*) BUILD_ISO_ACME_EAB_HMAC_KEY="${1#*=}"; shift ;;

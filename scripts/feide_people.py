@@ -231,10 +231,11 @@
 #                            service, "urn:mace:feide.no:spid:all
 #                            urn:mace:feide.no:auth:level:fad08:3"
 #
-# Two-factor is on by default. Started with --disable-two-factor, the
+# Two-factor is on by default. Started with --two-factor off, the
 # program sends neither norEduPersonAuthnMethod nor
-# norEduPersonServiceAuthnLevel, so FEIDE asks for no second factor;
-# --enable-two-factor turns it back on.
+# norEduPersonServiceAuthnLevel, so FEIDE asks for no second factor, and
+# one ALARM line is logged at start; --two-factor on is the default. The
+# entrypoint passes the option from TWO_FACTOR in the env file.
 #
 # Not returned: userPassword (never), norEduPersonNIN (the organisation may
 # not hold it).
@@ -390,14 +391,13 @@ def feide_people_log(message: str) -> None:
 
 def feide_people_parse_args(argv: list[str]) -> argparse.Namespace:
     """Takes the command line arguments; returns them parsed. The only
-    choice is --enable-two-factor or --disable-two-factor, enabled by
-    default; the result is in two_factor."""
+    choice is --two-factor on or --two-factor off, on by default; the
+    result is in two_factor, True or False."""
     parser = argparse.ArgumentParser(description="Answer the back-sock requests of slapd for ou=people from Active Directory.")
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--enable-two-factor", dest="two_factor", action="store_true", help="send the SMS two-factor method and require two-factor on every service (default)")
-    group.add_argument("--disable-two-factor", dest="two_factor", action="store_false", help="send no two-factor attributes, so FEIDE asks for no second factor")
-    parser.set_defaults(two_factor=True)
-    return parser.parse_args(argv)
+    parser.add_argument("--two-factor", dest="two_factor", choices=("on", "off"), default="on", help="on (default): send the SMS two-factor method and require two-factor on every service; off: send no two-factor attributes, so FEIDE asks for no second factor")
+    args = parser.parse_args(argv)
+    args.two_factor = args.two_factor == "on"
+    return args
 
 
 def feide_people_split_patterns(value: str) -> list[str]:
@@ -1740,7 +1740,11 @@ def feide_people_main() -> None:
     server.config = config
     signal.signal(signal.SIGTERM, feide_people_stop)
     signal.signal(signal.SIGINT, feide_people_stop)
-    feide_people_log("listening on " + path + " for " + config["PEOPLE_DN"] + ", two-factor " + ("on" if config["TWO_FACTOR"] else "off"))
+    feide_people_log("listening on " + path + " for " + config["PEOPLE_DN"])
+    if config["TWO_FACTOR"]:
+        feide_people_log("Two-factor authentication enabled.")
+    else:
+        feide_people_log("ALARM Two-factor authentication disabled: FEIDE asks nobody for a second factor; start with --two-factor on (TWO_FACTOR='true' in the env file) to turn it on")
     try:
         server.serve_forever()
     finally:

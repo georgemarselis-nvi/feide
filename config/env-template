@@ -74,6 +74,12 @@ AD_CLIENT_ACCOUNT=''
 # every start while it is true. Default false. Set it back to false when
 # the domain controller has a new certificate.
 AD_ALLOW_WEAK_KEY='false'
+# Set by hand, or by build_iso.sh --two-factor: true makes
+# feide_people.py send the two-factor attributes, so FEIDE asks every
+# person for a code by text message at every service. false sends none,
+# so FEIDE asks nobody for a second factor; an ALARM line is logged at
+# every start while it is false. Default true.
+TWO_FACTOR='true'
 
 # People
 

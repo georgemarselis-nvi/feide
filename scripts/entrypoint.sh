@@ -174,6 +174,10 @@ entrypoint_derive() {
 	# true makes feide_people.py accept a domain controller certificate
 	# with a key under 2048 bits; false when the env file does not set it.
 	export AD_ALLOW_WEAK_KEY="${AD_ALLOW_WEAK_KEY:-false}"
+	# true makes feide_people.py send the two-factor attributes; true
+	# when the env file does not set it.
+	TWO_FACTOR="${TWO_FACTOR:-true}"
+	[[ "$TWO_FACTOR" == true || "$TWO_FACTOR" == false ]] || entrypoint_fail "TWO_FACTOR in $ENTRYPOINT_ENV_FILE is neither true nor false: $TWO_FACTOR"
 	export AD_BIND_METHOD AD_TLS
 	if [[ "$AD_BIND_METHOD" == certificate ]]; then
 		export FEIDE_PEOPLE_AD_CLIENT_CERT="$ENTRYPOINT_AD_CLIENT_CERT"
@@ -247,6 +251,7 @@ entrypoint_summary() {
 	entrypoint_show LDAP_HOSTNAME "$LDAP_HOSTNAME"
 	entrypoint_show DISABLE_SIKT_ADDRESS_CHECKING "$DISABLE_SIKT_ADDRESS_CHECKING"
 	entrypoint_show AD_ALLOW_WEAK_KEY "$AD_ALLOW_WEAK_KEY"
+	entrypoint_show TWO_FACTOR "$TWO_FACTOR"
 	if [[ -n "${SIKT_TEST_URL:-}" ]]; then
 		entrypoint_show SIKT_TEST_URL "$SIKT_TEST_URL"
 		entrypoint_show SIKT_TEST_ACCOUNT "${SIKT_TEST_ACCOUNT:-feide}"
@@ -464,7 +469,10 @@ entrypoint_main() {
 			entrypoint_derive
 			entrypoint_check_people_mounts
 			export KRB5CCNAME="$ENTRYPOINT_PEOPLE_CCACHE"
-			exec /usr/bin/python3.14 "$ENTRYPOINT_PEOPLE"
+			if [[ "$TWO_FACTOR" == true ]]; then
+				exec /usr/bin/python3.14 "$ENTRYPOINT_PEOPLE" --two-factor on
+			fi
+			exec /usr/bin/python3.14 "$ENTRYPOINT_PEOPLE" --two-factor off
 			;;
 		--slapd)
 			entrypoint_require_user "$ENTRYPOINT_SLAPD_USER"

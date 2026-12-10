@@ -45,6 +45,9 @@
 #                              organisation, as host or host:port; the
 #                              port is 25 when it is left out. Nothing
 #                              reads SMTP_HOST yet
+#   --two-factor <on|off>      TWO_FACTOR: on is written as 'true', off as
+#                              'false'. Without the option it is written
+#                              as 'true'
 #   --allow-weak-dc-key        AD_ALLOW_WEAK_KEY='true': the proxy accepts
 #                              a domain controller certificate with a
 #                              key under 2048 bits. Without the option it
@@ -83,6 +86,7 @@ prefill_env_usage() {
 	echo "  --sikt-account <account>   SIKT_ACCOUNT" >&2
 	echo "  --public-name <name>       LDAP_HOSTNAME, the public name of the proxy" >&2
 	echo "  --smtp-host <host[:port]>  SMTP_HOST, the mail relay, as host or host:port" >&2
+	echo "  --two-factor <on|off>      TWO_FACTOR, 'true' for on and 'false' for off (default on)" >&2
 	echo "  --allow-weak-dc-key        AD_ALLOW_WEAK_KEY='true' (default 'false')" >&2
 	echo "  --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true' (default 'false')" >&2
 	echo "  -h, --help                 print this and exit" >&2
@@ -107,6 +111,7 @@ prefill_env_name() {
 		--sikt-account) echo SIKT_ACCOUNT ;;
 		--public-name) echo LDAP_HOSTNAME ;;
 		--smtp-host) echo SMTP_HOST ;;
+		--two-factor) echo TWO_FACTOR ;;
 		*) return 1 ;;
 	esac
 }
@@ -139,6 +144,12 @@ prefill_env_check() {
 			# feide_scanner.py.
 			if [[ ! "$2" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}))?$ ]] || { [[ -n "${BASH_REMATCH[5]}" ]] && (( 10#${BASH_REMATCH[5]} < 1 || 10#${BASH_REMATCH[5]} > 65535 )); }; then
 				prefill_env_log "--smtp-host must be host or host:port in lower case with a port from 1 to 65535, such as smtp.example.no:587, got '$2'"
+				return 1
+			fi
+			;;
+		TWO_FACTOR)
+			if [[ "$2" != on && "$2" != off ]]; then
+				prefill_env_log "--two-factor must be on or off, got '$2'"
 				return 1
 			fi
 			;;
@@ -198,12 +209,20 @@ prefill_env_main() {
 		prefill_env_check "${names[$i]}" "${values[$i]}" || exit 1
 	done
 	orchestrator_load_env
+	# The env file holds TWO_FACTOR as true or false; the option takes
+	# on or off. Without the option it is on.
+	two_factor=true
 	for i in "${!names[@]}"; do
+		if [[ "${names[$i]}" == TWO_FACTOR ]]; then
+			[[ "${values[$i]}" == on ]] && two_factor=true || two_factor=false
+			continue
+		fi
 		orchestrator_set "${names[$i]}" "${values[$i]}" || exit 1
 	done
 	orchestrator_set DISABLE_SIKT_ADDRESS_CHECKING "$debug" || exit 1
 	orchestrator_set AD_ALLOW_WEAK_KEY "$weak_key" || exit 1
-	prefill_env_log "wrote ${#names[@]} values, DISABLE_SIKT_ADDRESS_CHECKING='$debug' and AD_ALLOW_WEAK_KEY='$weak_key' to $ORCHESTRATOR_ENV_FILE"
+	orchestrator_set TWO_FACTOR "$two_factor" || exit 1
+	prefill_env_log "wrote ${#names[@]} values, DISABLE_SIKT_ADDRESS_CHECKING='$debug', AD_ALLOW_WEAK_KEY='$weak_key' and TWO_FACTOR='$two_factor' to $ORCHESTRATOR_ENV_FILE"
 }
 
 # Run main only when executed, not when sourced.

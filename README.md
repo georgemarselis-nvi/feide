@@ -170,7 +170,8 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
 ### Implementation
 
 - The public certificates of NVI come from TrustZone over ACME, issued by GlobalSign.
-- Two-factor authentication is mandatory.
+- Two-factor authentication is on by default. `build_iso.sh --two-factor off`, or
+  TWO_FACTOR='false' in the env file, turns it off.
 - Some attributes have no source in Active Directory. eduPersonAffiliation is one:
   every NVI employee carries the same two values, member and employee, so nothing
   per user needs storing. Values like this are set in the env file and

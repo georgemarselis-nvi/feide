@@ -599,6 +599,7 @@ def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) 
         Field("sikt_account", "Sikt account in AD", "feide", True, "Please insert the Sikt account you use in AD.", feide_registration_check_account, fixed=True),
         Field("add_rc4", "AD requires weak RC4 keys to join", "no", True, "Some sites give the join user only RC4 keys in Active Directory.\nAlmaLinux 9 considers those keys weak and refuses them by default.\nIf you cannot join, switch this to **yes**. The installer will allow RC4 temporarily.\nFor a permanent fix, ask your Active Directory administrators to give the join user AES keys.", feide_registration_check_yes_no, "toggle", fixed=True),
         Field("ad_allow_weak_key", "AD domain controller has a weak key", "no", True, "Some domain controllers have a certificate with a key under 2048 bits.\nAlmaLinux 9 considers such a key weak and feide-in-a-box refuses the domain controller.\nIf the log says \"EE certificate key too weak\", switch this to **yes**.\nFor a permanent fix, ask your Active Directory administrators for a new certificate on the domain controller.", feide_registration_check_yes_no, "toggle", fixed=True),
+        Field("two_factor", "Two-factor authentication", "yes", True, "With **yes**, FEIDE asks every person for a code by text message at every service.\nThe code goes to the mobile number in Active Directory.\nWith **no**, FEIDE asks nobody at your organisation for a second factor.", feide_registration_check_yes_no, "toggle", fixed=True),
         Field("release", "AlmaLinux release", feide_registration_discover_release(), True, "Currently we are supporting AlmaLinux 9.%d, minimum." % FEIDE_REGISTRATION_MINIMUM_MINOR, feide_registration_check_release, fixed=True),
         Field("repo", "Repository", FEIDE_REGISTRATION_DEFAULT_REPO, True, "The repository the host clones __feide-in-a-box__ from, as an https URL.\nChange it only when you install from your own copy. Press ENTER to change it.", feide_registration_check_repo, default=FEIDE_REGISTRATION_DEFAULT_REPO),
         Field("debug", "Debug build", "no", True, "Enter changes value. Setting this to yes:\n- enables feide-in-a-box to answer an LDAP/LDAPS request from any IP address.\n- creates a throw-away certificate for testing purposes\n- starts without the feide account in Active Directory", feide_registration_check_yes_no, "toggle", "NEVER ENABLE DEBUGGING IN PRODUCTION", fixed=True),
@@ -780,6 +781,8 @@ def feide_registration_build_command(values: Dict[str, str]) -> str:
         args += ["--sikt-account", values["sikt_account"]]
     if values.get("smtp_host"):
         args += ["--smtp-host", values["smtp_host"]]
+    if values.get("two_factor", "yes") == "no":
+        args += ["--two-factor", "off"]
     if values.get("ad_allow_weak_key") == "yes":
         args.append("--allow-weak-dc-key")
     if values["debug"] == "yes":
