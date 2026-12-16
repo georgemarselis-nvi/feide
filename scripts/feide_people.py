@@ -124,9 +124,11 @@
 # full. The program stops when SLAPD_THREADS is not set or is not a whole
 # number above zero.
 #
-# Users: the program runs as its own user (feide-in-a-box in the image),
-# which alone can read the keytab or the client key. slapd runs as
-# another user and cannot. The socket is mode 0660 and belongs to the
+# Users: the program runs as its own user (feide-in-a-box in the image).
+# With the keytab method it cannot read the keytab: gssproxy on the
+# host reads it and does the Kerberos work for this user alone. With the
+# certificate method this user alone can read the client key. slapd runs
+# as another user and gets neither. The socket is mode 0660 and belongs to the
 # group of this program; slapd is a member of that group, and that is
 # all it shares with this program.
 #

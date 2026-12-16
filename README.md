@@ -205,15 +205,47 @@ that is missing on the virtual machine stops the start.
   missing. config/env-template lists every setting with a comment: copy it
   to /etc/feide/env, set the values marked "set by hand" and run
   orchestrator.sh for the rest.
-- /etc/krb5.keytab: the machine keytab from join_domain.sh, used for the
-  Kerberos bind to Active Directory when AD_BIND_METHOD in the env file is
-  keytab, the default.
+- /var/lib/gssproxy/feide: the directory with the socket of gssproxy,
+  used for the Kerberos bind to Active Directory when AD_BIND_METHOD in
+  the env file is keytab, the default. gssproxy runs on the virtual
+  machine and reads the machine keytab from join_domain.sh
+  (/etc/krb5.keytab) there. The keytab is not mounted: feide_people.py
+  asks gssproxy for the Kerberos work through the socket, and nothing in
+  the container can read the keytab. The kickstart installs gssproxy and
+  its configuration and creates the feide-in-a-box user (user ID 636, the
+  same as in the image). By hand, in the repository:
+
+  ```
+  groupadd -r -g 636 feide-in-a-box
+  ```
+
+  ```
+  useradd -r -u 636 -g 636 -d / -s /sbin/nologin -c "FEIDE-in-a-box proxy" feide-in-a-box
+  ```
+
+  ```
+  dnf install -y gssproxy
+  ```
+
+  ```
+  install -o root -g root -m 0644 config/gssproxy.conf /etc/gssproxy/80-feide.conf
+  ```
+
+  ```
+  mkdir -p /var/lib/gssproxy/feide
+  ```
+
+  ```
+  systemctl enable --now gssproxy.service
+  ```
 - /etc/pki/tls/certs/ad-client.crt and /etc/pki/tls/private/ad-client.key:
   instead of the keytab, when AD_BIND_METHOD is certificate. The Active
   Directory certificate authority issues the certificate, with the Client
   Authentication usage, for the account in AD_CLIENT_ACCOUNT; this is for
   organisations that do not join the virtual machine to the domain. The key
-  is ldap:ldap, mode 0400, on the virtual machine. The proxy connects with
+  is feide-in-a-box:feide-in-a-box, mode 0400, on the virtual machine:
+  feide_people.py runs as that user in the container and reads the key. The
+  proxy connects with
   LDAPS on 636 first and checks with WhoAmI that Active Directory mapped the
   certificate to AD_CLIENT_ACCOUNT. When that fails, it logs an ALARM line
   and connects to 389 with StartTLS and SASL EXTERNAL, so the firewall must
@@ -228,7 +260,7 @@ that is missing on the virtual machine stops the start.
 - /dev/log: the syslog socket of the virtual machine, which slapd logs to.
 
 compose.yaml covers AD_BIND_METHOD=keytab. With certificate, the client
-certificate and key replace the keytab line in compose.yaml.
+certificate and key replace the gssproxy line in compose.yaml.
 
 The ignore file is built into the image at /etc/feide/ignore from
 config/ignore, which holds the rules of NVI. One rule per line,

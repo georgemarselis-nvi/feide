@@ -23,7 +23,8 @@
 # mounts what the container needs from the host at run time, read-only:
 #
 #   /etc/feide/env                   filled by scripts/orchestrator.sh on the host
-#   /etc/krb5.keytab                 machine keytab from scripts/join_domain.sh
+#   /var/lib/gssproxy/feide          directory with the socket of the gssproxy
+#                                    of the host (config/gssproxy.conf)
 #   /etc/pki/tls/certs/feide.crt     LDAPS certificate with its chain
 #   /etc/pki/tls/private/feide.key   its key
 #   /etc/pki/tls/certs/ad-ca.crt     CA of the Active Directory LDAPS certificate
@@ -68,7 +69,7 @@ LABEL org.opencontainers.image.source="https://github.com/georgemarselis-nvi/fei
 LABEL org.opencontainers.image.licenses="GPL-3.0-or-later"
 
 RUN /usr/bin/dnf install -y epel-release
-RUN /usr/bin/dnf install -y openldap-servers openldap-clients cyrus-sasl-gssapi krb5-workstation gnutls-utils gettext python3.14 nftables util-linux && /usr/bin/dnf clean all
+RUN /usr/bin/dnf install -y openldap-servers openldap-clients cyrus-sasl-gssapi krb5-workstation gssproxy gnutls-utils gettext python3.14 nftables util-linux && /usr/bin/dnf clean all
 
 # python-ldap and its pyasn1 dependencies, compiled for Python 3.14 in the
 # first stage.
@@ -76,12 +77,16 @@ COPY --from=python-ldap /opt/python-ldap /usr/lib64/python3.14/site-packages/
 
 # Kerberos: feide_people.py runs as the feide-in-a-box user and binds to
 # Active Directory over SASL GSSAPI as the machine account. The keytab of
-# the host is mounted at /etc/krb5.keytab; the entrypoint, as root, copies
-# it here for the feide-in-a-box user alone, so slapd (ldap) cannot read
-# it. With a client keytab set, libkrb5 fetches its own ticket from the
-# keytab and renews it; no kinit. The entrypoint sets KRB5CCNAME for
-# feide_people.py, so the ticket is kept in the memory of that process.
-ENV KRB5_CLIENT_KTNAME=/run/feide-in-a-box/krb5.keytab
+# the host is not in the container. gssproxy runs on the host
+# (config/gssproxy.conf), reads the keytab there, fetches the ticket and
+# renews it (no kinit), and does the Kerberos work for the user number
+# of feide-in-a-box alone. compose.yaml mounts the directory of its
+# socket at /run/feide-gssproxy. The entrypoint sets GSS_USE_PROXY=yes
+# and GSSPROXY_SOCKET for feide_people.py, which sends its Kerberos calls
+# through that socket. The gssproxy package is installed here for the
+# library that does the sending; gssproxy itself does not run in the
+# container.
+RUN /usr/bin/mkdir -p /run/feide-gssproxy
 
 # slapd worker threads. The entrypoint writes this value into the threads
 # line of slapd.conf. Each request to back-sock holds one worker thread
@@ -123,12 +128,15 @@ RUN /usr/bin/rm -rf /etc/openldap/slapd.d
 RUN /usr/bin/mkdir -p /etc/feide /run/openldap
 RUN /usr/bin/chown -R ldap:ldap /etc/openldap /run/openldap
 # Two users: slapd runs as ldap and holds the LDAPS key; feide_people.py
-# runs as feide-in-a-box and holds the keytab. /run/feide-in-a-box holds
-# the keytab copy and the socket. ldap joins the feide-in-a-box group for
-# the socket alone: the keytab copy is mode 0400 and the directory gives
-# the group no write.
-RUN /usr/sbin/groupadd -r feide-in-a-box
-RUN /usr/sbin/useradd -r -g feide-in-a-box -d /run/feide-in-a-box -s /sbin/nologin -c "FEIDE-in-a-box proxy" feide-in-a-box
+# runs as feide-in-a-box and is the only user gssproxy serves. The
+# gssproxy of the host knows that user by its number alone, so the
+# number is fixed: 636, the same in config/gssproxy.conf (euid).
+# With the certificate method feide_people.py reads the client key
+# straight from the mount, which on the host belongs to the same number.
+# /run/feide-in-a-box holds the socket. ldap joins the feide-in-a-box
+# group for the socket alone: the directory gives the group no write.
+RUN /usr/sbin/groupadd -r -g 636 feide-in-a-box
+RUN /usr/sbin/useradd -r -u 636 -g feide-in-a-box -d /run/feide-in-a-box -s /sbin/nologin -c "FEIDE-in-a-box proxy" feide-in-a-box
 RUN /usr/sbin/usermod -aG feide-in-a-box ldap
 RUN /usr/bin/mkdir -p /run/feide-in-a-box
 RUN /usr/bin/chown feide-in-a-box:feide-in-a-box /run/feide-in-a-box

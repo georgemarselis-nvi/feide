@@ -29,12 +29,14 @@
 # only.
 #
 # Nothing here is interactive and nothing here writes a secret: the
-# keytab or the client certificate, the certificate and the key are
-# mounted in by the host.
+# socket of gssproxy or the client certificate, the certificate and the
+# key are mounted in by the host.
 #
 # AD_BIND_METHOD in the env file chooses how feide_people.py
-# authenticates to Active Directory: keytab (the default) needs the
-# machine keytab of a host joined to the domain; certificate needs a
+# authenticates to Active Directory: keytab (the default) needs a host
+# joined to the domain that runs gssproxy with config/gssproxy.conf;
+# the machine keytab stays on the host and is not in the container.
+# certificate needs a
 # client certificate (/etc/pki/tls/certs/ad-client.crt) and its key
 # (/etc/pki/tls/private/ad-client.key), issued by the Active Directory
 # certificate authority for the account in AD_CLIENT_ACCOUNT.
@@ -43,38 +45,43 @@
 # of the other:
 #   ldap            slapd. Faces the network and is the only one that
 #                   can read the LDAPS key.
-#   feide-in-a-box  feide_people.py. The only one that can read the
-#                   machine keytab, or the client key of the certificate
+#   feide-in-a-box  feide_people.py, user ID 636. The only one
+#                   gssproxy does the Kerberos work for, and the only
+#                   one that can read the client key of the certificate
 #                   method.
 # They meet at the Unix socket, which belongs to feide-in-a-box, mode
 # 0660; the ldap user is a member of the feide-in-a-box group, and that
 # membership gives it the socket and nothing else.
 #
-# The container starts as root, and root does five things: it loads the
+# The container starts as root, and root does four things: it loads the
 # rate limit on 636 (ratelimit.nft, which needs NET_ADMIN, added in
 # compose.yaml); it loads the rule that lets only the addresses in
 # FEIDE_PEOPLE_SIKT_ADDRESSES open a connection to 636, read from the
-# env file as text; it copies the machine keytab (/etc/krb5.keytab) and,
-# when it is mounted, the client key, both owned by root on the host,
-# to copies only feide-in-a-box can read; it starts feide_people.py as
-# feide-in-a-box; and it hands over to slapd as ldap.
+# env file as text; it starts feide_people.py as feide-in-a-box; and it
+# hands over to slapd as ldap. Root handles no secret.
+#
+# The machine keytab is not in the container. gssproxy runs on the host,
+# reads /etc/krb5.keytab there and does the Kerberos work for the user
+# number of feide-in-a-box alone, 636 (config/gssproxy.conf). compose.yaml
+# mounts the directory of its socket, and feide_people.py sends its
+# Kerberos calls through that socket (GSS_USE_PROXY, GSSPROXY_SOCKET).
 # Root never reads the env file. The script runs itself again for each
 # step under the user of that step:
 #   --prepare  as ldap: fill slapd.conf and print the settings
-#   --keep     as feide-in-a-box: write a secret that root opened into
-#              /run/feide-in-a-box
 #   --people   as feide-in-a-box: run feide_people.py
 #   --slapd    as ldap: run slapd
 #
 # compose.yaml drops every capability of root except NET_ADMIN (nft),
-# SETUID and SETGID (runuser). Root can therefore read only the files it
-# owns and cannot write into /run/feide-in-a-box; that is why the copies
-# are written by feide-in-a-box in the --keep step.
+# SETUID and SETGID (runuser).
 # Started as any other user, the script stops: it cannot split the users.
 #
-# The LDAPS key (/etc/pki/tls/private/feide.key) is not copied: slapd
-# reads it straight from the mount, so on the host it is ldap:ldap,
-# mode 0400; the kickstart of the host sets that.
+# No key is copied. slapd reads the LDAPS key
+# (/etc/pki/tls/private/feide.key) straight from the mount, so on the
+# host it is ldap:ldap, mode 0400; the kickstart of the host sets that.
+# feide_people.py reads the client key of the certificate method
+# (/etc/pki/tls/private/ad-client.key) the same way, so on the host it
+# is feide-in-a-box:feide-in-a-box, mode 0400. The host has both users
+# with the numbers of the image: ldap 55, feide-in-a-box 636.
 #
 # slapd logs through syslog to /dev/log of the host (mounted in
 # compose.yaml), and compose.yaml sets the journald log driver for the
@@ -100,26 +107,28 @@
 set -eu
 
 ENTRYPOINT_ENV_FILE="${ENTRYPOINT_ENV_FILE:-/etc/feide/env}"
-ENTRYPOINT_KEYTAB_MOUNT=/etc/krb5.keytab
-ENTRYPOINT_KEYTAB="${KRB5_CLIENT_KTNAME:-/run/feide-in-a-box/krb5.keytab}"
+# The socket file of the gssproxy of the host. On the host it is
+# /var/lib/gssproxy/feide/feide.sock (socket in config/gssproxy.conf);
+# compose.yaml mounts that directory here.
+ENTRYPOINT_GSSPROXY_SOCKET=/run/feide-gssproxy/feide.sock
 ENTRYPOINT_SLAPD_USER=ldap
 ENTRYPOINT_PEOPLE_USER=feide-in-a-box
 ENTRYPOINT_CERT=/etc/pki/tls/certs/feide.crt
 ENTRYPOINT_KEY=/etc/pki/tls/private/feide.key
 ENTRYPOINT_AD_CA=/etc/pki/tls/certs/ad-ca.crt
 ENTRYPOINT_AD_CLIENT_CERT=/etc/pki/tls/certs/ad-client.crt
-# The client key as mounted, and the copy feide_people.py reads.
-ENTRYPOINT_AD_CLIENT_KEY_MOUNT=/etc/pki/tls/private/ad-client.key
-ENTRYPOINT_AD_CLIENT_KEY=/run/feide-in-a-box/ad-client.key
+ENTRYPOINT_AD_CLIENT_KEY=/etc/pki/tls/private/ad-client.key
 ENTRYPOINT_CONF=/etc/openldap/slapd.conf
 ENTRYPOINT_PEOPLE=/usr/local/bin/feide_people.py
 ENTRYPOINT_PEOPLE_SOCKET=/run/feide-in-a-box/feide-people.sock
-# Where feide_people.py keeps its Kerberos ticket: in its own memory. The
-# default of AlmaLinux, KEYRING:persistent:<uid>, is the kernel keyring,
-# which Docker denies to containers (the keyctl system call is not in its
-# default seccomp profile); libkrb5 then fails with "Invalid UID in
-# persistent keyring name". A MEMORY cache is never on disk, no other
-# process can read it and it is gone when feide_people.py stops.
+# The Kerberos ticket is kept by gssproxy on the host, in its own memory
+# (config/gssproxy.conf). feide_people.py gets the same kind of cache
+# for what libkrb5 keeps on its side. The default of AlmaLinux,
+# KEYRING:persistent:<uid>, is the kernel keyring, which Docker denies
+# to containers (the keyctl system call is not in its default seccomp
+# profile); libkrb5 then fails with "Invalid UID in persistent keyring
+# name". A MEMORY cache is never on disk, no other process can read it
+# and it is gone when its process stops.
 ENTRYPOINT_PEOPLE_CCACHE=MEMORY:feide-people
 # Seconds the start waits for feide_people.py to open its socket.
 ENTRYPOINT_PEOPLE_WAIT=60
@@ -192,20 +201,18 @@ entrypoint_check_slapd_mounts() {
 	[[ -r "$ENTRYPOINT_KEY" ]] || entrypoint_fail "key $ENTRYPOINT_KEY is missing or not readable by $(/usr/bin/id -un); on the host: chown ldap:ldap and chmod 0400 the key"
 }
 
-# What feide_people.py needs, checked as the feide-in-a-box user. The
-# keytab and the client key are the copies root made at start. A file
+# What feide_people.py needs, checked as the feide-in-a-box user. With
+# the keytab method that is the socket of gssproxy; the keytab itself is
+# on the host. The client key is read straight from the mount. A file
 # that is there but empty or broken is refused here with its name, since
-# it would fail later as a Kerberos or TLS error that names no file: the
-# keytab must hold at least one principal (klist -k) and the Active
+# it would fail later as a TLS error that names no file: the Active
 # Directory CA file must hold a CA certificate (certtool, from GnuTLS).
 entrypoint_check_people_mounts() {
 	if [[ "$AD_BIND_METHOD" == keytab ]]; then
-		[[ -r "$ENTRYPOINT_KEYTAB" ]] || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB is missing or not readable by $(/usr/bin/id -un); mount the machine keytab at $ENTRYPOINT_KEYTAB_MOUNT"
-		principals=$(/usr/bin/klist -k "$ENTRYPOINT_KEYTAB" 2>/dev/null | /usr/bin/grep -c '@') || principals=0
-		(( principals > 0 )) || entrypoint_fail "keytab $ENTRYPOINT_KEYTAB_MOUNT contains no principals. Join the domain to get a host principal (scripts/join_domain.sh)"
+		[[ -S "$ENTRYPOINT_GSSPROXY_SOCKET" ]] || entrypoint_fail "gssproxy socket $ENTRYPOINT_GSSPROXY_SOCKET is missing; on the host: install config/gssproxy.conf as /etc/gssproxy/80-feide.conf and start gssproxy.service"
 	else
 		[[ -r "$ENTRYPOINT_AD_CLIENT_CERT" ]] || entrypoint_fail "Active Directory client certificate $ENTRYPOINT_AD_CLIENT_CERT is missing"
-		[[ -r "$ENTRYPOINT_AD_CLIENT_KEY" ]] || entrypoint_fail "Active Directory client key $ENTRYPOINT_AD_CLIENT_KEY is missing or not readable by $(/usr/bin/id -un); mount the key at $ENTRYPOINT_AD_CLIENT_KEY_MOUNT"
+		[[ -r "$ENTRYPOINT_AD_CLIENT_KEY" ]] || entrypoint_fail "Active Directory client key $ENTRYPOINT_AD_CLIENT_KEY is missing or not readable by $(/usr/bin/id -un); on the host: chown feide-in-a-box:feide-in-a-box and chmod 0400 the key"
 	fi
 	[[ -r "$ENTRYPOINT_AD_CA" ]] || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is missing"
 	ca_info=$(/usr/bin/certtool --certificate-info --infile "$ENTRYPOINT_AD_CA" 2>/dev/null) || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is empty or not a certificate; put the CA certificate of Active Directory there or run orchestrator.sh on the host"
@@ -258,12 +265,11 @@ entrypoint_summary() {
 	fi
 	entrypoint_show AD_BIND_METHOD "$AD_BIND_METHOD"
 	if [[ "$AD_BIND_METHOD" == keytab ]]; then
-		entrypoint_show keytab "$ENTRYPOINT_KEYTAB_MOUNT, copied to $ENTRYPOINT_KEYTAB"
-		entrypoint_show "Kerberos ticket" "$ENTRYPOINT_PEOPLE_CCACHE"
+		entrypoint_show "gssproxy socket" "$ENTRYPOINT_GSSPROXY_SOCKET"
 	else
 		entrypoint_show AD_CLIENT_ACCOUNT "$AD_CLIENT_ACCOUNT"
 		entrypoint_show "AD client certificate" "$ENTRYPOINT_AD_CLIENT_CERT"
-		entrypoint_show "AD client key" "$ENTRYPOINT_AD_CLIENT_KEY_MOUNT, copied to $ENTRYPOINT_AD_CLIENT_KEY"
+		entrypoint_show "AD client key" "$ENTRYPOINT_AD_CLIENT_KEY"
 	fi
 	entrypoint_show "slapd runs as" "$ENTRYPOINT_SLAPD_USER"
 	entrypoint_show "feide_people.py runs as" "$ENTRYPOINT_PEOPLE_USER"
@@ -327,28 +333,6 @@ sys.exit(0 if all(d[k] is True for k in keys) else 1)') && status=0 || status=$?
 		1) echo "$0: ALARM Sikt test tool: $result" ;;
 		*) echo "$0: ALARM Sikt test tool answered something other than the expected JSON: $result" ;;
 	esac
-}
-
-# As root: takes what a file is, a mounted file and a destination;
-# copies the file to the destination owned by the feide-in-a-box user,
-# readable by nobody else. Root opens the file and the feide-in-a-box
-# user writes the copy (--keep), so root needs no capability to write
-# into the directory of another user or to give a file away.
-entrypoint_copy_for_people() {
-	[[ -f "$2" ]] || entrypoint_fail "$1 $2 is not mounted"
-	[[ -r "$2" ]] || entrypoint_fail "$1 $2 is not readable by root; on the host: chown root:root and chmod 0600 the file"
-	/usr/sbin/runuser -u "$ENTRYPOINT_PEOPLE_USER" -- "$ENTRYPOINT_SELF" --keep "$3" < "$2" || entrypoint_fail "could not copy $1 $2 to $3"
-}
-
-# As feide-in-a-box: takes a destination and writes what arrives on
-# standard input to it, mode 0400. Only the two copies of
-# entrypoint_root are accepted as destination.
-entrypoint_keep() {
-	[[ "$1" == "$ENTRYPOINT_KEYTAB" || "$1" == "$ENTRYPOINT_AD_CLIENT_KEY" ]] || entrypoint_fail "--keep writes the keytab copy and the client key copy, not $1"
-	umask 0377
-	# A copy from an earlier start is mode 0400 and cannot be written over.
-	/usr/bin/rm -f "$1" || entrypoint_fail "could not remove the old $1"
-	/usr/bin/cat > "$1" || entrypoint_fail "could not write $1"
 }
 
 # As root: loads the rate limit on 636. Fails when the rule cannot be
@@ -426,19 +410,10 @@ entrypoint_sikt_only() {
 	echo "$0: 636 accepts new connections from the $count entries of FEIDE_PEOPLE_SIKT_ADDRESSES only"
 }
 
-# As root, the whole start: the copies for feide-in-a-box, the rate
-# limit, the Sikt-only rule, slapd.conf and the summary as ldap,
-# feide_people.py as
-# feide-in-a-box, then slapd as ldap in place of this script.
+# As root, the whole start: the rate limit, the Sikt-only rule,
+# slapd.conf and the summary as ldap, feide_people.py as feide-in-a-box,
+# then slapd as ldap in place of this script.
 entrypoint_root() {
-	# Without a keytab mounted, AD_BIND_METHOD must be certificate;
-	# entrypoint_check_people_mounts refuses a missing keytab otherwise.
-	if [[ -e "$ENTRYPOINT_KEYTAB_MOUNT" ]]; then
-		entrypoint_copy_for_people keytab "$ENTRYPOINT_KEYTAB_MOUNT" "$ENTRYPOINT_KEYTAB"
-	fi
-	if [[ -e "$ENTRYPOINT_AD_CLIENT_KEY_MOUNT" ]]; then
-		entrypoint_copy_for_people "Active Directory client key" "$ENTRYPOINT_AD_CLIENT_KEY_MOUNT" "$ENTRYPOINT_AD_CLIENT_KEY"
-	fi
 	entrypoint_ratelimit
 	entrypoint_sikt_only
 	/usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- "$ENTRYPOINT_SELF" --prepare || exit 1
@@ -462,16 +437,18 @@ entrypoint_main() {
 			entrypoint_render
 			entrypoint_summary
 			;;
-		--keep)
-			entrypoint_require_user "$ENTRYPOINT_PEOPLE_USER"
-			entrypoint_keep "${2:-}"
-			;;
 		--people)
 			entrypoint_require_user "$ENTRYPOINT_PEOPLE_USER"
 			entrypoint_load_env
 			entrypoint_derive
 			entrypoint_check_people_mounts
 			export KRB5CCNAME="$ENTRYPOINT_PEOPLE_CCACHE"
+			# With the keytab method the Kerberos calls of
+			# feide_people.py go to the gssproxy of the host.
+			if [[ "$AD_BIND_METHOD" == keytab ]]; then
+				export GSS_USE_PROXY=yes
+				export GSSPROXY_SOCKET="$ENTRYPOINT_GSSPROXY_SOCKET"
+			fi
 			if [[ "$TWO_FACTOR" == true ]]; then
 				exec /usr/bin/python3.14 "$ENTRYPOINT_PEOPLE" --two-factor on
 			fi

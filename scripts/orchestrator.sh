@@ -552,7 +552,7 @@ orchestrator_resolve_credentials() {
 		return 1
 	fi
 	if [[ ! -f "$ORCHESTRATOR_AD_CLIENT_KEY" ]]; then
-		echo "$0: no Active Directory client key at $ORCHESTRATOR_AD_CLIENT_KEY. Place the key there, owned ldap:ldap with mode 0400, then run again." >&2
+		echo "$0: no Active Directory client key at $ORCHESTRATOR_AD_CLIENT_KEY. Place the key there, owned feide-in-a-box:feide-in-a-box with mode 0400, then run again." >&2
 		return 1
 	fi
 }

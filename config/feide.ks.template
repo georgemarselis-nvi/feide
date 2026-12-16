@@ -94,6 +94,8 @@ sssd-tools
 adcli
 # klist, to read the machine keytab
 krb5-workstation
+# does the Kerberos work for the FEIDE proxy with the machine keytab
+gssproxy
 # clones the FEIDE repository into /opt/feide
 git
 # orchestrator.sh: dig and jq
@@ -209,11 +211,26 @@ EOF
 # down, once /etc/feide/env holds the public name of the proxy.
 /usr/sbin/groupadd -r -g 55 ldap
 /usr/sbin/useradd -r -u 55 -g 55 -d /var/lib/ldap -s /sbin/nologin -c "LDAP User" ldap
+# feide_people.py runs in the container as feide-in-a-box (uid and gid
+# 636). The host gets the same user, so gssproxy and the owner of the
+# client key of the certificate method have a name here too.
+/usr/sbin/groupadd -r -g 636 feide-in-a-box
+/usr/sbin/useradd -r -u 636 -g 636 -d / -s /sbin/nologin -c "FEIDE-in-a-box proxy" feide-in-a-box
 /usr/bin/mkdir -p /etc/feide
 
 #
 # FEIDE repository: cloned into /opt/feide, owned by root
 /usr/bin/git clone '@REPO@' /opt/feide
+
+#
+# gssproxy: reads the machine keytab and does the Kerberos work for the
+# FEIDE proxy in the container, so the keytab stays on the host.
+# compose.yaml mounts /var/lib/gssproxy/feide, where gssproxy opens the
+# socket for the proxy (config/gssproxy.conf).
+/usr/bin/install -o root -g root -m 0644 /opt/feide/config/gssproxy.conf /etc/gssproxy/80-feide.conf
+/usr/bin/mkdir -p /var/lib/gssproxy/feide
+/usr/sbin/restorecon -R /etc/gssproxy /var/lib/gssproxy
+/usr/bin/systemctl enable gssproxy.service
 
 #
 # /etc/feide/env: the values given to build_iso.sh; orchestrator.sh looks
@@ -381,8 +398,8 @@ EOF
 /usr/bin/cat > /etc/systemd/system/feide-start.service << 'EOF'
 [Unit]
 Description=Start the FEIDE proxy container
-Requires=feide-build.service feide-orchestrator.service
-After=feide-build.service feide-orchestrator.service
+Requires=feide-build.service feide-orchestrator.service gssproxy.service
+After=feide-build.service feide-orchestrator.service gssproxy.service
 ConditionPathExists=/etc/pki/tls/certs/ad-ca.crt
 
 [Service]

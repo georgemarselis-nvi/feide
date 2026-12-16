@@ -10,8 +10,10 @@
 # an empty directory.
 #
 #   /etc/feide/env                   written by scripts/orchestrator.sh
-#   /etc/krb5.keytab                 machine keytab from scripts/join_domain.sh,
-#                                    for AD_BIND_METHOD=keytab
+#   /var/lib/gssproxy/feide          directory with the socket of the gssproxy
+#                                    of the host, for AD_BIND_METHOD=keytab;
+#                                    config/gssproxy.conf says how to set it
+#                                    up. The machine keytab stays on the host
 #   /etc/pki/tls/certs/feide.crt     LDAPS certificate with its chain
 #   /etc/pki/tls/private/feide.key   its key, ldap:ldap, mode 0400
 #   /etc/pki/tls/certs/ad-ca.crt     CA of the Active Directory LDAPS certificate
@@ -22,7 +24,8 @@
 # line like the others below.
 #
 # AD_BIND_METHOD=certificate needs the client certificate and key mounted
-# instead of the keytab; this file covers the keytab method only.
+# instead of the gssproxy directory; this file covers the keytab method
+# only.
 
 services:
   feide:
@@ -56,8 +59,8 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: /etc/krb5.keytab
-        target: /etc/krb5.keytab
+        source: /var/lib/gssproxy/feide
+        target: /run/feide-gssproxy
         read_only: true
         bind:
           create_host_path: false
