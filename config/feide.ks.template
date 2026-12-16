@@ -16,6 +16,8 @@
 #   @REPO@         from --repo, optional; the repository cloned into
 #                  /opt/feide, https://github.com/georgemarselis-nvi/feide
 #                  when not given
+#   @BRANCH@       from --branch, optional; the branch of that repository
+#                  to clone, the default branch when not given
 #   @PREFILL@      the values for /etc/feide/env from --join-domain,
 #                  --organization, --org-name, --ad-ou-dn, --org-mail,
 #                  --account-pattern, --affiliation, --sikt-account,
@@ -220,7 +222,7 @@ EOF
 
 #
 # FEIDE repository: cloned into /opt/feide, owned by root
-/usr/bin/git clone '@REPO@' /opt/feide
+/usr/bin/git clone @BRANCH@ '@REPO@' /opt/feide
 
 #
 # gssproxy: reads the machine keytab and does the Kerberos work for the

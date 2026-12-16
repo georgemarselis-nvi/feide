@@ -111,6 +111,10 @@
 #                              the installed host clones into /opt/feide,
 #                              filling @REPO@. Without it the host clones
 #                              https://github.com/georgemarselis-nvi/feide
+#   --branch <name>            optional; branch of that repository the
+#                              installed host clones, filling @BRANCH@.
+#                              Without it the host clones the default
+#                              branch
 #   --organization <number>    template only, optional; organisation number,
 #                              nine digits; with --org-name it skips the
 #                              Brønnøysund lookup, whose menu cannot be
@@ -247,6 +251,9 @@ BUILD_ISO_CMDLINE="console=ttyS0,115200n8 inst.text"
 # Repository the installed host clones into /opt/feide when --repo is not
 # given.
 BUILD_ISO_REPO_DEFAULT="https://github.com/georgemarselis-nvi/feide"
+# Branch of the repository the installed host clones, from --branch;
+# empty for the default branch.
+BUILD_ISO_BRANCH=""
 # Arguments for scripts/prefill_env.sh in %post, as "--option value"
 # pairs; --debug sets BUILD_ISO_DEBUG to "yes" and --allow-weak-dc-key
 # sets BUILD_ISO_WEAK_KEY to "yes".
@@ -275,6 +282,7 @@ build_iso_usage() {
 	echo "  --sshkey <file>            template only; public key file for alma, may be given more than once" >&2
 	echo "  --ntp-server <host>        template only, optional; NTP server, may be given more than once" >&2
 	echo "  --repo <url>               template only, optional; https URL of the repository cloned into /opt/feide (default $BUILD_ISO_REPO_DEFAULT)" >&2
+	echo "  --branch <name>            template only, optional; branch of the repository cloned into /opt/feide (default: the default branch)" >&2
 	echo "  --organization <number>    template only, optional; organisation number, nine digits" >&2
 	echo "  --org-name <name>          template only, optional; legal name of the organisation" >&2
 	echo "  --ad-ou-dn <dn>            template only, optional; the OU whose name is the acronym" >&2
@@ -724,8 +732,8 @@ build_iso_fill_kickstart() {
 	shift 9
 	keyfiles=("$@")
 	if ! build_iso_is_template "$kickstart"; then
-		if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_DEBUG$BUILD_ISO_WEAK_KEY$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
-			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --smtp-host, --two-factor, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file, --allow-weak-dc-key and --debug are for templates only"
+		if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_BRANCH$BUILD_ISO_DEBUG$BUILD_ISO_WEAK_KEY$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
+			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --branch, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --smtp-host, --two-factor, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file, --allow-weak-dc-key and --debug are for templates only"
 			return 1
 		fi
 		echo "$kickstart"
@@ -784,6 +792,15 @@ build_iso_fill_kickstart() {
 	if [[ ! "$repo" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+$ ]]; then
 		build_iso_log "--repo must be an https URL with no spaces or quotes, such as $BUILD_ISO_REPO_DEFAULT, got '$repo'"
 		return 1
+	fi
+	# @BRANCH@ becomes "--branch <name>" on the git clone line, or nothing.
+	branch=""
+	if [[ -n "$BUILD_ISO_BRANCH" ]]; then
+		if [[ ! "$BUILD_ISO_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
+			build_iso_log "--branch must be a branch name of letters, digits, dots, dashes, underscores and slashes, got '$BUILD_ISO_BRANCH'"
+			return 1
+		fi
+		branch="--branch $BUILD_ISO_BRANCH"
 	fi
 	if [[ -n "$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
 		if [[ -z "$BUILD_ISO_ACME_SERVER" || -z "$BUILD_ISO_ACME_EAB_KID" || -z "$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
@@ -850,6 +867,7 @@ build_iso_fill_kickstart() {
 		ksline="${ksline//@GATEWAY@/$gateway}"
 		ksline="${ksline//@NAMESERVERS@/$nameservers}"
 		ksline="${ksline//@REPO@/$repo}"
+		ksline="${ksline//@BRANCH@/$branch}"
 		ksline="${ksline//@DEBUG@/$debug}"
 		# Checked above: no character in them needs quoting.
 		ksline="${ksline//@ACMESERVER@/"$BUILD_ISO_ACME_SERVER"}"
@@ -993,7 +1011,7 @@ build_iso_main() {
 	keyfiles=()
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
-			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--two-factor|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
+			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--branch|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--two-factor|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
 				if [[ $# -lt 2 ]]; then
 					build_iso_log "$1 needs a value"
 					build_iso_usage
@@ -1013,6 +1031,7 @@ build_iso_main() {
 					--nameserver) nameservers="$2" ;;
 					--ntp-server) ntpservers="${ntpservers:+$ntpservers,}$2" ;;
 					--repo) repo="$2" ;;
+					--branch) BUILD_ISO_BRANCH="$2" ;;
 					--sshkey) keyfiles+=("$2") ;;
 					--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--two-factor) BUILD_ISO_PREFILL+=("$1" "$2") ;;
 					--acme-server) BUILD_ISO_ACME_SERVER="$2" ;;
@@ -1035,6 +1054,7 @@ build_iso_main() {
 			--nameserver=*) nameservers="${1#*=}"; shift ;;
 			--ntp-server=*) ntpservers="${ntpservers:+$ntpservers,}${1#*=}"; shift ;;
 			--repo=*) repo="${1#*=}"; shift ;;
+			--branch=*) BUILD_ISO_BRANCH="${1#*=}"; shift ;;
 			--sshkey=*) keyfiles+=("${1#*=}"); shift ;;
 			--organization=*|--org-name=*|--ad-ou-dn=*|--org-mail=*|--account-pattern=*|--affiliation=*|--sikt-account=*|--public-name=*|--smtp-host=*|--two-factor=*) BUILD_ISO_PREFILL+=("${1%%=*}" "${1#*=}"); shift ;;
 			--acme-server=*) BUILD_ISO_ACME_SERVER="${1#*=}"; shift ;;
