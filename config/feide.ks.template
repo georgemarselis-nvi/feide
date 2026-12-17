@@ -252,6 +252,13 @@ EOF
 /usr/sbin/semodule -n -i /opt/feide/config/feide_container.cil /usr/share/udica/templates/base_container.cil /usr/share/udica/templates/net_container.cil
 
 #
+# Shell access to the container, made visible. The audit rules
+# (config/feide_audit.rules) record every run of the docker program and
+# every connection to the socket of Docker, under the key feide_docker.
+/usr/bin/install -o root -g root -m 0600 /opt/feide/config/feide_audit.rules /etc/audit/rules.d/feide.rules
+/usr/sbin/restorecon -R /etc/audit/rules.d
+
+#
 # /etc/feide/env: the values given to build_iso.sh; orchestrator.sh looks
 # up the rest at first boot
 /opt/feide/scripts/prefill_env.sh @PREFILL@ /etc/feide/env
@@ -432,7 +439,26 @@ ExecStop=/usr/bin/docker compose down
 WantedBy=multi-user.target
 EOF
 
-/usr/bin/systemctl enable feide-build.service feide-orchestrator.service feide-certificate.service feide-start.service
+#
+# feide-exec-log.service: writes one line to the journal for every
+# command started in the FEIDE container with docker exec, a shell
+# included. Read them with journalctl -u feide-exec-log.service.
+/usr/bin/cat > /etc/systemd/system/feide-exec-log.service << 'EOF'
+[Unit]
+Description=Log every command started in the FEIDE container with docker exec
+Requires=docker.service
+After=docker.service
+
+[Service]
+ExecStart=/usr/bin/docker events --filter container=feide --filter event=exec_create --filter event=exec_start
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+/usr/bin/systemctl enable feide-build.service feide-orchestrator.service feide-certificate.service feide-start.service feide-exec-log.service
 
 #
 # Journal forwarding, off by default. Everything on this host, slapd and

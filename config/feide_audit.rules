@@ -1,0 +1,21 @@
+# config/feide_audit.rules
+#
+# For the host, not for the image: installed on the host as
+# /etc/audit/rules.d/feide.rules. The kickstart does it; by hand:
+#
+#   install -o root -g root -m 0600 config/feide_audit.rules /etc/audit/rules.d/feide.rules
+#   augenrules --load
+#
+# Whoever can talk to Docker on the host can open a shell in the FEIDE
+# container. The two rules below make that visible in the audit log,
+# under the key feide_docker. Read the records with:
+#
+#   ausearch -k feide_docker -i
+#
+# Every run of the docker program: the record holds the user who logged
+# in to the host (auid) and the whole command line.
+-a always,exit -F arch=b64 -S execve -F path=/usr/bin/docker -F key=feide_docker
+#
+# Every connection to the socket of Docker, to catch a program that
+# talks to Docker without the docker program.
+-a always,exit -F arch=b64 -S connect -F path=/run/docker.sock -F key=feide_docker

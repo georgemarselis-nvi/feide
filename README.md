@@ -326,6 +326,33 @@ ausearch -m avc -ts recent | grep feide_container
 semodule -B
 ```
 
+Shell access to the container is recorded on the virtual machine. The
+audit rules in config/feide_audit.rules record every run of the docker
+program and every connection to the socket of Docker, with the user who
+logged in to the virtual machine:
+
+```
+ausearch -k feide_docker -i
+```
+
+feide-exec-log.service writes one line to the journal for every command
+started in the container with docker exec, a shell included:
+
+```
+journalctl -u feide-exec-log.service
+```
+
+The kickstart installs both. By hand, in the repository, for the audit
+rules:
+
+```
+install -o root -g root -m 0600 config/feide_audit.rules /etc/audit/rules.d/feide.rules
+```
+
+```
+augenrules --load
+```
+
 compose.yaml covers AD_BIND_METHOD=keytab. With certificate, the client
 certificate and key replace the gssproxy line in compose.yaml.
 
