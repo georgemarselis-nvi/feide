@@ -8,3 +8,4 @@ anaconda/adjoin.iso
 anaconda/almalinux-*-feide-x86_64-boot.iso
 *.pub
 *.eml
+scripts/__pycache__/

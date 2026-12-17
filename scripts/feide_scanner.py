@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -Xpycache_prefix=/tmp/feide-pycache -Xpycache_prefix=/tmp/feide-pycache
 # scripts/feide_scanner.py
 # Checks the user entries of an LDAP directory for the attribute errors reported by the FEIDE customer portal and for violations of the eduPerson and norEdu schema definitions.
 #
