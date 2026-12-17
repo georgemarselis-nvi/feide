@@ -52,7 +52,7 @@ moduleload               back_sock.la
 
 # TLS. The certificate and key come from the host's /etc/pki/tls and are
 # mounted read only. TLS 1.2 stays enabled because Sikt requires it;
-# the suite list is the four ECDHE-GCM suites from the README, eased
+# the suite list is the four ECDHE-GCM suites from docs/reference.md, eased
 # towards FEIDE's full list of twelve only if Sikt fails to connect.
 TLSCertificateFile       /etc/pki/tls/certs/feide.crt
 # The key is read via mount. It is set to ldap:ldap, so slapd can

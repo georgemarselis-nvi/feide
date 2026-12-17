@@ -1,0 +1,396 @@
+# Reference: requirements and operation
+An OpenLDAP proxy in a container that presents Active Directory to FEIDE
+with the norEdu schema.
+
+## Prerequisites
+
+- Active Directory, reachable from the virtual machine on LDAPS (636), and
+  on 389 as well when AD_BIND_METHOD is certificate.
+- A join account with the right to add a computer object, used once by
+  join_domain.sh and not stored.
+- DNS: the domain of the organisation should resolve, the domain
+  controllers are published in the _ldap._tcp.dc._msdcs SRV record
+  and the egress address of the virtual machine has a PTR record; or
+  the resolver has a resolvable name.
+- An organisational unit in Active Directory whose name is the
+  acronym of the organisation (norEduOrgAcronym).
+- The organisation registered in Brønnøysundregisteret with its web
+  address (hjemmeside) filled in, so the organisation number can be found.
+- A publicly trusted certificate for the LDAPS hostname, renewed
+  automatically (ACME) or by hand.
+- The CA certificate that issued the LDAPS
+  certificates, obtained from the Active Directory administrators, not
+  from the domain controllers over the network.
+- An AlmaLinux 9 virtual machine with Docker and the Compose plugin to run the container: a
+  network address the domain controllers can reach,
+  outbound internet to brreg and the egress-IP services, inbound port 636
+  open to the Sikt servers below:
+  - 13.49.2.131
+  - 13.49.86.217
+  - 13.49.194.146
+  - 18.192.97.158
+  - 18.193.183.248
+  - 18.198.58.80
+  - 2a05:d016:15b:5a00::/56 (IPv6)
+  - 2a05:d014:909:ad00::/56 (IPv6)
+- Someone with the FEIDE administrator role in the FEIDE customer portal
+  to point FEIDE at the new catalog.
+
+## Requirements
+
+### Sikt constraints
+
+- Sikt reaches the proxy over LDAPS only, with a certificate from a public CA.
+- TLS 1.2 must stay enabled alongside TLS 1.3. Sikt prefers TLS 1.3, but some of
+  its apps need TLS 1.2. A TLS 1.3-only server fails testing on ssltest.feide.no.
+- Cipher suites: FEIDE lists twelve acceptable suites and requires support for at
+  least one of them. We will use the four strongest and ease towards the full list
+  if Sikt fails to connect.
+
+  Starting set:
+
+  - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 (0xc02c)
+  - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384   (0xc030)
+  - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 (0xc02b)
+  - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256   (0xc02f)
+
+  The remaining eight, in descending order of strength:
+
+  - TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA    (0xc00a)
+  - TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA      (0xc014)
+  - TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA    (0xc009)
+  - TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA      (0xc013)
+  - TLS_RSA_WITH_AES_256_GCM_SHA384         (0x009d)
+  - TLS_RSA_WITH_AES_128_GCM_SHA256         (0x009c)
+  - TLS_RSA_WITH_AES_256_CBC_SHA            (0x0035)
+  - TLS_RSA_WITH_AES_128_CBC_SHA            (0x002f)
+
+- TLSProtocolMin 3.3 (TLS 1.2), per the requirement above.
+- The norEdu schema is loaded as schema/noredu.schema, converted from Sikt's
+  schema/52-noredu.ldif.
+- The directory carries one organisation entry (norEduOrg) with the organisation
+  number, the legal name, the acronym and the schema version. The proxy builds it
+  from the env file at startup; nothing is stored.
+- The organisation number must match Brønnøysundregisteret exactly. A mismatch
+  breaks service activation for individual units. NVI is 970955623.
+- Sikt has an LDAP crawler which reads the whole subtree under the base DN every 12
+  hours, with every attribute, to find faults. It binds as a system user which NVI
+  creates and whose credentials NVI gives to Sikt; Sikt has no service account of
+  its own. At login, FEIDE also binds as the user to check the password. LDAP ACLs
+  must permit both.
+- The NVI FEIDE proxy exposes only the minimal attribute set: the mandatory attributes
+  plus displayName, mail, mobile, eduPersonAffiliation and eduPersonScopedAffiliation.
+  Anything beyond it is added when a specific service requires it.
+- Attribute hygiene enforced by the FEIDE validator:
+  - eduPersonPrincipalName contains no uppercase characters.
+  - uid contains no non-ASCII characters.
+  - schacHomeOrganization equals the realm part of eduPersonPrincipalName.
+  - No leading, trailing or doubled whitespace in
+    - cn
+    - displayName
+    - givenName
+    - mail
+    - norEduPersonLegalName
+    - sn
+    - postalAddress.
+  - mobile holds a valid phone number in international format. A number with
+    +47, or with no country code, must be a valid Norwegian number (+47 and
+    eight digits); a number with another country code only needs at least
+    three digits (Sikt, 15.10.2026).
+- Browser access: any client network that filters outbound web traffic by
+  allowlist must permit
+  - idp.feide.no
+  - auth.dataporten.no
+  - api.dataporten.no
+  - groups-api.dataporten.no
+  FEIDE login in the browser cannot complete otherwise.
+
+### Active Directory constraints
+
+The FEIDE proxy holds no user data of its own. Every user attribute is read live from
+Active Directory, so the rules below are Active Directory rules, not proxy rules.
+
+- Active Directory on premises is required. The proxy reads it over LDAP and
+  binds either with Kerberos or with a client certificate; Entra ID speaks
+  Graph, OIDC and SAML and offers neither.
+- The proxy connects to Active Directory over LDAPS (636) only; StartTLS
+  cannot be chosen. The one exception is AD_BIND_METHOD=certificate, which
+  falls back to StartTLS on 389 with SASL EXTERNAL when LDAPS fails, so 389
+  must also be open from the virtual machine to the domain controllers.
+- Usernames are never reused: a VI number belongs to one person forever. FEIDE
+  identities depend on the username, so a reused username silently grants a new
+  person the old person's access. The four-digit VI pool holds 10000 numbers and
+  about 3000 are used; it must be widened before it runs out.
+- Only people reach FEIDE. An account is a person when its sAMAccountName
+  matches FEIDE_PEOPLE_ACCOUNT_PATTERN; shared mailboxes, rooms, instruments,
+  admin and service accounts do not. An account that matches the pattern but
+  is not a person goes in the ignore file (below) as sAMAccountName:^<name>$.
+- These accounts must not appear in FEIDE either, even when they are people.
+  Disabled and expired accounts are built into the proxy; the rest are rules
+  in the ignore file, config/ignore, which the image carries at
+  /etc/feide/ignore:
+  - disabled accounts. Otherwise, disabling an account stops the person from
+    logging in at NVI but leaves them logging in to FEIDE services with the
+    same credentials;
+  - accounts whose info (Notes) field contains "skjulmeg" ("hide me"). The
+    Active Directory administrator keeps the marker on purpose;
+  - accounts whose description contains "Ekstern bruker". External users must
+    not log in to FEIDE;
+  - accounts whose accountExpires date has passed but which are still enabled;
+  - accounts whose mobile or telephoneNumber holds the placeholder
+    +4700000000, which Support puts on hidden and disabled accounts that have
+    no real number.
+
+  The proxy leaves them out of every reply. A bind as one of them is refused
+  with invalid credentials, as if the account did not exist, and the real
+  reason is logged on a FILTERED line.
+- The mail attribute in Active Directory is the source of a person's email
+  address. NVI runs hybrid Exchange and the sync only goes one way, from Active
+  Directory to Entra ID, so an address added in the cloud never reaches Active
+  Directory. FEIDE gets only what Active Directory holds, so employees use their
+  viXXXX@vetinst.no address unless aliases can be mirrored:
+  george.marselis@vetinst.no cannot be used as a FEIDE sign-in address today.
+- The mobile and telephoneNumber attributes are both filled in when an account
+  is created, in international format with no spaces: +47 and eight digits for
+  a Norwegian number, + and the country code for a foreign one. Secondary
+  numbers go in otherMobile, in the same format.
+- Data that breaks the validator rules is fixed in Active Directory, never worked
+  around in the proxy.
+- Active Directory carries no eduPerson or inetOrgPerson classes. In the Active
+  Directory of NVI, cn holds the username and displayName is surname-first ("Marselis, George"). FEIDE
+  requires displayName and cn to hold the name as first name then last name, e.g.
+  "George Marselis". The rwm overlay of OpenLDAP can rename attributes but cannot
+  change their values, so slapd hands every request under ou=people to a
+  Python program (scripts/feide_people.py, over the back-sock backend of OpenLDAP) which
+  reads Active Directory and builds the eduPerson and inetOrgPerson entry.
+  The same program lowercases eduPersonPrincipalName and turns "å", "æ", "ø"
+  and "ö" in uid and mail into "a", "ae", "o" and "o", since FEIDE takes those
+  two in ASCII only.
+
+### Implementation
+
+- The public certificates of NVI come from TrustZone over ACME, issued by GlobalSign.
+- Two-factor authentication is on by default. `build_iso.sh --two-factor off`, or
+  TWO_FACTOR='false' in the env file, turns it off.
+- Some attributes have no source in Active Directory. eduPersonAffiliation is one:
+  every NVI employee carries the same two values, member and employee, so nothing
+  per user needs storing. Values like this are set in the env file and
+  written into the configuration template at startup.
+- The norEdu schema file states no version of its own, so norEduOrgSchemaVersion
+  is set by hand in the env file (NOREDUORGSCHEMAVERSION, currently 2.0) and used for the
+  organisation entry at startup.
+- No text from a request reaches Active Directory. The proxy fetches people with
+  a fixed filter and evaluates the filter Sikt sent itself. An account name taken from a
+  request (a uid in a filter, a search base or a bind DN) is accepted only when it
+  holds letters, digits, ".", "-" and "_" and matches the account pattern; it is
+  then rebuilt from the character list of the program, and only the rebuilt name
+  is sent to Active Directory. The bind password is the one value passed on as
+  sent, since Active Directory has to check it.
+
+
+## After the installation
+
+The virtual machine keeps the installer ISO attached as a CD-ROM after the
+installation. Detach it on the hypervisor and delete the ISO, which is no
+longer needed and holds the values given to build_iso.sh, the join password
+included when it was given. `<vm>` is the name of the virtual machine,
+`<target>` is the CD-ROM device the first command lists (for example sda) and
+`<release>` is the AlmaLinux release the ISO was built for.
+
+```
+virsh domblklist <vm>
+```
+
+```
+virsh detach-disk <vm> <target> --config
+```
+
+```
+rm /var/lib/libvirt/iso/AlmaLinux-<release>-feide-x86_64-boot.iso
+```
+
+The detach applies from the next start of the virtual machine.
+
+
+## Operation
+
+The logs stay in the journal of the virtual machine. The certificate and key are
+placed on the virtual machine by hand and mounted into the container.
+
+Start the proxy with `docker compose up` in the repository. compose.yaml
+builds the image, drops every capability except NET_ADMIN, SETUID and
+SETGID, forbids new privileges, runs the container under the SELinux
+policy feide_container, publishes 636, sets the journald log
+driver and mounts these files from the virtual machine, read-only. A file
+that is missing on the virtual machine stops the start.
+
+- /etc/feide/env: the settings orchestrator.sh discovered and wrote on the
+  virtual machine (domain, organisation number, Active Directory server, Sikt
+  addresses and the rest). The entrypoint refuses to start if any value is
+  missing. config/env-template lists every setting with a comment: copy it
+  to /etc/feide/env, set the values marked "set by hand" and run
+  orchestrator.sh for the rest.
+- /var/lib/gssproxy/feide: the directory with the socket of gssproxy,
+  used for the Kerberos bind to Active Directory when AD_BIND_METHOD in
+  the env file is keytab, the default. gssproxy runs on the virtual
+  machine and reads the machine keytab from join_domain.sh
+  (/etc/krb5.keytab) there. The keytab is not mounted: feide_people.py
+  asks gssproxy for the Kerberos work through the socket, and nothing in
+  the container can read the keytab. The kickstart installs gssproxy and
+  its configuration and creates the feide-in-a-box user (user ID 636, the
+  same as in the image). By hand, in the repository:
+
+  ```
+  groupadd -r -g 636 feide-in-a-box
+  ```
+
+  ```
+  useradd -r -u 636 -g 636 -d / -s /sbin/nologin -c "FEIDE-in-a-box proxy" feide-in-a-box
+  ```
+
+  ```
+  dnf install -y gssproxy
+  ```
+
+  ```
+  install -o root -g root -m 0644 config/gssproxy.conf /etc/gssproxy/80-feide.conf
+  ```
+
+  ```
+  mkdir -p /var/lib/gssproxy/feide
+  ```
+
+  ```
+  systemctl enable --now gssproxy.service
+  ```
+- /etc/pki/tls/certs/ad-client.crt and /etc/pki/tls/private/ad-client.key:
+  instead of the keytab, when AD_BIND_METHOD is certificate. The Active
+  Directory certificate authority issues the certificate, with the Client
+  Authentication usage, for the account in AD_CLIENT_ACCOUNT; this is for
+  organisations that do not join the virtual machine to the domain. The key
+  is feide-in-a-box:feide-in-a-box, mode 0400, on the virtual machine:
+  feide_people.py runs as that user in the container and reads the key. The
+  proxy connects with
+  LDAPS on 636 first and checks with WhoAmI that Active Directory mapped the
+  certificate to AD_CLIENT_ACCOUNT. When that fails, it logs an ALARM line
+  and connects to 389 with StartTLS and SASL EXTERNAL, so the firewall must
+  let the virtual machine reach the domain controller on both ports. No
+  password is used in either method.
+- /etc/pki/tls/certs/feide.crt and /etc/pki/tls/private/feide.key: the
+  public certificate, with its chain, and the key for the LDAPS name. slapd
+  reads the key as the ldap user of the container, so on the virtual machine
+  the key is ldap:ldap, mode 0400; the kickstart of the virtual machine sets that.
+- /etc/pki/tls/certs/ad-ca.crt: the CA that signed the Active Directory
+  LDAPS certificate.
+- /dev/log: the syslog socket of the virtual machine, which slapd logs to.
+
+SELinux confines the container: its processes run as
+feide_container.process and may touch only what the policy in
+config/feide_container.cil lists (the mounts above, port 636, the LDAP
+ports of Active Directory and the socket of gssproxy). No file on the
+virtual machine is relabelled. Docker applies SELinux to containers only
+when /etc/docker/daemon.json says so; config/docker_daemon.json is that
+file. The kickstart installs it and loads the policy. By hand, in the
+repository:
+
+```
+dnf install -y udica
+```
+
+```
+install -D -o root -g root -m 0644 config/docker_daemon.json /etc/docker/daemon.json
+```
+
+```
+semodule -i config/feide_container.cil /usr/share/udica/templates/base_container.cil /usr/share/udica/templates/net_container.cil
+```
+
+```
+systemctl restart docker
+```
+
+The policy was made with udica and corrected against the audit log. When
+a change gives the container something new to reach and SELinux refuses
+it, this lists the refusals, including the ones the base policy does not
+log:
+
+```
+semodule -DB
+```
+
+```
+ausearch -m avc -ts recent | grep feide_container
+```
+
+```
+semodule -B
+```
+
+Shell access to the container is recorded on the virtual machine. The
+audit rules in config/feide_audit.rules record every run of the docker
+program and every connection to the socket of Docker, with the user who
+logged in to the virtual machine:
+
+```
+ausearch -k feide_docker -i
+```
+
+feide-exec-log.service writes one line to the journal for every command
+started in the container with docker exec, a shell included:
+
+```
+journalctl -u feide-exec-log.service
+```
+
+The kickstart installs both. By hand, in the repository, for the audit
+rules:
+
+```
+install -o root -g root -m 0600 config/feide_audit.rules /etc/audit/rules.d/feide.rules
+```
+
+```
+augenrules --load
+```
+
+compose.yaml covers AD_BIND_METHOD=keytab. With certificate, the client
+certificate and key replace the gssproxy line in compose.yaml.
+
+The ignore file is built into the image at /etc/feide/ignore from
+config/ignore, which holds the rules of NVI. One rule per line,
+attribute:pattern: an account is left out of FEIDE when any value of that
+Active Directory attribute contains the pattern, a regular expression, with
+case ignored. Another organisation writes its own file, owned by root, and
+mounts it over /etc/feide/ignore with one more line in compose.yaml. A bad
+line is skipped and logged as an ALARM. Every search over all people logs
+one IGNORED line with the number of accounts each rule left out.
+
+Everything the container logs ends up in the journal of the virtual machine
+with readable timestamps:
+journalctl -t slapd for slapd, journalctl CONTAINER_NAME=<name> for the
+rest.
+
+At start, feide_people.py looks up SIKT_ACCOUNT in Active Directory with the
+credentials and the CA the requests use. It stops when the account is not
+under AD_BASE_DN, is disabled or is matched by a rule of the ignore file, since
+Sikt could not log in in any of those cases. When Active Directory is not
+reachable (keytab, client certificate, CA, network), the lookup is one ALARM
+line and the proxy keeps running.
+
+For testing from a machine that is not a Sikt server, set
+DISABLE_SIKT_ADDRESS_CHECKING=true in the env file. feide_people.py then
+answers requests from any address, logs each one from outside
+FEIDE_PEOPLE_SIKT_ADDRESSES as an ALARM line and logs one ALARM line at start.
+Only the system user in SIKT_BIND_DN may still search. Set it back to false,
+or remove it, before production.
+
+Once slapd is up, the container can ask the LDAP connection test tool of Sikt to
+check it from the outside and log the answer: reachable, TLS accepted,
+account found. Sikt has no API for the tool yet (feature request registered
+with Sikt on 2026-11-10, ticket 560929), so the call runs only when
+SIKT_TEST_URL is set in the env file. The result is one log line, with ALARM
+in front when any answer is false or the call fails; it never stops the
+container.
+
+On the machine that runs the scanner, /etc/feide is also where it looks for
+its exceptions file, scanner-exceptions.tsv.
