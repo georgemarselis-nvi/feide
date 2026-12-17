@@ -372,6 +372,11 @@ class feide_people_bad_request(ValueError):
     """A request from slapd that cannot be answered as sent."""
 
 
+class feide_people_slapd_gone(Exception):
+    """slapd closed the connection before the request was read or the
+    answer was written. There is nobody left to answer."""
+
+
 class feide_people_not_domain_controller(ldap.LDAPError):
     """The server at AD_SERVER presented a certificate without a domain
     controller mark."""
@@ -386,8 +391,12 @@ def feide_people_log_clean(text: str) -> str:
 def feide_people_log(message: str) -> None:
     """Takes a message; writes it cleaned to standard error with the
     program name, flushed at once so lines from different threads do not
-    wait in a buffer."""
-    print(sys.argv[0] + ": " + feide_people_log_clean(message), file=sys.stderr, flush=True)
+    wait in a buffer. A line that cannot be written is dropped: a full or
+    closed log must not stop a request."""
+    try:
+        print(sys.argv[0] + ": " + feide_people_log_clean(message), file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass
 
 
 def feide_people_parse_args(argv: list[str]) -> argparse.Namespace:
@@ -1186,7 +1195,7 @@ def feide_people_ad_search(config: Config, ad_filter: Optional[str], limit: int,
                 return
             control.cookie = cookie
     finally:
-        conn.unbind_s()
+        feide_people_ad_close(conn)
 
 
 def feide_people_ad_lookup(config: Config, uid: str) -> Optional[AdAttrs]:
@@ -1589,15 +1598,38 @@ class feide_people_handler(socketserver.StreamRequestHandler):
     """Answers one request from slapd on one connection."""
 
     def handle(self) -> None:
+        """Answers the request. Whatever goes wrong, slapd gets an answer
+        and the log gets a line; no error leaves this function. When
+        slapd has closed the connection there is nobody to answer, and
+        that is one log line."""
+        try:
+            self.answer()
+        except feide_people_slapd_gone as error:
+            feide_people_log("REQUEST not answered, slapd closed the connection: %s" % error)
+        except Exception as error:
+            feide_people_log("ALARM request failed with an unexpected error, %s: %s" % (type(error).__name__, error))
+            try:
+                self.wfile.write(feide_people_result(FEIDE_PEOPLE_LDAP_OTHER, info="internal error").encode("utf-8"))
+            except OSError:
+                pass
+
+    def answer(self) -> None:
         """Reads the request, logs it, answers it and logs the outcome."""
         config: Config = self.server.config
 
         def write(text: str) -> None:
-            """Takes text; sends it to slapd as UTF-8."""
-            self.wfile.write(text.encode("utf-8"))
+            """Takes text; sends it to slapd as UTF-8. Raises
+            feide_people_slapd_gone when slapd has closed the
+            connection."""
+            try:
+                self.wfile.write(text.encode("utf-8"))
+            except OSError as error:
+                raise feide_people_slapd_gone(str(error)) from None
 
         try:
             command, request = feide_people_read_request(self.rfile)
+        except OSError as error:
+            raise feide_people_slapd_gone(str(error)) from None
         except feide_people_bad_request as error:
             feide_people_log("REQUEST unreadable: %s" % error)
             write(feide_people_result(FEIDE_PEOPLE_LDAP_PROTOCOL_ERROR, info="bad request"))
@@ -1664,6 +1696,13 @@ class feide_people_server(socketserver.ThreadingMixIn, socketserver.UnixStreamSe
     daemon_threads: bool = True
     config: Config
 
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """Called by socketserver when a connection could not be handed to
+        a thread or its handler raised. Writes one ALARM line in place of
+        the traceback socketserver prints; the server keeps serving."""
+        error = sys.exc_info()[1]
+        feide_people_log("ALARM a connection from slapd was dropped, %s: %s" % (type(error).__name__, error))
+
 
 def feide_people_startup_check(config: Config) -> None:
     """Looks up SIKT_ACCOUNT in Active Directory and logs the outcome.
@@ -1725,19 +1764,23 @@ def feide_people_main() -> None:
     feide_people_startup_check(config)
     feide_people_guard_setup(config)
     path: str = config["FEIDE_PEOPLE_SOCKET"]
-    if os.path.exists(path):
-        os.unlink(path)
-    # The socket is created with the umask, so set it first: the socket is
-    # never reachable by anyone but its owner and its group, not even for
-    # the moment between creating it and the chmod below. The group is
-    # the one slapd is a member of. The program writes no files, so the
-    # umask can stay.
-    os.umask(0o007)
-    # One waiting place per slapd worker. socketserver reads this when it
-    # starts to listen, and its own default is 5.
-    feide_people_server.request_queue_size = config["BACKLOG"]
-    server = feide_people_server(path, feide_people_handler)
-    os.chmod(path, 0o660)
+    try:
+        if os.path.exists(path):
+            os.unlink(path)
+        # The socket is created with the umask, so set it first: the socket
+        # is never reachable by anyone but its owner and its group, not
+        # even for the moment between creating it and the chmod below. The
+        # group is the one slapd is a member of. The program writes no
+        # files, so the umask can stay.
+        os.umask(0o007)
+        # One waiting place per slapd worker. socketserver reads this when
+        # it starts to listen, and its own default is 5.
+        feide_people_server.request_queue_size = config["BACKLOG"]
+        server = feide_people_server(path, feide_people_handler)
+        os.chmod(path, 0o660)
+    except OSError as error:
+        feide_people_log("cannot open the socket %s: %s" % (path, error))
+        sys.exit(1)
     server.config = config
     signal.signal(signal.SIGTERM, feide_people_stop)
     signal.signal(signal.SIGINT, feide_people_stop)
@@ -1747,12 +1790,22 @@ def feide_people_main() -> None:
     else:
         feide_people_log("ALARM Two-factor authentication disabled.")
     try:
-        server.serve_forever()
+        # A request that fails is answered and logged by the handler and
+        # never gets here. An error that does get here comes from the
+        # server itself, and the state of the program is unknown after
+        # it: the program says so and exits, and the entrypoint stops the
+        # container, which Docker starts again with every check of the
+        # start.
+        try:
+            server.serve_forever()
+        except Exception as error:
+            feide_people_log("ALARM serving stopped with an unexpected error, %s: %s; exiting so the container starts again" % (type(error).__name__, error))
+            sys.exit(1)
     finally:
         server.server_close()
         try:
             os.unlink(path)
-        except FileNotFoundError:
+        except OSError:
             pass
         feide_people_log("stopped, " + path + " closed and deleted")
 
