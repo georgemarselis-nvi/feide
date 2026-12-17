@@ -10,7 +10,8 @@
 ; gone, and the capabilities are listed. The connection to Active
 ; Directory and the send to /dev/log come from the audit log of a first
 ; run in permissive mode, the audit line of runuser from a run with the
-; silent rules of the base policy switched off (semodule -DB).
+; silent rules of the base policy switched off (semodule -DB), and the
+; module line from the first start on a freshly installed host.
 ;
 ; Loaded on the host together with two templates of the udica package:
 ;
@@ -39,6 +40,10 @@
     ; The capabilities compose.yaml adds: NET_ADMIN for the rate limit
     ; (nft), SETUID and SETGID for runuser.
     (allow process process ( capability ( net_admin setgid setuid )))
+
+    ; nft asks the kernel for the modules its rules need (nft_limit for
+    ; the rate limit) the first time after a boot of the host.
+    (allow process kernel_t ( system ( module_request )))
 
     ; runuser reports the switch of user to the audit log of the host
     ; (PAM). The container has no capability to write there, which PAM
