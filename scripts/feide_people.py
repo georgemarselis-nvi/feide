@@ -1,4 +1,4 @@
-#!/usr/bin/python3.14 -Xpycache_prefix=/tmp/feide-pycache -Xpycache_prefix=/tmp/feide-pycache
+#!/usr/bin/python3.14 -Xpycache_prefix=/tmp/feide-pycache
 # scripts/feide_people.py
 # Answers the requests of slapd for the whole directory over the back-sock socket: the organisation entry from the env file, and people read live from Active Directory with the values FEIDE expects.
 #

@@ -1,4 +1,4 @@
-#!/usr/bin/python3 -Xpycache_prefix=/tmp/feide-pycache -Xpycache_prefix=/tmp/feide-pycache
+#!/usr/bin/python3 -Xpycache_prefix=/tmp/feide-pycache
 # scripts/register_org_with_sikt.py
 #
 # Registration form for a new FEIDE-in-a-box organisation, in the
