@@ -65,8 +65,11 @@ on their side.
 [^1]: `scripts/build_iso.sh` has a `--help` option for more advanced handling. Reading
 through it will allow you to fully automate the installation.
 
-FEIDE-in-a-box includes [a scanner](docs/feide_scanner.md) you can use: It scans your Active Directory to ensure
-the accounts you connect are compatible with [the rules FEIDE requires](docs/feide_scanner_rules.md).
+## The scanner
+
+FEIDE-in-a-box includes [an account scanner](docs/feide_scanner.md) you can use: It scans
+your Active Directory installation to ensure the accounts you connect are compatible with
+[the rules FEIDE requires](docs/feide_scanner_rules.md).
 
 ## The rest
 
