@@ -188,6 +188,30 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
   sent, since Active Directory has to check it.
 
 
+## After the installation
+
+The virtual machine keeps the installer ISO attached as a CD-ROM after the
+installation. Detach it on the hypervisor and delete the ISO, which is no
+longer needed and holds the values given to build_iso.sh, the join password
+included when it was given. `<vm>` is the name of the virtual machine,
+`<target>` is the CD-ROM device the first command lists (for example sda) and
+`<release>` is the AlmaLinux release the ISO was built for.
+
+```
+virsh domblklist <vm>
+```
+
+```
+virsh detach-disk <vm> <target> --config
+```
+
+```
+rm /var/lib/libvirt/iso/AlmaLinux-<release>-feide-x86_64-boot.iso
+```
+
+The detach applies from the next start of the virtual machine.
+
+
 ## Operation
 
 The logs stay in the journal of the virtual machine. The certificate and key are
