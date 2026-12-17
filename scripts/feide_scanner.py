@@ -101,6 +101,10 @@ FEIDE_CHECK_AD_CAPABILITY: str = "1.2.840.113556.1.4.800"
 FEIDE_CHECK_SERVER_AD: str = "ad"
 FEIDE_CHECK_SERVER_OPENLDAP: str = "openldap"
 FEIDE_CHECK_STATE_DIR: str = "/var/lib/feide"
+# Seconds the scanner waits for the directory to accept a connection, and
+# the same for each answer. Without them a directory that stops answering
+# holds the scanner forever.
+FEIDE_CHECK_AD_TIMEOUT: int = 30
 # The report goes out by mail when --mail-relay and --mail-to are given;
 # the relay is checked before the scan, so a dead relay is reported before
 # the directory is read. Plain SMTP, no authentication: the relay is the
@@ -377,6 +381,8 @@ def feide_check_connect(uri: str) -> ldap.ldapobject.LDAPObject:
     conn = ldap.initialize(uri)
     conn.set_option(ldap.OPT_PROTOCOL_VERSION, 3)
     conn.set_option(ldap.OPT_REFERRALS, 0)
+    conn.set_option(ldap.OPT_NETWORK_TIMEOUT, FEIDE_CHECK_AD_TIMEOUT)
+    conn.set_option(ldap.OPT_TIMEOUT, FEIDE_CHECK_AD_TIMEOUT)
     conn.sasl_interactive_bind_s("", ldap.sasl.gssapi())
     return conn
 
@@ -659,12 +665,15 @@ def feide_check_print_table(rows: list[list[str]]) -> None:
 
 def feide_check_load_state(path: str) -> Optional[set[str]]:
     """Takes the state file path; returns the finding lines it holds, or None
-    when there is no previous scan."""
+    when there is no previous scan. Raises ValueError for a state file
+    that is there and cannot be read."""
     try:
         with open(path, encoding="utf-8") as handle:
             return {line.rstrip("\n") for line in handle if line.strip()}
     except FileNotFoundError:
         return None
+    except (OSError, UnicodeDecodeError) as error:
+        raise ValueError(f"state file {path} cannot be read: {error}") from None
 
 
 def feide_check_save_state(path: str, lines: set[str]) -> None:
@@ -740,7 +749,11 @@ def feide_check_report(findings: set[Finding], args: argparse.Namespace) -> int:
             excepted.append((finding, reason))
     findings = open_findings
     lines = {feide_check_format(finding) for finding in findings}
-    previous = feide_check_load_state(args.state) if args.full_scan else None
+    try:
+        previous = feide_check_load_state(args.state) if args.full_scan else None
+    except ValueError as error:
+        print(f"{sys.argv[0]}: {error}", file=sys.stderr)
+        return 2
     new: list[str] = sorted(lines - previous) if previous is not None else []
     fixed: set[str] = previous - lines if previous is not None else set()
     only: set[str] = {name.strip().lower() for name in args.only.split(",") if name.strip()}
@@ -866,5 +879,16 @@ def feide_check_main(argv: list[str]) -> int:
     return code
 
 
+def feide_check_run(argv: list[str]) -> int:
+    """Takes the command line arguments; runs feide_check_main and returns
+    its exit code. An error nothing else caught becomes one line on
+    standard error and exit code 2, not a traceback."""
+    try:
+        return feide_check_main(argv)
+    except Exception as error:
+        print(f"{sys.argv[0]}: unexpected error, {type(error).__name__}: {error}", file=sys.stderr)
+        return 2
+
+
 if __name__ == "__main__":
-    sys.exit(feide_check_main(sys.argv[1:]))
+    sys.exit(feide_check_run(sys.argv[1:]))
