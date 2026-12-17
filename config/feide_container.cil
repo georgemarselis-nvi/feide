@@ -1,0 +1,60 @@
+; config/feide_container.cil
+;
+; SELinux policy for the FEIDE container, for the host. With it the
+; processes of the container run confined as feide_container.process
+; and may touch only what is listed here.
+;
+; Made with udica from "docker inspect feide" and corrected by hand: the
+; gssproxy lines name the types of the system service, the lines udica
+; wrote for /dev/logibm (a mouse device it mistook for /dev/log) are
+; gone, and the capabilities are listed.
+;
+; Loaded on the host together with two templates of the udica package:
+;
+;   semodule -i config/feide_container.cil /usr/share/udica/templates/base_container.cil /usr/share/udica/templates/net_container.cil
+;
+; Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
+; Author: George Marselis <george.marselis@vetinst.no>
+;
+; This program is free software: you can redistribute it and/or modify
+; it under the terms of the GNU General Public License as published by
+; the Free Software Foundation, either version 3 of the License, or
+; (at your option) any later version.
+;
+; This program is distributed in the hope that it will be useful,
+; but WITHOUT ANY WARRANTY; without even the implied warranty of
+; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+; GNU General Public License for more details.
+;
+; You should have received a copy of the GNU General Public License
+; along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+(block feide_container
+    (blockinherit container)
+    (blockinherit restricted_net_container)
+
+    ; The capabilities compose.yaml adds: NET_ADMIN for the rate limit
+    ; (nft), SETUID and SETGID for runuser.
+    (allow process process ( capability ( net_admin setgid setuid )))
+
+    ; slapd listens on 636.
+    (allow process ldap_port_t ( tcp_socket ( name_bind )))
+
+    ; The socket of the gssproxy of the host, /var/lib/gssproxy/feide,
+    ; mounted at /run/feide-gssproxy.
+    (allow process gssproxy_t ( unix_stream_socket ( connectto )))
+    (allow process gssproxy_var_lib_t ( dir ( getattr ioctl lock open read search )))
+    (allow process gssproxy_var_lib_t ( sock_file ( getattr open read write append )))
+
+    ; /dev/log of the host: slapd and feide_people.py log to the journal.
+    (allow process devlog_t ( sock_file ( getattr open read write append )))
+    (allow process syslogd_t ( unix_dgram_socket ( sendto )))
+
+    ; feide.crt, feide.key and ad-ca.crt under /etc/pki/tls.
+    (allow process cert_t ( dir ( getattr ioctl lock open read search )))
+    (allow process cert_t ( file ( getattr ioctl lock open read )))
+
+    ; /etc/feide/env.
+    (allow process etc_t ( dir ( getattr ioctl lock open read search )))
+    (allow process etc_t ( file ( getattr ioctl lock open read )))
+)
