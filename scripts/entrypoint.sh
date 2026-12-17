@@ -25,8 +25,8 @@
 # base DN from DOMAIN (dfo.no -> dc=dfo,dc=no). Fills slapd.conf from
 # its template, checks it with slaptest, prints every setting with the
 # organisation number first, starts feide_people.py (which answers the
-# organisation entry and the people) and hands over to slapd on LDAPS
-# only.
+# organisation entry and the people) and slapd on LDAPS only, and then
+# watches the two.
 #
 # Nothing here is interactive and nothing here writes a secret: the
 # socket of gssproxy or the client certificate, the certificate and the
@@ -53,12 +53,18 @@
 # 0660; the ldap user is a member of the feide-in-a-box group, and that
 # membership gives it the socket and nothing else.
 #
-# The container starts as root, and root does four things: it loads the
+# The container starts as root, and root does five things: it loads the
 # rate limit on 636 (ratelimit.nft, which needs NET_ADMIN, added in
 # compose.yaml); it loads the rule that lets only the addresses in
 # FEIDE_PEOPLE_SIKT_ADDRESSES open a connection to 636, read from the
-# env file as text; it starts feide_people.py as feide-in-a-box; and it
-# hands over to slapd as ldap. Root handles no secret.
+# env file as text; it starts feide_people.py as feide-in-a-box; it
+# starts slapd as ldap; and it watches the two. Root handles no secret.
+#
+# slapd without feide_people.py answers every request with an error, and
+# feide_people.py without slapd answers nobody. So when either one ends,
+# root writes an ALARM line and stops the container, and Docker starts
+# the container again (restart in compose.yaml), with every check of the
+# start.
 #
 # The machine keytab is not in the container. gssproxy runs on the host,
 # reads /etc/krb5.keytab there and does the Kerberos work for the user
@@ -412,13 +418,23 @@ entrypoint_sikt_only() {
 
 # As root, the whole start: the rate limit, the Sikt-only rule,
 # slapd.conf and the summary as ldap, feide_people.py as feide-in-a-box,
-# then slapd as ldap in place of this script.
+# then slapd as ldap. After that root waits for the first of the two to
+# end, says which one it was and stops the container with code 1.
 entrypoint_root() {
 	entrypoint_ratelimit
 	entrypoint_sikt_only
 	/usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- "$ENTRYPOINT_SELF" --prepare || exit 1
 	entrypoint_start_people
-	exec /usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- "$ENTRYPOINT_SELF" --slapd
+	/usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- "$ENTRYPOINT_SELF" --slapd &
+	slapd_pid=$!
+	ended_pid=""
+	ended_status=0
+	wait -n -p ended_pid "$people_pid" "$slapd_pid" || ended_status=$?
+	ended_name=slapd
+	if [[ "$ended_pid" == "$people_pid" ]]; then
+		ended_name=feide_people.py
+	fi
+	entrypoint_fail "ALARM $ended_name ended with code $ended_status; the container stops and Docker starts it again"
 }
 
 # Takes the user a step must run as. Fails when the script runs as

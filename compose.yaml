@@ -33,6 +33,12 @@ services:
     image: localhost/feide-in-a-box
     pull_policy: build
     container_name: feide
+    # The entrypoint stops the container when slapd or feide_people.py
+    # ends. Docker then starts the container again, and keeps doing so
+    # with a growing pause, one minute at most, until it stays up. A
+    # container stopped by hand (docker stop, docker compose down) stays
+    # stopped.
+    restart: unless-stopped
     # Root in the container keeps three capabilities and loses the rest:
     # NET_ADMIN for nft (the rate limit and the Sikt-only rule on 636),
     # SETUID and SETGID for runuser (slapd as ldap, feide_people.py as
