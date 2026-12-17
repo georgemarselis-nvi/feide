@@ -628,17 +628,29 @@ def register_org_with_sikt_main() -> int:
         values["sshkey_file"] = feide_registration.feide_registration_key_path(values)
     else:
         values["sshkey_file"] = os.path.abspath(feide_registration.feide_registration_key_file_name(values))
-        with open(values["sshkey_file"], "w", encoding="utf-8") as key:
-            key.write(pasted)
+        try:
+            with open(values["sshkey_file"], "w", encoding="utf-8") as key:
+                key.write(pasted)
+        except OSError as error:
+            print("%s: cannot write the SSH key file %s: %s" % (sys.argv[0], values["sshkey_file"], error), file=sys.stderr)
+            return 1
     if values["acme_eab_hmac"]:
         values["acme_eab_hmac_file"] = os.path.abspath(feide_registration.feide_registration_hmac_file_name(values))
-        with os.fdopen(os.open(values["acme_eab_hmac_file"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as hmac_file:
-            hmac_file.write(values["acme_eab_hmac"] + "\n")
-        os.chmod(values["acme_eab_hmac_file"], 0o600)
+        try:
+            with os.fdopen(os.open(values["acme_eab_hmac_file"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as hmac_file:
+                hmac_file.write(values["acme_eab_hmac"] + "\n")
+            os.chmod(values["acme_eab_hmac_file"], 0o600)
+        except OSError as error:
+            print("%s: cannot write the HMAC key file %s: %s" % (sys.argv[0], values["acme_eab_hmac_file"], error), file=sys.stderr)
+            return 1
     message = feide_registration.feide_registration_email(values)
     path = os.path.abspath(feide_registration.feide_registration_eml_file_name(values))
-    with open(path, "wb") as eml:
-        eml.write(bytes(message))
+    try:
+        with open(path, "wb") as eml:
+            eml.write(bytes(message))
+    except OSError as error:
+        print("%s: cannot write the email file %s: %s" % (sys.argv[0], path, error), file=sys.stderr)
+        return 1
     register_org_with_sikt_print()
     register_org_with_sikt_print(REGISTER_ORG_WITH_SIKT_RULE)
     register_org_with_sikt_print()
