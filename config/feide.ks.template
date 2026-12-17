@@ -98,6 +98,9 @@ adcli
 krb5-workstation
 # does the Kerberos work for the FEIDE proxy with the machine keytab
 gssproxy
+# ships the two template files the SELinux policy of the container is
+# loaded with
+udica
 # clones the FEIDE repository into /opt/feide
 git
 # orchestrator.sh: dig and jq
@@ -233,6 +236,20 @@ EOF
 /usr/bin/mkdir -p /var/lib/gssproxy/feide
 /usr/sbin/restorecon -R /etc/gssproxy /var/lib/gssproxy
 /usr/bin/systemctl enable gssproxy.service
+
+#
+# SELinux for the container. /etc/docker/daemon.json turns SELinux on in
+# Docker: "selinux-enabled": true. Without it Docker runs every
+# container unconfined (spc_t). The reason is written here because JSON
+# allows no comments and Docker refuses a file with a field it does not
+# know. The policy feide_container (config/feide_container.cil) lists
+# what the FEIDE container may touch on the host, and compose.yaml runs
+# the container under it (label=type:feide_container.process). The
+# policy is loaded together with two templates of the udica package.
+# -n: the policy is stored now and loaded at the first boot, because
+# the installer runs a policy of its own.
+/usr/bin/install -D -o root -g root -m 0644 /opt/feide/config/docker_daemon.json /etc/docker/daemon.json
+/usr/sbin/semodule -n -i /opt/feide/config/feide_container.cil /usr/share/udica/templates/base_container.cil /usr/share/udica/templates/net_container.cil
 
 #
 # /etc/feide/env: the values given to build_iso.sh; orchestrator.sh looks

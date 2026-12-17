@@ -39,6 +39,12 @@ services:
     # feide-in-a-box). No process can gain rights it did not start with.
     # `docker stop` ends the container after the 10 seconds Docker waits;
     # nothing is lost, since no process keeps state on disk.
+    # SELinux: the processes run confined under the policy
+    # feide_container (config/feide_container.cil), which lists what the
+    # container may touch on the host. The host must have the policy
+    # loaded and "selinux-enabled": true in /etc/docker/daemon.json
+    # (config/docker_daemon.json); the kickstart does both. A Docker
+    # without SELinux ignores the label line.
     cap_drop:
       - ALL
     cap_add:
@@ -47,6 +53,7 @@ services:
       - SETGID
     security_opt:
       - no-new-privileges:true
+      - label=type:feide_container.process
     ports:
       - "636:636"
     logging:

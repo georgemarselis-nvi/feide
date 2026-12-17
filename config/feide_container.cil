@@ -7,7 +7,10 @@
 ; Made with udica from "docker inspect feide" and corrected by hand: the
 ; gssproxy lines name the types of the system service, the lines udica
 ; wrote for /dev/logibm (a mouse device it mistook for /dev/log) are
-; gone, and the capabilities are listed.
+; gone, and the capabilities are listed. The connection to Active
+; Directory and the send to /dev/log come from the audit log of a first
+; run in permissive mode, the audit line of runuser from a run with the
+; silent rules of the base policy switched off (semodule -DB).
 ;
 ; Loaded on the host together with two templates of the udica package:
 ;
@@ -37,8 +40,16 @@
     ; (nft), SETUID and SETGID for runuser.
     (allow process process ( capability ( net_admin setgid setuid )))
 
-    ; slapd listens on 636.
-    (allow process ldap_port_t ( tcp_socket ( name_bind )))
+    ; runuser reports the switch of user to the audit log of the host
+    ; (PAM). The container has no capability to write there, which PAM
+    ; accepts; a refusal by SELinux it does not accept, and runuser
+    ; stops with "failed to establish user credentials". The base
+    ; policy refuses this without logging it.
+    (allow process process ( netlink_audit_socket ( nlmsg_relay )))
+
+    ; slapd listens on 636, and feide_people.py connects to the LDAP
+    ; ports of Active Directory.
+    (allow process ldap_port_t ( tcp_socket ( name_bind name_connect )))
 
     ; The socket of the gssproxy of the host, /var/lib/gssproxy/feide,
     ; mounted at /run/feide-gssproxy.
@@ -47,8 +58,10 @@
     (allow process gssproxy_var_lib_t ( sock_file ( getattr open read write append )))
 
     ; /dev/log of the host: slapd and feide_people.py log to the journal.
+    ; systemd opens that socket before the policy is loaded, so it has
+    ; the label of the kernel.
     (allow process devlog_t ( sock_file ( getattr open read write append )))
-    (allow process syslogd_t ( unix_dgram_socket ( sendto )))
+    (allow process kernel_t ( unix_dgram_socket ( sendto )))
 
     ; feide.crt, feide.key and ad-ca.crt under /etc/pki/tls.
     (allow process cert_t ( dir ( getattr ioctl lock open read search )))

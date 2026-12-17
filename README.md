@@ -195,7 +195,8 @@ placed on the virtual machine by hand and mounted into the container.
 
 Start the proxy with `docker compose up` in the repository. compose.yaml
 builds the image, drops every capability except NET_ADMIN, SETUID and
-SETGID, forbids new privileges, publishes 636, sets the journald log
+SETGID, forbids new privileges, runs the container under the SELinux
+policy feide_container, publishes 636, sets the journald log
 driver and mounts these files from the virtual machine, read-only. A file
 that is missing on the virtual machine stops the start.
 
@@ -258,6 +259,48 @@ that is missing on the virtual machine stops the start.
 - /etc/pki/tls/certs/ad-ca.crt: the CA that signed the Active Directory
   LDAPS certificate.
 - /dev/log: the syslog socket of the virtual machine, which slapd logs to.
+
+SELinux confines the container: its processes run as
+feide_container.process and may touch only what the policy in
+config/feide_container.cil lists (the mounts above, port 636, the LDAP
+ports of Active Directory and the socket of gssproxy). No file on the
+virtual machine is relabelled. Docker applies SELinux to containers only
+when /etc/docker/daemon.json says so; config/docker_daemon.json is that
+file. The kickstart installs it and loads the policy. By hand, in the
+repository:
+
+```
+dnf install -y udica
+```
+
+```
+install -D -o root -g root -m 0644 config/docker_daemon.json /etc/docker/daemon.json
+```
+
+```
+semodule -i config/feide_container.cil /usr/share/udica/templates/base_container.cil /usr/share/udica/templates/net_container.cil
+```
+
+```
+systemctl restart docker
+```
+
+The policy was made with udica and corrected against the audit log. When
+a change gives the container something new to reach and SELinux refuses
+it, this lists the refusals, including the ones the base policy does not
+log:
+
+```
+semodule -DB
+```
+
+```
+ausearch -m avc -ts recent | grep feide_container
+```
+
+```
+semodule -B
+```
 
 compose.yaml covers AD_BIND_METHOD=keytab. With certificate, the client
 certificate and key replace the gssproxy line in compose.yaml.
