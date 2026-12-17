@@ -57,22 +57,22 @@ DISCOVER_DOMAIN_EGRESS_SERVICES="${DISCOVER_DOMAIN_EGRESS_SERVICES:-https://ifco
 
 # Takes a string, returns 0 if it is a dotted-quad IPv4 address.
 discover_domain_is_ipv4() {
-	echo "$1" | /usr/bin/grep -E -x '([0-9]{1,3}\.){3}[0-9]{1,3}' >/dev/null
+    echo "$1" | /usr/bin/grep -E -x '([0-9]{1,3}\.){3}[0-9]{1,3}' >/dev/null
 }
 
 # Asks each egress service in turn; prints the first plausible address.
 discover_domain_egress_ip() {
-	for service in $DISCOVER_DOMAIN_EGRESS_SERVICES; do
-		# -S --fail: a TLS or HTTP failure is reported on stderr, not
-		# silently turned into an empty answer.
-		ip=$(/usr/bin/curl -sS --fail --max-time 10 "$service" | /usr/bin/tr -d '[:space:]')
-		if discover_domain_is_ipv4 "$ip"; then
-			echo "$ip"
-			return 0
-		fi
-		echo "${BASH_SOURCE[0]}: no usable answer from $service, trying next" >&2
-	done
-	return 1
+    for service in $DISCOVER_DOMAIN_EGRESS_SERVICES; do
+        # -S --fail: a TLS or HTTP failure is reported on stderr, not
+        # silently turned into an empty answer.
+        ip=$(/usr/bin/curl -sS --fail --max-time 10 "$service" | /usr/bin/tr -d '[:space:]')
+        if discover_domain_is_ipv4 "$ip"; then
+            echo "$ip"
+            return 0
+        fi
+        echo "${BASH_SOURCE[0]}: no usable answer from $service, trying next" >&2
+    done
+    return 1
 }
 
 # Takes a string, returns 0 if it is a hostname of at least two labels:
@@ -82,63 +82,63 @@ discover_domain_egress_ip() {
 # as root, so nothing else may pass. The case test rejects any other
 # character first, a newline included, since grep matches line by line.
 discover_domain_is_hostname() {
-	case "$1" in
-		''|*[!a-z0-9.-]*) return 1 ;;
-	esac
-	echo "$1" | /usr/bin/grep -E -x '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+' >/dev/null
+    case "$1" in
+        ''|*[!a-z0-9.-]*) return 1 ;;
+    esac
+    echo "$1" | /usr/bin/grep -E -x '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+' >/dev/null
 }
 
 # Takes a hostname, prints its last two labels.
 discover_domain_last_two_labels() {
-	echo "$1" | /usr/bin/awk -F. '{print $(NF-1)"."$NF}'
+    echo "$1" | /usr/bin/awk -F. '{print $(NF-1)"."$NF}'
 }
 
 # PTR for an address, or empty.
 discover_domain_ptr_of() {
-	/usr/bin/dig +short -x "$1" 2>/dev/null | /usr/bin/sed 's/\.$//'
+    /usr/bin/dig +short -x "$1" 2>/dev/null | /usr/bin/sed 's/\.$//'
 }
 
 # IP of the resolver dig used for a reverse lookup of the address.
 discover_domain_resolver_ip() {
-	/usr/bin/dig -x "$1" 2>/dev/null | /usr/bin/awk -F'[()]' '/^;; SERVER:/ {print $2; exit}'
+    /usr/bin/dig -x "$1" 2>/dev/null | /usr/bin/awk -F'[()]' '/^;; SERVER:/ {print $2; exit}'
 }
 
 # Prints the domain on stdout; returns 1 if it cannot be determined.
 discover_domain() {
-	ip=$(discover_domain_egress_ip)
-	[[ -n "$ip" ]] || return 1
+    ip=$(discover_domain_egress_ip)
+    [[ -n "$ip" ]] || return 1
 
-	ptr=$(discover_domain_ptr_of "$ip")
-	if [[ -n "$ptr" ]]; then
-		domain=$(discover_domain_last_two_labels "$ptr")
-	else
-		resolver=$(discover_domain_resolver_ip "$ip")
-		[[ -n "$resolver" ]] || return 1
+    ptr=$(discover_domain_ptr_of "$ip")
+    if [[ -n "$ptr" ]]; then
+        domain=$(discover_domain_last_two_labels "$ptr")
+    else
+        resolver=$(discover_domain_resolver_ip "$ip")
+        [[ -n "$resolver" ]] || return 1
 
-		resolver_name=$(discover_domain_ptr_of "$resolver")
-		[[ -n "$resolver_name" ]] || return 1
+        resolver_name=$(discover_domain_ptr_of "$resolver")
+        [[ -n "$resolver_name" ]] || return 1
 
-		domain=$(discover_domain_last_two_labels "$resolver_name")
-	fi
+        domain=$(discover_domain_last_two_labels "$resolver_name")
+    fi
 
-	domain=$(echo "$domain" | /usr/bin/tr '[:upper:]' '[:lower:]')
-	if ! discover_domain_is_hostname "$domain"; then
-		echo "${BASH_SOURCE[0]}: refusing '$domain': not a hostname" >&2
-		return 1
-	fi
-	echo "$domain"
+    domain=$(echo "$domain" | /usr/bin/tr '[:upper:]' '[:lower:]')
+    if ! discover_domain_is_hostname "$domain"; then
+        echo "${BASH_SOURCE[0]}: refusing '$domain': not a hostname" >&2
+        return 1
+    fi
+    echo "$domain"
 }
 
 discover_domain_main() {
-	if domain=$(discover_domain); then
-		echo "$domain"
-	else
-		echo "${BASH_SOURCE[0]}: could not determine domain; no egress address, or no PTR and no resolvable resolver name" >&2
-		exit 1
-	fi
+    if domain=$(discover_domain); then
+        echo "$domain"
+    else
+        echo "${BASH_SOURCE[0]}: could not determine domain; no egress address, or no PTR and no resolvable resolver name" >&2
+        exit 1
+    fi
 }
 
 # Run main only when executed, not when sourced.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-	discover_domain_main "$@"
+    discover_domain_main "$@"
 fi

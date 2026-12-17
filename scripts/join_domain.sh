@@ -44,52 +44,52 @@ set -eu
 JOIN_DOMAIN_KEYTAB="${JOIN_DOMAIN_KEYTAB:-/etc/krb5.keytab}"
 
 join_domain_usage() {
-	echo "usage: $0 <domain>" >&2
-	echo "example: $0 dfo.no" >&2
-	return 2
+    echo "usage: $0 <domain>" >&2
+    echo "example: $0 dfo.no" >&2
+    return 2
 }
 
 join_domain_require_root() {
-	if [[ "$(/usr/bin/id -u)" -ne 0 ]]; then
-		echo "$0: must run as root" >&2
-		return 1
-	fi
+    if [[ "$(/usr/bin/id -u)" -ne 0 ]]; then
+        echo "$0: must run as root" >&2
+        return 1
+    fi
 }
 
 # Takes a domain. Joins it and verifies the keytab; returns 1 on failure.
 join_domain() {
-	domain="$1"
+    domain="$1"
 
-	join_domain_require_root || return 1
+    join_domain_require_root || return 1
 
-	echo "Joining $domain via realmd (sssd backend)."
-	echo "You will be prompted for a domain join account and password."
-	echo "The password is used once, for this join, and is not stored by this script."
+    echo "Joining $domain via realmd (sssd backend)."
+    echo "You will be prompted for a domain join account and password."
+    echo "The password is used once, for this join, and is not stored by this script."
 
-	/usr/sbin/realm join --client-software=sssd "$domain" || return 1
+    /usr/sbin/realm join --client-software=sssd "$domain" || return 1
 
-	if [[ ! -f "$JOIN_DOMAIN_KEYTAB" ]]; then
-		echo "$0: realm join reported success but $JOIN_DOMAIN_KEYTAB is missing" >&2
-		return 1
-	fi
+    if [[ ! -f "$JOIN_DOMAIN_KEYTAB" ]]; then
+        echo "$0: realm join reported success but $JOIN_DOMAIN_KEYTAB is missing" >&2
+        return 1
+    fi
 
-	# The join is for the keytab only: deny every AD account a login on
-	# this host.
-	if ! /usr/sbin/realm deny --all; then
-		echo "$0: realm deny --all failed; AD users can still log in to this host" >&2
-		return 1
-	fi
+    # The join is for the keytab only: deny every AD account a login on
+    # this host.
+    if ! /usr/sbin/realm deny --all; then
+        echo "$0: realm deny --all failed; AD users can still log in to this host" >&2
+        return 1
+    fi
 
-	echo "Join complete. Machine keytab at $JOIN_DOMAIN_KEYTAB. Logins by AD users are denied."
-	echo "Mount this keytab into the container; do not run this script again unless the machine leaves and rejoins the domain."
+    echo "Join complete. Machine keytab at $JOIN_DOMAIN_KEYTAB. Logins by AD users are denied."
+    echo "Mount this keytab into the container; do not run this script again unless the machine leaves and rejoins the domain."
 }
 
 join_domain_main() {
-	[[ $# -eq 1 ]] || { join_domain_usage; exit 2; }
-	join_domain "$1" || exit 1
+    [[ $# -eq 1 ]] || { join_domain_usage; exit 2; }
+    join_domain "$1" || exit 1
 }
 
 # Run main only when executed, not when sourced.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-	join_domain_main "$@"
+    join_domain_main "$@"
 fi

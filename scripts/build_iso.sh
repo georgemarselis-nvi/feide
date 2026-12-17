@@ -267,224 +267,224 @@ BUILD_ISO_ACME_EAB_KID=""
 BUILD_ISO_ACME_EAB_HMAC_KEY=""
 
 build_iso_usage() {
-	echo "usage: $0 -r <release> -k <kickstart> [options]" >&2
-	echo "  -r, --release <release>    AlmaLinux release to build from, such as 9.8" >&2
-	echo "  -k, --kickstart <file>     kickstart or template to put on the ISO (needs the %addon org_nvi_ad_join section)" >&2
-	echo "  -c, --cmdline <arguments>  optional; more kernel arguments, added after \"$BUILD_ISO_CMDLINE\"" >&2
-	echo "  --join-domain <domain>     optional; fills in the AD domain on the %addon line" >&2
-	echo "  --join-user <user>         optional; fills in the AD join user on the %addon line" >&2
-	echo "  --join-password <password> optional; fills in the join password (plain text in the ISO)" >&2
-	echo "  --hostname <name>          template only; full host name" >&2
-	echo "  --ip <address>             template only; IPv4 address of the host" >&2
-	echo "  --netmask <mask>           template only; IPv4 netmask" >&2
-	echo "  --gateway <address>        template only; IPv4 gateway" >&2
-	echo "  --nameserver <addresses>   template only; IPv4 DNS servers, separated by commas" >&2
-	echo "  --sshkey <file>            template only; public key file for alma, may be given more than once" >&2
-	echo "  --ntp-server <host>        template only, optional; NTP server, may be given more than once" >&2
-	echo "  --repo <url>               template only, optional; https URL of the repository cloned into /opt/feide (default $BUILD_ISO_REPO_DEFAULT)" >&2
-	echo "  --branch <name>            template only, optional; branch of the repository cloned into /opt/feide (default: the default branch)" >&2
-	echo "  --organization <number>    template only, optional; organisation number, nine digits" >&2
-	echo "  --org-name <name>          template only, optional; legal name of the organisation" >&2
-	echo "  --ad-ou-dn <dn>            template only, optional; the OU whose name is the acronym" >&2
-	echo "  --org-mail <addresses>     template only; FEIDE contact addresses, comma separated" >&2
-	echo "  --account-pattern <list>   template only; which account names are people, a comma separated list of regular expressions such as ab[0-9]{4},13jane" >&2
-	echo "  --affiliation <list>       template only, optional; default \"member employee\"" >&2
-	echo "  --sikt-account <account>   template only, optional; default feide" >&2
-	echo "  --public-name <name>       template only, optional; public name of the proxy (default feide.<domain>)" >&2
-	echo "  --smtp-host <host[:port]>  template only, optional; mail relay of the organisation, as host or host:port" >&2
-	echo "  --acme-server <url>        template only, optional; ACME directory URL, with the two --acme-eab options" >&2
-	echo "  --acme-eab-kid <id>        template only, optional; External Account Binding key ID" >&2
-	echo "  --acme-eab-hmac-key <key>  template only, optional; External Account Binding HMAC key (plain text in the ISO)" >&2
-	echo "  --acme-eab-hmac-key-file <file>  template only, optional; file holding the HMAC key, in place of --acme-eab-hmac-key" >&2
-	echo "  --two-factor <on|off>      template only, optional; off: Disable FEIDE second factor authentication (default on)" >&2
-	echo "  --allow-weak-dc-key        template only, optional; AD_ALLOW_WEAK_KEY='true', a domain controller key under 2048 bits is accepted" >&2
-	echo "  --debug                    template only, optional; DISABLE_SIKT_ADDRESS_CHECKING='true' and a throwaway AD CA" >&2
-	echo "  --add-rc4                  optional; lets Kerberos use RC4 for a join user with no AES keys in AD" >&2
-	echo "  -h, --help                 print this and exit" >&2
-	echo "example: $0 --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub" >&2
-	echo "needs root to run" >&2
+    echo "usage: $0 -r <release> -k <kickstart> [options]" >&2
+    echo "  -r, --release <release>    AlmaLinux release to build from, such as 9.8" >&2
+    echo "  -k, --kickstart <file>     kickstart or template to put on the ISO (needs the %addon org_nvi_ad_join section)" >&2
+    echo "  -c, --cmdline <arguments>  optional; more kernel arguments, added after \"$BUILD_ISO_CMDLINE\"" >&2
+    echo "  --join-domain <domain>     optional; fills in the AD domain on the %addon line" >&2
+    echo "  --join-user <user>         optional; fills in the AD join user on the %addon line" >&2
+    echo "  --join-password <password> optional; fills in the join password (plain text in the ISO)" >&2
+    echo "  --hostname <name>          template only; full host name" >&2
+    echo "  --ip <address>             template only; IPv4 address of the host" >&2
+    echo "  --netmask <mask>           template only; IPv4 netmask" >&2
+    echo "  --gateway <address>        template only; IPv4 gateway" >&2
+    echo "  --nameserver <addresses>   template only; IPv4 DNS servers, separated by commas" >&2
+    echo "  --sshkey <file>            template only; public key file for alma, may be given more than once" >&2
+    echo "  --ntp-server <host>        template only, optional; NTP server, may be given more than once" >&2
+    echo "  --repo <url>               template only, optional; https URL of the repository cloned into /opt/feide (default $BUILD_ISO_REPO_DEFAULT)" >&2
+    echo "  --branch <name>            template only, optional; branch of the repository cloned into /opt/feide (default: the default branch)" >&2
+    echo "  --organization <number>    template only, optional; organisation number, nine digits" >&2
+    echo "  --org-name <name>          template only, optional; legal name of the organisation" >&2
+    echo "  --ad-ou-dn <dn>            template only, optional; the OU whose name is the acronym" >&2
+    echo "  --org-mail <addresses>     template only; FEIDE contact addresses, comma separated" >&2
+    echo "  --account-pattern <list>   template only; which account names are people, a comma separated list of regular expressions such as ab[0-9]{4},13jane" >&2
+    echo "  --affiliation <list>       template only, optional; default \"member employee\"" >&2
+    echo "  --sikt-account <account>   template only, optional; default feide" >&2
+    echo "  --public-name <name>       template only, optional; public name of the proxy (default feide.<domain>)" >&2
+    echo "  --smtp-host <host[:port]>  template only, optional; mail relay of the organisation, as host or host:port" >&2
+    echo "  --acme-server <url>        template only, optional; ACME directory URL, with the two --acme-eab options" >&2
+    echo "  --acme-eab-kid <id>        template only, optional; External Account Binding key ID" >&2
+    echo "  --acme-eab-hmac-key <key>  template only, optional; External Account Binding HMAC key (plain text in the ISO)" >&2
+    echo "  --acme-eab-hmac-key-file <file>  template only, optional; file holding the HMAC key, in place of --acme-eab-hmac-key" >&2
+    echo "  --two-factor <on|off>      template only, optional; off: Disable FEIDE second factor authentication (default on)" >&2
+    echo "  --allow-weak-dc-key        template only, optional; AD_ALLOW_WEAK_KEY='true', a domain controller key under 2048 bits is accepted" >&2
+    echo "  --debug                    template only, optional; DISABLE_SIKT_ADDRESS_CHECKING='true' and a throwaway AD CA" >&2
+    echo "  --add-rc4                  optional; lets Kerberos use RC4 for a join user with no AES keys in AD" >&2
+    echo "  -h, --help                 print this and exit" >&2
+    echo "example: $0 --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub" >&2
+    echo "needs root to run" >&2
 }
 
 build_iso_log() {
-	echo "$0: $*" >&2
+    echo "$0: $*" >&2
 }
 
 # Takes nothing. Unmounts rootfs.img if it is mounted and removes the
 # work directory.
 build_iso_cleanup() {
-	if [[ -n "$BUILD_ISO_MOUNTED" ]]; then
-		/usr/bin/umount "$BUILD_ISO_MOUNTED" || build_iso_log "could not unmount $BUILD_ISO_MOUNTED"
-		BUILD_ISO_MOUNTED=""
-	fi
-	/usr/bin/rm -rf "$BUILD_ISO_STAGE"
+    if [[ -n "$BUILD_ISO_MOUNTED" ]]; then
+        /usr/bin/umount "$BUILD_ISO_MOUNTED" || build_iso_log "could not unmount $BUILD_ISO_MOUNTED"
+        BUILD_ISO_MOUNTED=""
+    fi
+    /usr/bin/rm -rf "$BUILD_ISO_STAGE"
 }
 
 # Every command the script runs on the build host, as "path package".
 BUILD_ISO_TOOLS=(
-	"/usr/bin/awk gawk"
-	"/usr/bin/basename coreutils"
-	"/usr/bin/chmod coreutils"
-	"/usr/bin/chown coreutils"
-	"/usr/bin/cp coreutils"
-	"/usr/bin/dirname coreutils"
-	"/usr/bin/id coreutils"
-	"/usr/bin/install coreutils"
-	"/usr/bin/mkdir coreutils"
-	"/usr/bin/mv coreutils"
-	"/usr/bin/readlink coreutils"
-	"/usr/bin/rm coreutils"
-	"/usr/bin/sha256sum coreutils"
-	"/usr/bin/uname coreutils"
-	"/usr/sbin/chroot coreutils"
-	"/usr/bin/cpio cpio"
-	"/usr/bin/curl curl"
-	"/usr/bin/dnf dnf"
-	"/usr/bin/find findutils"
-	"/usr/bin/gpg gnupg2"
-	"/usr/bin/grep grep"
-	"/usr/bin/mcopy mtools"
-	"/usr/bin/mkksiso lorax"
-	"/usr/bin/mount util-linux"
-	"/usr/bin/umount util-linux"
-	"/usr/bin/rpm2cpio rpm"
-	"/usr/bin/rpmkeys rpm"
-	"/usr/bin/sed sed"
-	"/usr/bin/sort coreutils"
-	"/usr/bin/tr coreutils"
-	"/usr/bin/xorriso xorriso"
-	"/usr/sbin/mksquashfs squashfs-tools"
-	"/usr/sbin/unsquashfs squashfs-tools"
+    "/usr/bin/awk gawk"
+    "/usr/bin/basename coreutils"
+    "/usr/bin/chmod coreutils"
+    "/usr/bin/chown coreutils"
+    "/usr/bin/cp coreutils"
+    "/usr/bin/dirname coreutils"
+    "/usr/bin/id coreutils"
+    "/usr/bin/install coreutils"
+    "/usr/bin/mkdir coreutils"
+    "/usr/bin/mv coreutils"
+    "/usr/bin/readlink coreutils"
+    "/usr/bin/rm coreutils"
+    "/usr/bin/sha256sum coreutils"
+    "/usr/bin/uname coreutils"
+    "/usr/sbin/chroot coreutils"
+    "/usr/bin/cpio cpio"
+    "/usr/bin/curl curl"
+    "/usr/bin/dnf dnf"
+    "/usr/bin/find findutils"
+    "/usr/bin/gpg gnupg2"
+    "/usr/bin/grep grep"
+    "/usr/bin/mcopy mtools"
+    "/usr/bin/mkksiso lorax"
+    "/usr/bin/mount util-linux"
+    "/usr/bin/umount util-linux"
+    "/usr/bin/rpm2cpio rpm"
+    "/usr/bin/rpmkeys rpm"
+    "/usr/bin/sed sed"
+    "/usr/bin/sort coreutils"
+    "/usr/bin/tr coreutils"
+    "/usr/bin/xorriso xorriso"
+    "/usr/sbin/mksquashfs squashfs-tools"
+    "/usr/sbin/unsquashfs squashfs-tools"
 )
 
 # Takes nothing. Returns 1 when a command in BUILD_ISO_TOOLS is missing,
 # after naming each one and printing the dnf line that installs them.
 build_iso_check_tools() {
-	missing_tools=()
-	packages=()
-	for entry in "${BUILD_ISO_TOOLS[@]}"; do
-		path="${entry% *}"
-		package="${entry#* }"
-		if [[ ! -x "$path" ]]; then
-			missing_tools+=("$path")
-			if [[ " ${packages[*]} " != *" $package "* ]]; then
-				packages+=("$package")
-			fi
-		fi
-	done
-	if [[ ${#missing_tools[@]} -eq 0 ]]; then
-		return 0
-	fi
-	build_iso_log "missing: ${missing_tools[*]}"
-	build_iso_log "install them with: sudo dnf install ${packages[*]}"
-	return 1
+    missing_tools=()
+    packages=()
+    for entry in "${BUILD_ISO_TOOLS[@]}"; do
+        path="${entry% *}"
+        package="${entry#* }"
+        if [[ ! -x "$path" ]]; then
+            missing_tools+=("$path")
+            if [[ " ${packages[*]} " != *" $package "* ]]; then
+                packages+=("$package")
+            fi
+        fi
+    done
+    if [[ ${#missing_tools[@]} -eq 0 ]]; then
+        return 0
+    fi
+    build_iso_log "missing: ${missing_tools[*]}"
+    build_iso_log "install them with: sudo dnf install ${packages[*]}"
+    return 1
 }
 
 build_iso_require_root() {
-	if [[ "$(/usr/bin/id -u)" -ne 0 ]]; then
-		build_iso_log "needs root to run"
-		return 1
-	fi
-	if [[ "$(/usr/bin/uname -m)" != "x86_64" ]]; then
-		build_iso_log "the host must be x86_64, this one is $(/usr/bin/uname -m)"
-		return 1
-	fi
+    if [[ "$(/usr/bin/id -u)" -ne 0 ]]; then
+        build_iso_log "needs root to run"
+        return 1
+    fi
+    if [[ "$(/usr/bin/uname -m)" != "x86_64" ]]; then
+        build_iso_log "the host must be x86_64, this one is $(/usr/bin/uname -m)"
+        return 1
+    fi
 }
 
 # Takes a release such as 9.8. Returns 1 unless it is 9 followed by a
 # point release.
 build_iso_check_release() {
-	if [[ ! "$1" =~ ^9\.[0-9]+$ ]]; then
-		build_iso_log "release must look like 9.8, got '$1'"
-		return 1
-	fi
+    if [[ ! "$1" =~ ^9\.[0-9]+$ ]]; then
+        build_iso_log "release must look like 9.8, got '$1'"
+        return 1
+    fi
 }
 
 # Takes the kickstart path. Returns 1 when it is missing or has no
 # %addon section for the AD join: without the section the addon stays off
 # and the host is installed without joining the domain.
 build_iso_check_kickstart() {
-	if [[ ! -r "$1" ]]; then
-		build_iso_log "cannot read kickstart $1"
-		return 1
-	fi
-	if ! /usr/bin/grep -Eq "^%addon $BUILD_ISO_ADDON( |$)" "$1"; then
-		build_iso_log "$1 has no '%addon $BUILD_ISO_ADDON' section"
-		return 1
-	fi
+    if [[ ! -r "$1" ]]; then
+        build_iso_log "cannot read kickstart $1"
+        return 1
+    fi
+    if ! /usr/bin/grep -Eq "^%addon $BUILD_ISO_ADDON( |$)" "$1"; then
+        build_iso_log "$1 has no '%addon $BUILD_ISO_ADDON' section"
+        return 1
+    fi
 }
 
 # Takes the release. Downloads the key, CHECKSUM and the boot ISO into
 # the work directory and checks all three; returns 1 on any mismatch.
 build_iso_fetch_iso() {
-	release="$1"
-	iso="AlmaLinux-$release-x86_64-boot.iso"
-	url="$BUILD_ISO_MIRROR/$release/isos/x86_64"
-	/usr/bin/curl -fsSL -o "$BUILD_ISO_STAGE/key" "$BUILD_ISO_KEY_URL"
-	/usr/bin/gpg --homedir "$BUILD_ISO_STAGE/gnupg" --batch --quiet --import "$BUILD_ISO_STAGE/key"
-	fingerprint="$(/usr/bin/gpg --homedir "$BUILD_ISO_STAGE/gnupg" --batch --with-colons --fingerprint | /usr/bin/awk -F: '$1 == "fpr" && !found { print $10; found = 1 }')"
-	if [[ "$fingerprint" != "$BUILD_ISO_KEY_FINGERPRINT" ]]; then
-		build_iso_log "the AlmaLinux key has fingerprint '$fingerprint', expected $BUILD_ISO_KEY_FINGERPRINT"
-		return 1
-	fi
-	/usr/bin/curl -fsSL -o "$BUILD_ISO_STAGE/CHECKSUM" "$url/CHECKSUM"
-	# --decrypt checks the signature and writes only the signed text, so
-	# nothing outside the signature is ever trusted.
-	if ! /usr/bin/gpg --homedir "$BUILD_ISO_STAGE/gnupg" --batch --quiet --output "$BUILD_ISO_STAGE/CHECKSUM.signed" --decrypt "$BUILD_ISO_STAGE/CHECKSUM"; then
-		build_iso_log "the signature of $url/CHECKSUM does not verify"
-		return 1
-	fi
-	expected="$(/usr/bin/awk -v name="($iso)" '$1 == "SHA256" && $2 == name { print $4 }' "$BUILD_ISO_STAGE/CHECKSUM.signed")"
-	if [[ -z "$expected" ]]; then
-		build_iso_log "$iso is not listed in the signed CHECKSUM"
-		return 1
-	fi
-	build_iso_log "downloading $url/$iso"
-	/usr/bin/curl -fL --progress-bar -o "$BUILD_ISO_STAGE/$iso" "$url/$iso"
-	actual="$(/usr/bin/sha256sum "$BUILD_ISO_STAGE/$iso" | /usr/bin/awk '{ print $1 }')"
-	if [[ "$actual" != "$expected" ]]; then
-		build_iso_log "SHA256 of $iso is $actual, CHECKSUM says $expected"
-		return 1
-	fi
-	build_iso_log "$iso matches the signed CHECKSUM"
+    release="$1"
+    iso="AlmaLinux-$release-x86_64-boot.iso"
+    url="$BUILD_ISO_MIRROR/$release/isos/x86_64"
+    /usr/bin/curl -fsSL -o "$BUILD_ISO_STAGE/key" "$BUILD_ISO_KEY_URL"
+    /usr/bin/gpg --homedir "$BUILD_ISO_STAGE/gnupg" --batch --quiet --import "$BUILD_ISO_STAGE/key"
+    fingerprint="$(/usr/bin/gpg --homedir "$BUILD_ISO_STAGE/gnupg" --batch --with-colons --fingerprint | /usr/bin/awk -F: '$1 == "fpr" && !found { print $10; found = 1 }')"
+    if [[ "$fingerprint" != "$BUILD_ISO_KEY_FINGERPRINT" ]]; then
+        build_iso_log "the AlmaLinux key has fingerprint '$fingerprint', expected $BUILD_ISO_KEY_FINGERPRINT"
+        return 1
+    fi
+    /usr/bin/curl -fsSL -o "$BUILD_ISO_STAGE/CHECKSUM" "$url/CHECKSUM"
+    # --decrypt checks the signature and writes only the signed text, so
+    # nothing outside the signature is ever trusted.
+    if ! /usr/bin/gpg --homedir "$BUILD_ISO_STAGE/gnupg" --batch --quiet --output "$BUILD_ISO_STAGE/CHECKSUM.signed" --decrypt "$BUILD_ISO_STAGE/CHECKSUM"; then
+        build_iso_log "the signature of $url/CHECKSUM does not verify"
+        return 1
+    fi
+    expected="$(/usr/bin/awk -v name="($iso)" '$1 == "SHA256" && $2 == name { print $4 }' "$BUILD_ISO_STAGE/CHECKSUM.signed")"
+    if [[ -z "$expected" ]]; then
+        build_iso_log "$iso is not listed in the signed CHECKSUM"
+        return 1
+    fi
+    build_iso_log "downloading $url/$iso"
+    /usr/bin/curl -fL --progress-bar -o "$BUILD_ISO_STAGE/$iso" "$url/$iso"
+    actual="$(/usr/bin/sha256sum "$BUILD_ISO_STAGE/$iso" | /usr/bin/awk '{ print $1 }')"
+    if [[ "$actual" != "$expected" ]]; then
+        build_iso_log "SHA256 of $iso is $actual, CHECKSUM says $expected"
+        return 1
+    fi
+    build_iso_log "$iso matches the signed CHECKSUM"
 }
 
 # Takes the release. Downloads the packages in BUILD_ISO_PACKAGES from
 # BaseOS and AppStream of that release, checks their signatures and
 # extracts them into the work directory.
 build_iso_fetch_packages() {
-	release="$1"
-	/usr/bin/mkdir -p "$BUILD_ISO_STAGE/rpms" "$BUILD_ISO_STAGE/rpmdb" "$BUILD_ISO_STAGE/extract"
-	/usr/bin/dnf download --repofrompath="almabase,$BUILD_ISO_MIRROR/$release/BaseOS/x86_64/os/" --repofrompath="almaapp,$BUILD_ISO_MIRROR/$release/AppStream/x86_64/os/" --repo=almabase --repo=almaapp --destdir="$BUILD_ISO_STAGE/rpms" "${BUILD_ISO_PACKAGES[@]}"
-	/usr/bin/rpmkeys --dbpath="$BUILD_ISO_STAGE/rpmdb" --import "$BUILD_ISO_STAGE/key"
-	for rpm in "$BUILD_ISO_STAGE"/rpms/*.rpm; do
-		if ! /usr/bin/rpmkeys --dbpath="$BUILD_ISO_STAGE/rpmdb" --checksig "$rpm"; then
-			build_iso_log "signature check failed for $rpm"
-			return 1
-		fi
-		(cd "$BUILD_ISO_STAGE/extract" && /usr/bin/rpm2cpio "$rpm" | /usr/bin/cpio -idm --quiet)
-	done
-	for pattern in "${BUILD_ISO_FILES[@]}"; do
-		if ! build_iso_expand "$BUILD_ISO_STAGE/extract" "$pattern" > /dev/null; then
-			build_iso_log "no downloaded package holds $pattern"
-			return 1
-		fi
-	done
+    release="$1"
+    /usr/bin/mkdir -p "$BUILD_ISO_STAGE/rpms" "$BUILD_ISO_STAGE/rpmdb" "$BUILD_ISO_STAGE/extract"
+    /usr/bin/dnf download --repofrompath="almabase,$BUILD_ISO_MIRROR/$release/BaseOS/x86_64/os/" --repofrompath="almaapp,$BUILD_ISO_MIRROR/$release/AppStream/x86_64/os/" --repo=almabase --repo=almaapp --destdir="$BUILD_ISO_STAGE/rpms" "${BUILD_ISO_PACKAGES[@]}"
+    /usr/bin/rpmkeys --dbpath="$BUILD_ISO_STAGE/rpmdb" --import "$BUILD_ISO_STAGE/key"
+    for rpm in "$BUILD_ISO_STAGE"/rpms/*.rpm; do
+        if ! /usr/bin/rpmkeys --dbpath="$BUILD_ISO_STAGE/rpmdb" --checksig "$rpm"; then
+            build_iso_log "signature check failed for $rpm"
+            return 1
+        fi
+        (cd "$BUILD_ISO_STAGE/extract" && /usr/bin/rpm2cpio "$rpm" | /usr/bin/cpio -idm --quiet)
+    done
+    for pattern in "${BUILD_ISO_FILES[@]}"; do
+        if ! build_iso_expand "$BUILD_ISO_STAGE/extract" "$pattern" > /dev/null; then
+            build_iso_log "no downloaded package holds $pattern"
+            return 1
+        fi
+    done
 }
 
 # Takes a directory and a path that may end in a glob. Prints every match
 # under the directory, one per line, without the directory in front;
 # returns 1 when nothing matches.
 build_iso_expand() {
-	base="$1"
-	pattern="$2"
-	found=1
-	for match in "$base"$pattern; do
-		if [[ -e "$match" || -L "$match" ]]; then
-			echo "${match#"$base"}"
-			found=0
-		fi
-	done
-	return "$found"
+    base="$1"
+    pattern="$2"
+    found=1
+    for match in "$base"$pattern; do
+        if [[ -e "$match" || -L "$match" ]]; then
+            echo "${match#"$base"}"
+            found=0
+        fi
+    done
+    return "$found"
 }
 
 # Takes the root of the unpacked installer. Copies in the addon, its
@@ -493,93 +493,93 @@ build_iso_expand() {
 # program in BUILD_ISO_PROGRAMS finds the libraries it links against
 # inside the installer.
 build_iso_lay_out() {
-	root="$1"
-	/usr/bin/install -d -m 0755 "$root/usr/share/anaconda/addons" "$root/usr/share/anaconda/dbus/services" "$root/usr/share/anaconda/dbus/confs"
-	/usr/bin/rm -rf "$root/usr/share/anaconda/addons/$BUILD_ISO_ADDON"
-	/usr/bin/cp -r "$BUILD_ISO_DIR/$BUILD_ISO_ADDON" "$root/usr/share/anaconda/addons/"
-	/usr/bin/find "$root/usr/share/anaconda/addons/$BUILD_ISO_ADDON" -name __pycache__ -prune -exec /usr/bin/rm -rf {} +
-	/usr/bin/chown -R 0:0 "$root/usr/share/anaconda/addons/$BUILD_ISO_ADDON"
-	/usr/bin/chmod -R u=rwX,go=rX "$root/usr/share/anaconda/addons/$BUILD_ISO_ADDON"
-	/usr/bin/install -m 0644 -o 0 -g 0 "$BUILD_ISO_DIR/data/$BUILD_ISO_DBUS_NAME.service" "$root/usr/share/anaconda/dbus/services/"
-	/usr/bin/install -m 0644 -o 0 -g 0 "$BUILD_ISO_DIR/data/$BUILD_ISO_DBUS_NAME.conf" "$root/usr/share/anaconda/dbus/confs/"
-	for pattern in "${BUILD_ISO_FILES[@]}"; do
-		while read -r path; do
-			if [[ -e "$root$path" || -L "$root$path" ]]; then
-				build_iso_log "the installer already has $path; keeping it"
-				continue
-			fi
-			/usr/bin/mkdir -p "$root$(/usr/bin/dirname "$path")"
-			/usr/bin/cp -a "$BUILD_ISO_STAGE/extract$path" "$root$path"
-			/usr/bin/chown -h -R 0:0 "$root$path"
-		done < <(build_iso_expand "$BUILD_ISO_STAGE/extract" "$pattern")
-	done
-	if [[ -n "$BUILD_ISO_ADD_RC4" ]]; then
-		if ! /usr/sbin/chroot "$root" /usr/bin/update-crypto-policies --set "$BUILD_ISO_RC4_POLICY" > /dev/null; then
-			build_iso_log "could not set the crypto policy $BUILD_ISO_RC4_POLICY in the installer"
-			return 1
-		fi
-		if [[ "$(/usr/sbin/chroot "$root" /usr/bin/update-crypto-policies --show)" != "$BUILD_ISO_RC4_POLICY" ]]; then
-			build_iso_log "the installer did not take the crypto policy $BUILD_ISO_RC4_POLICY"
-			return 1
-		fi
-		build_iso_log "installer crypto policy set to $BUILD_ISO_RC4_POLICY (--add-rc4)"
-	fi
-	if [[ ! -x "$root/usr/bin/ldd" ]]; then
-		build_iso_log "the installer has no ldd; the libraries of ${BUILD_ISO_PROGRAMS[*]} are not checked"
-		return 0
-	fi
-	for program in "${BUILD_ISO_PROGRAMS[@]}"; do
-		if ! libraries="$(/usr/sbin/chroot "$root" /usr/bin/ldd "$program")"; then
-			build_iso_log "ldd could not read $program inside the installer"
-			return 1
-		fi
-		missing="$(echo "$libraries" | /usr/bin/grep "not found" || true)"
-		if [[ -n "$missing" ]]; then
-			build_iso_log "$program needs libraries the installer lacks:"
-			echo "$missing" >&2
-			return 1
-		fi
-	done
+    root="$1"
+    /usr/bin/install -d -m 0755 "$root/usr/share/anaconda/addons" "$root/usr/share/anaconda/dbus/services" "$root/usr/share/anaconda/dbus/confs"
+    /usr/bin/rm -rf "$root/usr/share/anaconda/addons/$BUILD_ISO_ADDON"
+    /usr/bin/cp -r "$BUILD_ISO_DIR/$BUILD_ISO_ADDON" "$root/usr/share/anaconda/addons/"
+    /usr/bin/find "$root/usr/share/anaconda/addons/$BUILD_ISO_ADDON" -name __pycache__ -prune -exec /usr/bin/rm -rf {} +
+    /usr/bin/chown -R 0:0 "$root/usr/share/anaconda/addons/$BUILD_ISO_ADDON"
+    /usr/bin/chmod -R u=rwX,go=rX "$root/usr/share/anaconda/addons/$BUILD_ISO_ADDON"
+    /usr/bin/install -m 0644 -o 0 -g 0 "$BUILD_ISO_DIR/data/$BUILD_ISO_DBUS_NAME.service" "$root/usr/share/anaconda/dbus/services/"
+    /usr/bin/install -m 0644 -o 0 -g 0 "$BUILD_ISO_DIR/data/$BUILD_ISO_DBUS_NAME.conf" "$root/usr/share/anaconda/dbus/confs/"
+    for pattern in "${BUILD_ISO_FILES[@]}"; do
+        while read -r path; do
+            if [[ -e "$root$path" || -L "$root$path" ]]; then
+                build_iso_log "the installer already has $path; keeping it"
+                continue
+            fi
+            /usr/bin/mkdir -p "$root$(/usr/bin/dirname "$path")"
+            /usr/bin/cp -a "$BUILD_ISO_STAGE/extract$path" "$root$path"
+            /usr/bin/chown -h -R 0:0 "$root$path"
+        done < <(build_iso_expand "$BUILD_ISO_STAGE/extract" "$pattern")
+    done
+    if [[ -n "$BUILD_ISO_ADD_RC4" ]]; then
+        if ! /usr/sbin/chroot "$root" /usr/bin/update-crypto-policies --set "$BUILD_ISO_RC4_POLICY" > /dev/null; then
+            build_iso_log "could not set the crypto policy $BUILD_ISO_RC4_POLICY in the installer"
+            return 1
+        fi
+        if [[ "$(/usr/sbin/chroot "$root" /usr/bin/update-crypto-policies --show)" != "$BUILD_ISO_RC4_POLICY" ]]; then
+            build_iso_log "the installer did not take the crypto policy $BUILD_ISO_RC4_POLICY"
+            return 1
+        fi
+        build_iso_log "installer crypto policy set to $BUILD_ISO_RC4_POLICY (--add-rc4)"
+    fi
+    if [[ ! -x "$root/usr/bin/ldd" ]]; then
+        build_iso_log "the installer has no ldd; the libraries of ${BUILD_ISO_PROGRAMS[*]} are not checked"
+        return 0
+    fi
+    for program in "${BUILD_ISO_PROGRAMS[@]}"; do
+        if ! libraries="$(/usr/sbin/chroot "$root" /usr/bin/ldd "$program")"; then
+            build_iso_log "ldd could not read $program inside the installer"
+            return 1
+        fi
+        missing="$(echo "$libraries" | /usr/bin/grep "not found" || true)"
+        if [[ -n "$missing" ]]; then
+            build_iso_log "$program needs libraries the installer lacks:"
+            echo "$missing" >&2
+            return 1
+        fi
+    done
 }
 
 # Takes the release. Takes install.img out of the ISO, lays the files out
 # in it, packs it again and writes an ISO with the new install.img.
 build_iso_rebuild_install_img() {
-	release="$1"
-	iso="$BUILD_ISO_STAGE/AlmaLinux-$release-x86_64-boot.iso"
-	/usr/bin/xorriso -report_about SORRY -osirrox on -indev "$iso" -extract /images/install.img "$BUILD_ISO_STAGE/install.img"
-	/usr/bin/chmod u+w "$BUILD_ISO_STAGE/install.img"
-	info="$(/usr/sbin/unsquashfs -s "$BUILD_ISO_STAGE/install.img")"
-	compression="$(echo "$info" | /usr/bin/awk '$1 == "Compression" && !found { print $2; found = 1 }')"
-	block="$(echo "$info" | /usr/bin/awk '$1 == "Block" && $2 == "size" && !found { print $3; found = 1 }')"
-	# The AlmaLinux image uses xz with the x86 filter; keep the filter so
-	# the new image compresses the same way.
-	filter=()
-	if [[ "$compression" == "xz" ]] && echo "$info" | /usr/bin/grep -q "Filters selected: x86"; then
-		filter=(-Xbcj x86)
-	fi
-	if [[ -z "$compression" || -z "$block" ]]; then
-		build_iso_log "cannot read the compression or block size of install.img"
-		return 1
-	fi
-	/usr/sbin/unsquashfs -quiet -no-progress -d "$BUILD_ISO_STAGE/squash" "$BUILD_ISO_STAGE/install.img"
-	if [[ -f "$BUILD_ISO_STAGE/squash/LiveOS/rootfs.img" ]]; then
-		build_iso_log "install.img holds LiveOS/rootfs.img (ext4)"
-		/usr/bin/mkdir -p "$BUILD_ISO_STAGE/rootfs"
-		/usr/bin/mount -o loop "$BUILD_ISO_STAGE/squash/LiveOS/rootfs.img" "$BUILD_ISO_STAGE/rootfs"
-		BUILD_ISO_MOUNTED="$BUILD_ISO_STAGE/rootfs"
-		build_iso_lay_out "$BUILD_ISO_STAGE/rootfs"
-		/usr/bin/umount "$BUILD_ISO_STAGE/rootfs"
-		BUILD_ISO_MOUNTED=""
-	elif [[ -d "$BUILD_ISO_STAGE/squash/usr/share/anaconda" ]]; then
-		build_iso_log "install.img holds the installer root directly"
-		build_iso_lay_out "$BUILD_ISO_STAGE/squash"
-	else
-		build_iso_log "install.img holds neither LiveOS/rootfs.img nor usr/share/anaconda"
-		return 1
-	fi
-	/usr/sbin/mksquashfs "$BUILD_ISO_STAGE/squash" "$BUILD_ISO_STAGE/install.new.img" -comp "$compression" "${filter[@]}" -b "$block" -noappend -quiet -no-progress
-	/usr/bin/xorriso -report_about SORRY -indev "$iso" -outdev "$BUILD_ISO_STAGE/stage.iso" -boot_image any replay -map "$BUILD_ISO_STAGE/install.new.img" /images/install.img
+    release="$1"
+    iso="$BUILD_ISO_STAGE/AlmaLinux-$release-x86_64-boot.iso"
+    /usr/bin/xorriso -report_about SORRY -osirrox on -indev "$iso" -extract /images/install.img "$BUILD_ISO_STAGE/install.img"
+    /usr/bin/chmod u+w "$BUILD_ISO_STAGE/install.img"
+    info="$(/usr/sbin/unsquashfs -s "$BUILD_ISO_STAGE/install.img")"
+    compression="$(echo "$info" | /usr/bin/awk '$1 == "Compression" && !found { print $2; found = 1 }')"
+    block="$(echo "$info" | /usr/bin/awk '$1 == "Block" && $2 == "size" && !found { print $3; found = 1 }')"
+    # The AlmaLinux image uses xz with the x86 filter; keep the filter so
+    # the new image compresses the same way.
+    filter=()
+    if [[ "$compression" == "xz" ]] && echo "$info" | /usr/bin/grep -q "Filters selected: x86"; then
+        filter=(-Xbcj x86)
+    fi
+    if [[ -z "$compression" || -z "$block" ]]; then
+        build_iso_log "cannot read the compression or block size of install.img"
+        return 1
+    fi
+    /usr/sbin/unsquashfs -quiet -no-progress -d "$BUILD_ISO_STAGE/squash" "$BUILD_ISO_STAGE/install.img"
+    if [[ -f "$BUILD_ISO_STAGE/squash/LiveOS/rootfs.img" ]]; then
+        build_iso_log "install.img holds LiveOS/rootfs.img (ext4)"
+        /usr/bin/mkdir -p "$BUILD_ISO_STAGE/rootfs"
+        /usr/bin/mount -o loop "$BUILD_ISO_STAGE/squash/LiveOS/rootfs.img" "$BUILD_ISO_STAGE/rootfs"
+        BUILD_ISO_MOUNTED="$BUILD_ISO_STAGE/rootfs"
+        build_iso_lay_out "$BUILD_ISO_STAGE/rootfs"
+        /usr/bin/umount "$BUILD_ISO_STAGE/rootfs"
+        BUILD_ISO_MOUNTED=""
+    elif [[ -d "$BUILD_ISO_STAGE/squash/usr/share/anaconda" ]]; then
+        build_iso_log "install.img holds the installer root directly"
+        build_iso_lay_out "$BUILD_ISO_STAGE/squash"
+    else
+        build_iso_log "install.img holds neither LiveOS/rootfs.img nor usr/share/anaconda"
+        return 1
+    fi
+    /usr/sbin/mksquashfs "$BUILD_ISO_STAGE/squash" "$BUILD_ISO_STAGE/install.new.img" -comp "$compression" "${filter[@]}" -b "$block" -noappend -quiet -no-progress
+    /usr/bin/xorriso -report_about SORRY -indev "$iso" -outdev "$BUILD_ISO_STAGE/stage.iso" -boot_image any replay -map "$BUILD_ISO_STAGE/install.new.img" /images/install.img
 }
 
 # Takes nothing. Makes the first boot menu entry the default with a 5 s
@@ -587,47 +587,47 @@ build_iso_rebuild_install_img() {
 # (BIOS) and the copy of grub.cfg inside images/efiboot.img, which UEFI
 # boot from CD reads.
 build_iso_boot_menu() {
-	menu="$BUILD_ISO_STAGE/menu"
-	/usr/bin/install -d -m 0700 "$menu"
-	/usr/bin/xorriso -report_about SORRY -osirrox on -indev "$BUILD_ISO_STAGE/stage.iso" -extract /EFI/BOOT/grub.cfg "$menu/grub.cfg" -extract /isolinux/isolinux.cfg "$menu/isolinux.cfg" -extract /images/efiboot.img "$menu/efiboot.img"
-	/usr/bin/chmod u+w "$menu/grub.cfg" "$menu/isolinux.cfg" "$menu/efiboot.img"
-	/usr/bin/sed -i 's/^set default=.*/set default="0"/; s/^set timeout=.*/set timeout=5/' "$menu/grub.cfg"
-	# isolinux counts the timeout in tenths of a second.
-	/usr/bin/sed -i 's/^timeout .*/timeout 50/; /^[[:space:]]*menu default[[:space:]]*$/d' "$menu/isolinux.cfg"
-	/usr/bin/sed -i '0,/^label linux$/{/^label linux$/a\  menu default
+    menu="$BUILD_ISO_STAGE/menu"
+    /usr/bin/install -d -m 0700 "$menu"
+    /usr/bin/xorriso -report_about SORRY -osirrox on -indev "$BUILD_ISO_STAGE/stage.iso" -extract /EFI/BOOT/grub.cfg "$menu/grub.cfg" -extract /isolinux/isolinux.cfg "$menu/isolinux.cfg" -extract /images/efiboot.img "$menu/efiboot.img"
+    /usr/bin/chmod u+w "$menu/grub.cfg" "$menu/isolinux.cfg" "$menu/efiboot.img"
+    /usr/bin/sed -i 's/^set default=.*/set default="0"/; s/^set timeout=.*/set timeout=5/' "$menu/grub.cfg"
+    # isolinux counts the timeout in tenths of a second.
+    /usr/bin/sed -i 's/^timeout .*/timeout 50/; /^[[:space:]]*menu default[[:space:]]*$/d' "$menu/isolinux.cfg"
+    /usr/bin/sed -i '0,/^label linux$/{/^label linux$/a\  menu default
 }' "$menu/isolinux.cfg"
-	if ! /usr/bin/grep -q '^set default="0"' "$menu/grub.cfg" || ! /usr/bin/grep -q '^set timeout=5' "$menu/grub.cfg"; then
-		build_iso_log "could not set the default entry and timeout in grub.cfg"
-		return 1
-	fi
-	if ! /usr/bin/grep -q '^timeout 50' "$menu/isolinux.cfg" || [[ "$(/usr/bin/grep -c 'menu default' "$menu/isolinux.cfg")" -ne 1 ]]; then
-		build_iso_log "could not set the default entry and timeout in isolinux.cfg"
-		return 1
-	fi
-	/usr/bin/mcopy -o -i "$menu/efiboot.img" "$menu/grub.cfg" ::/EFI/BOOT/grub.cfg
-	/usr/bin/xorriso -report_about SORRY -indev "$BUILD_ISO_STAGE/stage.iso" -outdev "$BUILD_ISO_STAGE/stage.menu.iso" -boot_image any replay -map "$menu/grub.cfg" /EFI/BOOT/grub.cfg -map "$menu/isolinux.cfg" /isolinux/isolinux.cfg -map "$menu/efiboot.img" /images/efiboot.img
-	/usr/bin/mv "$BUILD_ISO_STAGE/stage.menu.iso" "$BUILD_ISO_STAGE/stage.iso"
+    if ! /usr/bin/grep -q '^set default="0"' "$menu/grub.cfg" || ! /usr/bin/grep -q '^set timeout=5' "$menu/grub.cfg"; then
+        build_iso_log "could not set the default entry and timeout in grub.cfg"
+        return 1
+    fi
+    if ! /usr/bin/grep -q '^timeout 50' "$menu/isolinux.cfg" || [[ "$(/usr/bin/grep -c 'menu default' "$menu/isolinux.cfg")" -ne 1 ]]; then
+        build_iso_log "could not set the default entry and timeout in isolinux.cfg"
+        return 1
+    fi
+    /usr/bin/mcopy -o -i "$menu/efiboot.img" "$menu/grub.cfg" ::/EFI/BOOT/grub.cfg
+    /usr/bin/xorriso -report_about SORRY -indev "$BUILD_ISO_STAGE/stage.iso" -outdev "$BUILD_ISO_STAGE/stage.menu.iso" -boot_image any replay -map "$menu/grub.cfg" /EFI/BOOT/grub.cfg -map "$menu/isolinux.cfg" /isolinux/isolinux.cfg -map "$menu/efiboot.img" /images/efiboot.img
+    /usr/bin/mv "$BUILD_ISO_STAGE/stage.menu.iso" "$BUILD_ISO_STAGE/stage.iso"
 }
 
 # Takes a value. Prints it in single quotes for a kickstart line, which
 # pykickstart splits like a shell does.
 build_iso_quote() {
-	printf "'%s'" "${1//\'/\'\\\'\'}"
+    printf "'%s'" "${1//\'/\'\\\'\'}"
 }
 
 # Takes a name for the message and a value. Returns 1 unless the value
 # is an IPv4 address.
 build_iso_check_ipv4() {
-	if [[ ! "$2" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
-		build_iso_log "$1 must be an IPv4 address, got '$2'"
-		return 1
-	fi
-	for octet in "${BASH_REMATCH[@]:1}"; do
-		if (( 10#$octet > 255 )); then
-			build_iso_log "$1 must be an IPv4 address, got '$2'"
-			return 1
-		fi
-	done
+    if [[ ! "$2" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+        build_iso_log "$1 must be an IPv4 address, got '$2'"
+        return 1
+    fi
+    for octet in "${BASH_REMATCH[@]:1}"; do
+        if (( 10#$octet > 255 )); then
+            build_iso_log "$1 must be an IPv4 address, got '$2'"
+            return 1
+        fi
+    done
 }
 
 # Takes the value of --smtp-host. Returns 1 when it is not a host name or
@@ -635,11 +635,11 @@ build_iso_check_ipv4() {
 # from 1 to 65535. The same rule is in prefill_env.sh,
 # feide_registration.py and feide_scanner.py.
 build_iso_check_smtp_host() {
-	smtp_host='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}))?$'
-	if [[ ! "$1" =~ $smtp_host ]] || { [[ -n "${BASH_REMATCH[5]}" ]] && (( 10#${BASH_REMATCH[5]} < 1 || 10#${BASH_REMATCH[5]} > 65535 )); }; then
-		build_iso_log "--smtp-host must be host or host:port in lower case with a port from 1 to 65535, such as smtp.example.no:587, got '$1'"
-		return 1
-	fi
+    smtp_host='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}))?$'
+    if [[ ! "$1" =~ $smtp_host ]] || { [[ -n "${BASH_REMATCH[5]}" ]] && (( 10#${BASH_REMATCH[5]} < 1 || 10#${BASH_REMATCH[5]} > 65535 )); }; then
+        build_iso_log "--smtp-host must be host or host:port in lower case with a port from 1 to 65535, such as smtp.example.no:587, got '$1'"
+        return 1
+    fi
 }
 
 # Takes the value of --account-pattern. Returns 1 when it holds a brace
@@ -649,63 +649,63 @@ build_iso_check_smtp_host() {
 # or inside [...] is a literal one and is allowed. The same rule is in
 # feide_registration.py and in feide_people.py.
 build_iso_check_account_pattern() {
-	pattern="$1"
-	named='^\\N\{[^}]*\}'
-	count='^\{([0-9]+(,[0-9]*)?|,[0-9]+)\}'
-	position=0
-	in_class=0
-	while (( position < ${#pattern} )); do
-		character="${pattern:position:1}"
-		rest="${pattern:position}"
-		if [[ "$character" == "\\" ]]; then
-			# \N{NAME} carries braces of its own.
-			if [[ "$rest" =~ $named ]]; then
-				position=$(( position + ${#BASH_REMATCH[0]} ))
-			else
-				position=$(( position + 2 ))
-			fi
-			continue
-		fi
-		if (( in_class )); then
-			if [[ "$character" == "]" ]]; then
-				in_class=0
-			fi
-			position=$(( position + 1 ))
-			continue
-		fi
-		if [[ "$character" == "[" ]]; then
-			in_class=1
-			position=$(( position + 1 ))
-			# A ] right after [ or [^ is a literal one.
-			if [[ "${pattern:position:1}" == "^" ]]; then
-				position=$(( position + 1 ))
-			fi
-			if [[ "${pattern:position:1}" == "]" ]]; then
-				position=$(( position + 1 ))
-			fi
-			continue
-		fi
-		if [[ "$character" == "{" ]]; then
-			if [[ "$rest" =~ $count ]]; then
-				position=$(( position + ${#BASH_REMATCH[0]} ))
-				continue
-			fi
-			build_iso_log "--account-pattern has an unfinished { at position $(( position + 1 )), got '$pattern'. Write {4}, {2,}, {2,4} or {,4}. Write \\{ for a literal brace"
-			return 1
-		fi
-		if [[ "$character" == "}" ]]; then
-			build_iso_log "--account-pattern has a } at position $(( position + 1 )) with no opening {, got '$pattern'. Write \\} for a literal brace"
-			return 1
-		fi
-		position=$(( position + 1 ))
-	done
-	return 0
+    pattern="$1"
+    named='^\\N\{[^}]*\}'
+    count='^\{([0-9]+(,[0-9]*)?|,[0-9]+)\}'
+    position=0
+    in_class=0
+    while (( position < ${#pattern} )); do
+        character="${pattern:position:1}"
+        rest="${pattern:position}"
+        if [[ "$character" == "\\" ]]; then
+            # \N{NAME} carries braces of its own.
+            if [[ "$rest" =~ $named ]]; then
+                position=$(( position + ${#BASH_REMATCH[0]} ))
+            else
+                position=$(( position + 2 ))
+            fi
+            continue
+        fi
+        if (( in_class )); then
+            if [[ "$character" == "]" ]]; then
+                in_class=0
+            fi
+            position=$(( position + 1 ))
+            continue
+        fi
+        if [[ "$character" == "[" ]]; then
+            in_class=1
+            position=$(( position + 1 ))
+            # A ] right after [ or [^ is a literal one.
+            if [[ "${pattern:position:1}" == "^" ]]; then
+                position=$(( position + 1 ))
+            fi
+            if [[ "${pattern:position:1}" == "]" ]]; then
+                position=$(( position + 1 ))
+            fi
+            continue
+        fi
+        if [[ "$character" == "{" ]]; then
+            if [[ "$rest" =~ $count ]]; then
+                position=$(( position + ${#BASH_REMATCH[0]} ))
+                continue
+            fi
+            build_iso_log "--account-pattern has an unfinished { at position $(( position + 1 )), got '$pattern'. Write {4}, {2,}, {2,4} or {,4}. Write \\{ for a literal brace"
+            return 1
+        fi
+        if [[ "$character" == "}" ]]; then
+            build_iso_log "--account-pattern has a } at position $(( position + 1 )) with no opening {, got '$pattern'. Write \\} for a literal brace"
+            return 1
+        fi
+        position=$(( position + 1 ))
+    done
+    return 0
 }
 
 # Takes a kickstart. Returns 0 when it is a template: a line that is not a
 # comment holds a value marked @NAME@.
 build_iso_is_template() {
-	/usr/bin/grep -v '^[[:space:]]*#' "$1" | /usr/bin/grep -Eq '@[A-Z]+@'
+    /usr/bin/grep -v '^[[:space:]]*#' "$1" | /usr/bin/grep -Eq '@[A-Z]+@'
 }
 
 # Takes the kickstart, the release, host name, IP, netmask, gateway, DNS
@@ -720,180 +720,180 @@ build_iso_is_template() {
 # copied as they are. Returns 1 when a value is missing or malformed, or
 # when a value marked @NAME@ is left over.
 build_iso_fill_kickstart() {
-	kickstart="$1"
-	release="$2"
-	hostname="$3"
-	ip="$4"
-	netmask="$5"
-	gateway="$6"
-	nameservers="$7"
-	ntpservers="$8"
-	repo="$9"
-	shift 9
-	keyfiles=("$@")
-	if ! build_iso_is_template "$kickstart"; then
-		if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_BRANCH$BUILD_ISO_DEBUG$BUILD_ISO_WEAK_KEY$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
-			build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --branch, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --smtp-host, --two-factor, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file, --allow-weak-dc-key and --debug are for templates only"
-			return 1
-		fi
-		echo "$kickstart"
-		return 0
-	fi
-	missing=()
-	[[ -n "$hostname" ]] || missing+=(--hostname)
-	[[ -n "$ip" ]] || missing+=(--ip)
-	[[ -n "$netmask" ]] || missing+=(--netmask)
-	[[ -n "$gateway" ]] || missing+=(--gateway)
-	[[ -n "$nameservers" ]] || missing+=(--nameserver)
-	[[ ${#keyfiles[@]} -gt 0 ]] || missing+=(--sshkey)
-	if [[ ${#missing[@]} -gt 0 ]]; then
-		build_iso_log "$kickstart is a template and needs: ${missing[*]}"
-		return 1
-	fi
-	if [[ ! "$hostname" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
-		build_iso_log "--hostname must be a full host name in lower case, such as feide.example.no, got '$hostname'"
-		return 1
-	fi
-	build_iso_check_ipv4 --ip "$ip" || return 1
-	build_iso_check_ipv4 --netmask "$netmask" || return 1
-	build_iso_check_ipv4 --gateway "$gateway" || return 1
-	for (( index = 0; index < ${#BUILD_ISO_PREFILL[@]}; index += 2 )); do
-		if [[ "${BUILD_ISO_PREFILL[index]}" == --account-pattern ]]; then
-			build_iso_check_account_pattern "${BUILD_ISO_PREFILL[index + 1]}" || return 1
-		fi
-		if [[ "${BUILD_ISO_PREFILL[index]}" == --smtp-host ]]; then
-			build_iso_check_smtp_host "${BUILD_ISO_PREFILL[index + 1]}" || return 1
-		fi
-		if [[ "${BUILD_ISO_PREFILL[index]}" == --two-factor ]]; then
-			if [[ "${BUILD_ISO_PREFILL[index + 1]}" != on && "${BUILD_ISO_PREFILL[index + 1]}" != off ]]; then
-				build_iso_log "--two-factor must be on or off, got '${BUILD_ISO_PREFILL[index + 1]}'"
-				return 1
-			fi
-			if [[ "${BUILD_ISO_PREFILL[index + 1]}" == off ]]; then
-				build_iso_log "WARNING: FEIDE second factor authentication disabled."
-			fi
-		fi
-	done
-	IFS=, read -r -a servers <<< "$nameservers"
-	for server in "${servers[@]}"; do
-		build_iso_check_ipv4 --nameserver "$server" || return 1
-	done
-	ntps=()
-	if [[ -n "$ntpservers" ]]; then
-		IFS=, read -r -a ntps <<< "$ntpservers"
-	fi
-	for ntp in "${ntps[@]}"; do
-		if [[ ! "$ntp" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$ ]]; then
-			build_iso_log "--ntp-server must be a host name in lower case or an IPv4 address, got '$ntp'"
-			return 1
-		fi
-	done
-	repo="${repo:-$BUILD_ISO_REPO_DEFAULT}"
-	if [[ ! "$repo" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+$ ]]; then
-		build_iso_log "--repo must be an https URL with no spaces or quotes, such as $BUILD_ISO_REPO_DEFAULT, got '$repo'"
-		return 1
-	fi
-	# @BRANCH@ becomes "--branch <name>" on the git clone line, or nothing.
-	branch=""
-	if [[ -n "$BUILD_ISO_BRANCH" ]]; then
-		if [[ ! "$BUILD_ISO_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
-			build_iso_log "--branch must be a branch name of letters, digits, dots, dashes, underscores and slashes, got '$BUILD_ISO_BRANCH'"
-			return 1
-		fi
-		branch="--branch $BUILD_ISO_BRANCH"
-	fi
-	if [[ -n "$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
-		if [[ -z "$BUILD_ISO_ACME_SERVER" || -z "$BUILD_ISO_ACME_EAB_KID" || -z "$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
-			build_iso_log "--acme-server, --acme-eab-kid and --acme-eab-hmac-key (or --acme-eab-hmac-key-file) go together: give all three or none"
-			return 1
-		fi
-		if [[ ! "$BUILD_ISO_ACME_SERVER" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$ ]]; then
-			build_iso_log "--acme-server must be an https URL, such as https://acme.example.com/directory, got '$BUILD_ISO_ACME_SERVER'"
-			return 1
-		fi
-		if [[ ! "$BUILD_ISO_ACME_EAB_KID" =~ ^[A-Za-z0-9+/_=.-]+$ ]]; then
-			build_iso_log "--acme-eab-kid may hold letters, digits and + / _ = . - only"
-			return 1
-		fi
-		if [[ ! "$BUILD_ISO_ACME_EAB_HMAC_KEY" =~ ^[A-Za-z0-9+/_=.-]+$ ]]; then
-			build_iso_log "--acme-eab-hmac-key may hold letters, digits and + / _ = . - only"
-			return 1
-		fi
-	fi
-	key_pattern='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+=*( [^"]*)?$'
-	keys=()
-	for keyfile in "${keyfiles[@]}"; do
-		if [[ ! -r "$keyfile" ]]; then
-			build_iso_log "cannot read --sshkey $keyfile"
-			return 1
-		fi
-		while IFS= read -r key || [[ -n "$key" ]]; do
-			[[ -z "$key" || "$key" == \#* ]] && continue
-			if [[ ! "$key" =~ $key_pattern ]]; then
-				build_iso_log "$keyfile holds a line that is not an OpenSSH public key"
-				return 1
-			fi
-			keys+=("$key")
-		done < "$keyfile"
-	done
-	if [[ ${#keys[@]} -eq 0 ]]; then
-		build_iso_log "the --sshkey files hold no public key"
-		return 1
-	fi
-	# One shell word per value, single quoted: %post runs it with bash.
-	prefill=""
-	for arg in ${BUILD_ISO_PREFILL[@]+"${BUILD_ISO_PREFILL[@]}"}; do
-		if [[ "$arg" == *$'\n'* ]]; then
-			build_iso_log "a value for /etc/feide/env holds a line break"
-			return 1
-		fi
-		prefill="$prefill $(build_iso_quote "$arg")"
-	done
-	[[ -n "$BUILD_ISO_DEBUG" ]] && prefill="$prefill --debug"
-	[[ -n "$BUILD_ISO_WEAK_KEY" ]] && prefill="$prefill --allow-weak-dc-key"
-	prefill="${prefill# }"
-	debug="${BUILD_ISO_DEBUG:-no}"
-	/usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE/fill"
-	filled="$BUILD_ISO_STAGE/fill/$hostname.ks"
-	while IFS= read -r ksline || [[ -n "$ksline" ]]; do
-		if [[ "$ksline" =~ ^[[:space:]]*# ]]; then
-			printf '%s\n' "$ksline"
-			continue
-		fi
-		ksline="${ksline//@RELEASE@/$release}"
-		ksline="${ksline//@HOSTNAME@/$hostname}"
-		ksline="${ksline//@IP@/$ip}"
-		ksline="${ksline//@NETMASK@/$netmask}"
-		ksline="${ksline//@GATEWAY@/$gateway}"
-		ksline="${ksline//@NAMESERVERS@/$nameservers}"
-		ksline="${ksline//@REPO@/$repo}"
-		ksline="${ksline//@BRANCH@/$branch}"
-		ksline="${ksline//@DEBUG@/$debug}"
-		# Checked above: no character in them needs quoting.
-		ksline="${ksline//@ACMESERVER@/"$BUILD_ISO_ACME_SERVER"}"
-		ksline="${ksline//@ACMEEABKID@/"$BUILD_ISO_ACME_EAB_KID"}"
-		ksline="${ksline//@ACMEEABHMACKEY@/"$BUILD_ISO_ACME_EAB_HMAC_KEY"}"
-		# Quoted, so a "&" in a value stays a "&" under bash 5.2.
-		ksline="${ksline//@PREFILL@/"$prefill"}"
-		if [[ "$ksline" == *@NTPSERVER@* ]]; then
-			for ntp in "${ntps[@]}"; do
-				printf '%s\n' "${ksline//@NTPSERVER@/$ntp}"
-			done
-		elif [[ "$ksline" == *@SSHKEY@* ]]; then
-			for key in "${keys[@]}"; do
-				printf '%s\n' "${ksline//@SSHKEY@/\"$key\"}"
-			done
-		else
-			printf '%s\n' "$ksline"
-		fi
-	done < "$kickstart" > "$filled"
-	/usr/bin/chmod 0600 "$filled"
-	if build_iso_is_template "$filled"; then
-		build_iso_log "$kickstart has values build_iso.sh does not know:"
-		/usr/bin/grep -v '^[[:space:]]*#' "$filled" | /usr/bin/grep -Eo '@[A-Z]+@' | /usr/bin/sort -u >&2
-		return 1
-	fi
-	echo "$filled"
+    kickstart="$1"
+    release="$2"
+    hostname="$3"
+    ip="$4"
+    netmask="$5"
+    gateway="$6"
+    nameservers="$7"
+    ntpservers="$8"
+    repo="$9"
+    shift 9
+    keyfiles=("$@")
+    if ! build_iso_is_template "$kickstart"; then
+        if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_BRANCH$BUILD_ISO_DEBUG$BUILD_ISO_WEAK_KEY$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
+            build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --branch, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --smtp-host, --two-factor, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file, --allow-weak-dc-key and --debug are for templates only"
+            return 1
+        fi
+        echo "$kickstart"
+        return 0
+    fi
+    missing=()
+    [[ -n "$hostname" ]] || missing+=(--hostname)
+    [[ -n "$ip" ]] || missing+=(--ip)
+    [[ -n "$netmask" ]] || missing+=(--netmask)
+    [[ -n "$gateway" ]] || missing+=(--gateway)
+    [[ -n "$nameservers" ]] || missing+=(--nameserver)
+    [[ ${#keyfiles[@]} -gt 0 ]] || missing+=(--sshkey)
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        build_iso_log "$kickstart is a template and needs: ${missing[*]}"
+        return 1
+    fi
+    if [[ ! "$hostname" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
+        build_iso_log "--hostname must be a full host name in lower case, such as feide.example.no, got '$hostname'"
+        return 1
+    fi
+    build_iso_check_ipv4 --ip "$ip" || return 1
+    build_iso_check_ipv4 --netmask "$netmask" || return 1
+    build_iso_check_ipv4 --gateway "$gateway" || return 1
+    for (( index = 0; index < ${#BUILD_ISO_PREFILL[@]}; index += 2 )); do
+        if [[ "${BUILD_ISO_PREFILL[index]}" == --account-pattern ]]; then
+            build_iso_check_account_pattern "${BUILD_ISO_PREFILL[index + 1]}" || return 1
+        fi
+        if [[ "${BUILD_ISO_PREFILL[index]}" == --smtp-host ]]; then
+            build_iso_check_smtp_host "${BUILD_ISO_PREFILL[index + 1]}" || return 1
+        fi
+        if [[ "${BUILD_ISO_PREFILL[index]}" == --two-factor ]]; then
+            if [[ "${BUILD_ISO_PREFILL[index + 1]}" != on && "${BUILD_ISO_PREFILL[index + 1]}" != off ]]; then
+                build_iso_log "--two-factor must be on or off, got '${BUILD_ISO_PREFILL[index + 1]}'"
+                return 1
+            fi
+            if [[ "${BUILD_ISO_PREFILL[index + 1]}" == off ]]; then
+                build_iso_log "WARNING: FEIDE second factor authentication disabled."
+            fi
+        fi
+    done
+    IFS=, read -r -a servers <<< "$nameservers"
+    for server in "${servers[@]}"; do
+        build_iso_check_ipv4 --nameserver "$server" || return 1
+    done
+    ntps=()
+    if [[ -n "$ntpservers" ]]; then
+        IFS=, read -r -a ntps <<< "$ntpservers"
+    fi
+    for ntp in "${ntps[@]}"; do
+        if [[ ! "$ntp" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$ ]]; then
+            build_iso_log "--ntp-server must be a host name in lower case or an IPv4 address, got '$ntp'"
+            return 1
+        fi
+    done
+    repo="${repo:-$BUILD_ISO_REPO_DEFAULT}"
+    if [[ ! "$repo" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+$ ]]; then
+        build_iso_log "--repo must be an https URL with no spaces or quotes, such as $BUILD_ISO_REPO_DEFAULT, got '$repo'"
+        return 1
+    fi
+    # @BRANCH@ becomes "--branch <name>" on the git clone line, or nothing.
+    branch=""
+    if [[ -n "$BUILD_ISO_BRANCH" ]]; then
+        if [[ ! "$BUILD_ISO_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
+            build_iso_log "--branch must be a branch name of letters, digits, dots, dashes, underscores and slashes, got '$BUILD_ISO_BRANCH'"
+            return 1
+        fi
+        branch="--branch $BUILD_ISO_BRANCH"
+    fi
+    if [[ -n "$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
+        if [[ -z "$BUILD_ISO_ACME_SERVER" || -z "$BUILD_ISO_ACME_EAB_KID" || -z "$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
+            build_iso_log "--acme-server, --acme-eab-kid and --acme-eab-hmac-key (or --acme-eab-hmac-key-file) go together: give all three or none"
+            return 1
+        fi
+        if [[ ! "$BUILD_ISO_ACME_SERVER" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$ ]]; then
+            build_iso_log "--acme-server must be an https URL, such as https://acme.example.com/directory, got '$BUILD_ISO_ACME_SERVER'"
+            return 1
+        fi
+        if [[ ! "$BUILD_ISO_ACME_EAB_KID" =~ ^[A-Za-z0-9+/_=.-]+$ ]]; then
+            build_iso_log "--acme-eab-kid may hold letters, digits and + / _ = . - only"
+            return 1
+        fi
+        if [[ ! "$BUILD_ISO_ACME_EAB_HMAC_KEY" =~ ^[A-Za-z0-9+/_=.-]+$ ]]; then
+            build_iso_log "--acme-eab-hmac-key may hold letters, digits and + / _ = . - only"
+            return 1
+        fi
+    fi
+    key_pattern='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+=*( [^"]*)?$'
+    keys=()
+    for keyfile in "${keyfiles[@]}"; do
+        if [[ ! -r "$keyfile" ]]; then
+            build_iso_log "cannot read --sshkey $keyfile"
+            return 1
+        fi
+        while IFS= read -r key || [[ -n "$key" ]]; do
+            [[ -z "$key" || "$key" == \#* ]] && continue
+            if [[ ! "$key" =~ $key_pattern ]]; then
+                build_iso_log "$keyfile holds a line that is not an OpenSSH public key"
+                return 1
+            fi
+            keys+=("$key")
+        done < "$keyfile"
+    done
+    if [[ ${#keys[@]} -eq 0 ]]; then
+        build_iso_log "the --sshkey files hold no public key"
+        return 1
+    fi
+    # One shell word per value, single quoted: %post runs it with bash.
+    prefill=""
+    for arg in ${BUILD_ISO_PREFILL[@]+"${BUILD_ISO_PREFILL[@]}"}; do
+        if [[ "$arg" == *$'\n'* ]]; then
+            build_iso_log "a value for /etc/feide/env holds a line break"
+            return 1
+        fi
+        prefill="$prefill $(build_iso_quote "$arg")"
+    done
+    [[ -n "$BUILD_ISO_DEBUG" ]] && prefill="$prefill --debug"
+    [[ -n "$BUILD_ISO_WEAK_KEY" ]] && prefill="$prefill --allow-weak-dc-key"
+    prefill="${prefill# }"
+    debug="${BUILD_ISO_DEBUG:-no}"
+    /usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE/fill"
+    filled="$BUILD_ISO_STAGE/fill/$hostname.ks"
+    while IFS= read -r ksline || [[ -n "$ksline" ]]; do
+        if [[ "$ksline" =~ ^[[:space:]]*# ]]; then
+            printf '%s\n' "$ksline"
+            continue
+        fi
+        ksline="${ksline//@RELEASE@/$release}"
+        ksline="${ksline//@HOSTNAME@/$hostname}"
+        ksline="${ksline//@IP@/$ip}"
+        ksline="${ksline//@NETMASK@/$netmask}"
+        ksline="${ksline//@GATEWAY@/$gateway}"
+        ksline="${ksline//@NAMESERVERS@/$nameservers}"
+        ksline="${ksline//@REPO@/$repo}"
+        ksline="${ksline//@BRANCH@/$branch}"
+        ksline="${ksline//@DEBUG@/$debug}"
+        # Checked above: no character in them needs quoting.
+        ksline="${ksline//@ACMESERVER@/"$BUILD_ISO_ACME_SERVER"}"
+        ksline="${ksline//@ACMEEABKID@/"$BUILD_ISO_ACME_EAB_KID"}"
+        ksline="${ksline//@ACMEEABHMACKEY@/"$BUILD_ISO_ACME_EAB_HMAC_KEY"}"
+        # Quoted, so a "&" in a value stays a "&" under bash 5.2.
+        ksline="${ksline//@PREFILL@/"$prefill"}"
+        if [[ "$ksline" == *@NTPSERVER@* ]]; then
+            for ntp in "${ntps[@]}"; do
+                printf '%s\n' "${ksline//@NTPSERVER@/$ntp}"
+            done
+        elif [[ "$ksline" == *@SSHKEY@* ]]; then
+            for key in "${keys[@]}"; do
+                printf '%s\n' "${ksline//@SSHKEY@/\"$key\"}"
+            done
+        else
+            printf '%s\n' "$ksline"
+        fi
+    done < "$kickstart" > "$filled"
+    /usr/bin/chmod 0600 "$filled"
+    if build_iso_is_template "$filled"; then
+        build_iso_log "$kickstart has values build_iso.sh does not know:"
+        /usr/bin/grep -v '^[[:space:]]*#' "$filled" | /usr/bin/grep -Eo '@[A-Z]+@' | /usr/bin/sort -u >&2
+        return 1
+    fi
+    echo "$filled"
 }
 
 # Takes the kickstart, the join domain, user and password (each may be
@@ -902,31 +902,31 @@ build_iso_fill_kickstart() {
 # in the work directory, with the same file name, whose
 # %addon org_nvi_ad_join line carries them.
 build_iso_join_kickstart() {
-	kickstart="$1"
-	domain="$2"
-	user="$3"
-	password="$4"
-	add_rc4="$5"
-	if [[ -z "$domain" && -z "$user" && -z "$password" && -z "$add_rc4" ]]; then
-		echo "$kickstart"
-		return 0
-	fi
-	line="%addon $BUILD_ISO_ADDON"
-	[[ -n "$domain" ]] && line="$line --domain=$(build_iso_quote "$domain")"
-	[[ -n "$user" ]] && line="$line --user=$(build_iso_quote "$user")"
-	[[ -n "$password" ]] && line="$line --password=$(build_iso_quote "$password")"
-	[[ -n "$add_rc4" ]] && line="$line --add-rc4"
-	/usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE/ks"
-	copy="$BUILD_ISO_STAGE/ks/$(/usr/bin/basename "$kickstart")"
-	while IFS= read -r ksline || [[ -n "$ksline" ]]; do
-		if [[ "$ksline" =~ ^%addon\ $BUILD_ISO_ADDON(\ |$) ]]; then
-			printf '%s\n' "$line"
-		else
-			printf '%s\n' "$ksline"
-		fi
-	done < "$kickstart" > "$copy"
-	/usr/bin/chmod 0600 "$copy"
-	echo "$copy"
+    kickstart="$1"
+    domain="$2"
+    user="$3"
+    password="$4"
+    add_rc4="$5"
+    if [[ -z "$domain" && -z "$user" && -z "$password" && -z "$add_rc4" ]]; then
+        echo "$kickstart"
+        return 0
+    fi
+    line="%addon $BUILD_ISO_ADDON"
+    [[ -n "$domain" ]] && line="$line --domain=$(build_iso_quote "$domain")"
+    [[ -n "$user" ]] && line="$line --user=$(build_iso_quote "$user")"
+    [[ -n "$password" ]] && line="$line --password=$(build_iso_quote "$password")"
+    [[ -n "$add_rc4" ]] && line="$line --add-rc4"
+    /usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE/ks"
+    copy="$BUILD_ISO_STAGE/ks/$(/usr/bin/basename "$kickstart")"
+    while IFS= read -r ksline || [[ -n "$ksline" ]]; do
+        if [[ "$ksline" =~ ^%addon\ $BUILD_ISO_ADDON(\ |$) ]]; then
+            printf '%s\n' "$line"
+        else
+            printf '%s\n' "$ksline"
+        fi
+    done < "$kickstart" > "$copy"
+    /usr/bin/chmod 0600 "$copy"
+    echo "$copy"
 }
 
 # Takes the release, the kickstart, the extra boot arguments, the join
@@ -935,159 +935,159 @@ build_iso_join_kickstart() {
 # Builds the final ISO into
 # BUILD_ISO_OUTDIR.
 build_iso() {
-	release="$1"
-	kickstart="$(/usr/bin/readlink -f "$2")"
-	cmdline="$3"
-	join_domain="$4"
-	join_user="$5"
-	join_password="$6"
-	hostname="$7"
-	ip="$8"
-	netmask="$9"
-	gateway="${10}"
-	nameservers="${11}"
-	ntpservers="${12}"
-	repo="${13}"
-	shift 13
-	keyfiles=("$@")
-	out="$BUILD_ISO_OUTDIR/AlmaLinux-$release-feide-x86_64-boot.iso"
-	build_iso_check_release "$release"
-	build_iso_check_kickstart "$kickstart"
-	build_iso_cleanup
-	/usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE" "$BUILD_ISO_STAGE/gnupg"
-	trap build_iso_cleanup EXIT
-	# Filled in first, so a missing or bad value stops the build before
-	# any download.
-	filled_kickstart="$(build_iso_fill_kickstart "$kickstart" "$release" "$hostname" "$ip" "$netmask" "$gateway" "$nameservers" "$ntpservers" "$repo" ${keyfiles[@]+"${keyfiles[@]}"})"
-	build_iso_fetch_iso "$release"
-	build_iso_fetch_packages "$release"
-	build_iso_rebuild_install_img "$release"
-	build_iso_boot_menu
-	/usr/bin/install -d -m 0755 "$BUILD_ISO_OUTDIR"
-	/usr/bin/rm -f "$out"
-	iso_kickstart="$(build_iso_join_kickstart "$filled_kickstart" "$join_domain" "$join_user" "$join_password" "$BUILD_ISO_ADD_RC4")"
-	if [[ -n "$join_password" ]]; then
-		build_iso_log "WARNING: the join password is in plain text in the ISO; anyone who has the ISO can read it"
-	fi
-	if [[ -n "$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
-		build_iso_log "WARNING: the EAB HMAC key is in plain text in the ISO; anyone who has the ISO can read it"
-	fi
-	if [[ -n "$BUILD_ISO_ADD_RC4" ]]; then
-		build_iso_log "WARNING: --add-rc4: the installer and the join use RC4, a weak Kerberos encryption type; give the join user AES keys in Active Directory and drop --add-rc4"
-	fi
-	/usr/bin/mkksiso --ks "$iso_kickstart" -c "$BUILD_ISO_CMDLINE${cmdline:+ $cmdline}" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
-	/usr/bin/chmod 0644 "$out"
-	build_iso_log "written: $out"
+    release="$1"
+    kickstart="$(/usr/bin/readlink -f "$2")"
+    cmdline="$3"
+    join_domain="$4"
+    join_user="$5"
+    join_password="$6"
+    hostname="$7"
+    ip="$8"
+    netmask="$9"
+    gateway="${10}"
+    nameservers="${11}"
+    ntpservers="${12}"
+    repo="${13}"
+    shift 13
+    keyfiles=("$@")
+    out="$BUILD_ISO_OUTDIR/AlmaLinux-$release-feide-x86_64-boot.iso"
+    build_iso_check_release "$release"
+    build_iso_check_kickstart "$kickstart"
+    build_iso_cleanup
+    /usr/bin/install -d -m 0700 "$BUILD_ISO_STAGE" "$BUILD_ISO_STAGE/gnupg"
+    trap build_iso_cleanup EXIT
+    # Filled in first, so a missing or bad value stops the build before
+    # any download.
+    filled_kickstart="$(build_iso_fill_kickstart "$kickstart" "$release" "$hostname" "$ip" "$netmask" "$gateway" "$nameservers" "$ntpservers" "$repo" ${keyfiles[@]+"${keyfiles[@]}"})"
+    build_iso_fetch_iso "$release"
+    build_iso_fetch_packages "$release"
+    build_iso_rebuild_install_img "$release"
+    build_iso_boot_menu
+    /usr/bin/install -d -m 0755 "$BUILD_ISO_OUTDIR"
+    /usr/bin/rm -f "$out"
+    iso_kickstart="$(build_iso_join_kickstart "$filled_kickstart" "$join_domain" "$join_user" "$join_password" "$BUILD_ISO_ADD_RC4")"
+    if [[ -n "$join_password" ]]; then
+        build_iso_log "WARNING: the join password is in plain text in the ISO; anyone who has the ISO can read it"
+    fi
+    if [[ -n "$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
+        build_iso_log "WARNING: the EAB HMAC key is in plain text in the ISO; anyone who has the ISO can read it"
+    fi
+    if [[ -n "$BUILD_ISO_ADD_RC4" ]]; then
+        build_iso_log "WARNING: --add-rc4: the installer and the join use RC4, a weak Kerberos encryption type; give the join user AES keys in Active Directory and drop --add-rc4"
+    fi
+    /usr/bin/mkksiso --ks "$iso_kickstart" -c "$BUILD_ISO_CMDLINE${cmdline:+ $cmdline}" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
+    /usr/bin/chmod 0644 "$out"
+    build_iso_log "written: $out"
 }
 
 # Takes a file. Sets BUILD_ISO_ACME_EAB_HMAC_KEY to its first line;
 # returns 1 when the file cannot be read or the line is empty.
 build_iso_read_hmac() {
-	if [[ ! -r "$1" ]]; then
-		build_iso_log "cannot read --acme-eab-hmac-key-file $1"
-		return 1
-	fi
-	IFS= read -r BUILD_ISO_ACME_EAB_HMAC_KEY < "$1" || true
-	if [[ -z "$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
-		build_iso_log "--acme-eab-hmac-key-file $1 holds no key on its first line"
-		return 1
-	fi
+    if [[ ! -r "$1" ]]; then
+        build_iso_log "cannot read --acme-eab-hmac-key-file $1"
+        return 1
+    fi
+    IFS= read -r BUILD_ISO_ACME_EAB_HMAC_KEY < "$1" || true
+    if [[ -z "$BUILD_ISO_ACME_EAB_HMAC_KEY" ]]; then
+        build_iso_log "--acme-eab-hmac-key-file $1 holds no key on its first line"
+        return 1
+    fi
 }
 
 build_iso_main() {
-	release=""
-	kickstart=""
-	cmdline=""
-	join_domain=""
-	join_user=""
-	join_password=""
-	hostname=""
-	ip=""
-	netmask=""
-	gateway=""
-	nameservers=""
-	ntpservers=""
-	repo=""
-	keyfiles=()
-	while [[ $# -gt 0 ]]; do
-		case "$1" in
-			-r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--branch|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--two-factor|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
-				if [[ $# -lt 2 ]]; then
-					build_iso_log "$1 needs a value"
-					build_iso_usage
-					exit 2
-				fi
-				case "$1" in
-					-r|--release) release="$2" ;;
-					-k|--kickstart) kickstart="$2" ;;
-					-c|--cmdline) cmdline="$2" ;;
-					--join-domain) join_domain="$2" ;;
-					--join-user) join_user="$2" ;;
-					--join-password) join_password="$2" ;;
-					--hostname) hostname="$2" ;;
-					--ip) ip="$2" ;;
-					--netmask) netmask="$2" ;;
-					--gateway) gateway="$2" ;;
-					--nameserver) nameservers="$2" ;;
-					--ntp-server) ntpservers="${ntpservers:+$ntpservers,}$2" ;;
-					--repo) repo="$2" ;;
-					--branch) BUILD_ISO_BRANCH="$2" ;;
-					--sshkey) keyfiles+=("$2") ;;
-					--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--two-factor) BUILD_ISO_PREFILL+=("$1" "$2") ;;
-					--acme-server) BUILD_ISO_ACME_SERVER="$2" ;;
-					--acme-eab-kid) BUILD_ISO_ACME_EAB_KID="$2" ;;
-					--acme-eab-hmac-key) BUILD_ISO_ACME_EAB_HMAC_KEY="$2" ;;
-					--acme-eab-hmac-key-file) build_iso_read_hmac "$2" || exit 1 ;;
-				esac
-				shift 2
-				;;
-			--release=*) release="${1#*=}"; shift ;;
-			--kickstart=*) kickstart="${1#*=}"; shift ;;
-			--cmdline=*) cmdline="${1#*=}"; shift ;;
-			--join-domain=*) join_domain="${1#*=}"; shift ;;
-			--join-user=*) join_user="${1#*=}"; shift ;;
-			--join-password=*) join_password="${1#*=}"; shift ;;
-			--hostname=*) hostname="${1#*=}"; shift ;;
-			--ip=*) ip="${1#*=}"; shift ;;
-			--netmask=*) netmask="${1#*=}"; shift ;;
-			--gateway=*) gateway="${1#*=}"; shift ;;
-			--nameserver=*) nameservers="${1#*=}"; shift ;;
-			--ntp-server=*) ntpservers="${ntpservers:+$ntpservers,}${1#*=}"; shift ;;
-			--repo=*) repo="${1#*=}"; shift ;;
-			--branch=*) BUILD_ISO_BRANCH="${1#*=}"; shift ;;
-			--sshkey=*) keyfiles+=("${1#*=}"); shift ;;
-			--organization=*|--org-name=*|--ad-ou-dn=*|--org-mail=*|--account-pattern=*|--affiliation=*|--sikt-account=*|--public-name=*|--smtp-host=*|--two-factor=*) BUILD_ISO_PREFILL+=("${1%%=*}" "${1#*=}"); shift ;;
-			--acme-server=*) BUILD_ISO_ACME_SERVER="${1#*=}"; shift ;;
-			--acme-eab-kid=*) BUILD_ISO_ACME_EAB_KID="${1#*=}"; shift ;;
-			--acme-eab-hmac-key=*) BUILD_ISO_ACME_EAB_HMAC_KEY="${1#*=}"; shift ;;
-			--acme-eab-hmac-key-file=*) build_iso_read_hmac "${1#*=}" || exit 1; shift ;;
-			--debug) BUILD_ISO_DEBUG="yes"; shift ;;
-			--allow-weak-dc-key) BUILD_ISO_WEAK_KEY="yes"; shift ;;
-			--add-rc4) BUILD_ISO_ADD_RC4="yes"; shift ;;
-			-h|--help) build_iso_usage; exit 0 ;;
-			*) build_iso_log "unknown option $1"; build_iso_usage; exit 2 ;;
-		esac
-	done
-	[[ -n "$release" && -n "$kickstart" ]] || { build_iso_usage; exit 2; }
-	# The join domain is the AD domain, and DOMAIN of the env file with it.
-	if [[ -n "$join_domain" ]] && build_iso_is_template "$kickstart"; then
-		BUILD_ISO_PREFILL+=(--domain "$(echo "$join_domain" | /usr/bin/tr 'A-Z' 'a-z')")
-	fi
-	if [[ -n "$BUILD_ISO_DEBUG" ]]; then
-		build_iso_log "WARNING: --debug: the host answers FEIDE requests from any address and trusts a throwaway AD CA; never use this ISO in production"
-	fi
-	if [[ -n "$BUILD_ISO_WEAK_KEY" ]]; then
-		build_iso_log "WARNING: --allow-weak-dc-key: the proxy accepts a domain controller certificate with a key under 2048 bits; set AD_ALLOW_WEAK_KEY to false in /etc/feide/env when the domain controller has a new certificate"
-	fi
-	build_iso_check_tools || exit 1
-	build_iso_require_root || exit 1
-	# Called on its own line, not with "|| exit 1": bash turns set -e off
-	# inside a function called that way, and a failed download would then
-	# go unnoticed.
-	build_iso "$release" "$kickstart" "$cmdline" "$join_domain" "$join_user" "$join_password" "$hostname" "$ip" "$netmask" "$gateway" "$nameservers" "$ntpservers" "$repo" ${keyfiles[@]+"${keyfiles[@]}"}
+    release=""
+    kickstart=""
+    cmdline=""
+    join_domain=""
+    join_user=""
+    join_password=""
+    hostname=""
+    ip=""
+    netmask=""
+    gateway=""
+    nameservers=""
+    ntpservers=""
+    repo=""
+    keyfiles=()
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--branch|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--two-factor|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
+                if [[ $# -lt 2 ]]; then
+                    build_iso_log "$1 needs a value"
+                    build_iso_usage
+                    exit 2
+                fi
+                case "$1" in
+                    -r|--release) release="$2" ;;
+                    -k|--kickstart) kickstart="$2" ;;
+                    -c|--cmdline) cmdline="$2" ;;
+                    --join-domain) join_domain="$2" ;;
+                    --join-user) join_user="$2" ;;
+                    --join-password) join_password="$2" ;;
+                    --hostname) hostname="$2" ;;
+                    --ip) ip="$2" ;;
+                    --netmask) netmask="$2" ;;
+                    --gateway) gateway="$2" ;;
+                    --nameserver) nameservers="$2" ;;
+                    --ntp-server) ntpservers="${ntpservers:+$ntpservers,}$2" ;;
+                    --repo) repo="$2" ;;
+                    --branch) BUILD_ISO_BRANCH="$2" ;;
+                    --sshkey) keyfiles+=("$2") ;;
+                    --organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--two-factor) BUILD_ISO_PREFILL+=("$1" "$2") ;;
+                    --acme-server) BUILD_ISO_ACME_SERVER="$2" ;;
+                    --acme-eab-kid) BUILD_ISO_ACME_EAB_KID="$2" ;;
+                    --acme-eab-hmac-key) BUILD_ISO_ACME_EAB_HMAC_KEY="$2" ;;
+                    --acme-eab-hmac-key-file) build_iso_read_hmac "$2" || exit 1 ;;
+                esac
+                shift 2
+                ;;
+            --release=*) release="${1#*=}"; shift ;;
+            --kickstart=*) kickstart="${1#*=}"; shift ;;
+            --cmdline=*) cmdline="${1#*=}"; shift ;;
+            --join-domain=*) join_domain="${1#*=}"; shift ;;
+            --join-user=*) join_user="${1#*=}"; shift ;;
+            --join-password=*) join_password="${1#*=}"; shift ;;
+            --hostname=*) hostname="${1#*=}"; shift ;;
+            --ip=*) ip="${1#*=}"; shift ;;
+            --netmask=*) netmask="${1#*=}"; shift ;;
+            --gateway=*) gateway="${1#*=}"; shift ;;
+            --nameserver=*) nameservers="${1#*=}"; shift ;;
+            --ntp-server=*) ntpservers="${ntpservers:+$ntpservers,}${1#*=}"; shift ;;
+            --repo=*) repo="${1#*=}"; shift ;;
+            --branch=*) BUILD_ISO_BRANCH="${1#*=}"; shift ;;
+            --sshkey=*) keyfiles+=("${1#*=}"); shift ;;
+            --organization=*|--org-name=*|--ad-ou-dn=*|--org-mail=*|--account-pattern=*|--affiliation=*|--sikt-account=*|--public-name=*|--smtp-host=*|--two-factor=*) BUILD_ISO_PREFILL+=("${1%%=*}" "${1#*=}"); shift ;;
+            --acme-server=*) BUILD_ISO_ACME_SERVER="${1#*=}"; shift ;;
+            --acme-eab-kid=*) BUILD_ISO_ACME_EAB_KID="${1#*=}"; shift ;;
+            --acme-eab-hmac-key=*) BUILD_ISO_ACME_EAB_HMAC_KEY="${1#*=}"; shift ;;
+            --acme-eab-hmac-key-file=*) build_iso_read_hmac "${1#*=}" || exit 1; shift ;;
+            --debug) BUILD_ISO_DEBUG="yes"; shift ;;
+            --allow-weak-dc-key) BUILD_ISO_WEAK_KEY="yes"; shift ;;
+            --add-rc4) BUILD_ISO_ADD_RC4="yes"; shift ;;
+            -h|--help) build_iso_usage; exit 0 ;;
+            *) build_iso_log "unknown option $1"; build_iso_usage; exit 2 ;;
+        esac
+    done
+    [[ -n "$release" && -n "$kickstart" ]] || { build_iso_usage; exit 2; }
+    # The join domain is the AD domain, and DOMAIN of the env file with it.
+    if [[ -n "$join_domain" ]] && build_iso_is_template "$kickstart"; then
+        BUILD_ISO_PREFILL+=(--domain "$(echo "$join_domain" | /usr/bin/tr 'A-Z' 'a-z')")
+    fi
+    if [[ -n "$BUILD_ISO_DEBUG" ]]; then
+        build_iso_log "WARNING: --debug: the host answers FEIDE requests from any address and trusts a throwaway AD CA; never use this ISO in production"
+    fi
+    if [[ -n "$BUILD_ISO_WEAK_KEY" ]]; then
+        build_iso_log "WARNING: --allow-weak-dc-key: the proxy accepts a domain controller certificate with a key under 2048 bits; set AD_ALLOW_WEAK_KEY to false in /etc/feide/env when the domain controller has a new certificate"
+    fi
+    build_iso_check_tools || exit 1
+    build_iso_require_root || exit 1
+    # Called on its own line, not with "|| exit 1": bash turns set -e off
+    # inside a function called that way, and a failed download would then
+    # go unnoticed.
+    build_iso "$release" "$kickstart" "$cmdline" "$join_domain" "$join_user" "$join_password" "$hostname" "$ip" "$netmask" "$gateway" "$nameservers" "$ntpservers" "$repo" ${keyfiles[@]+"${keyfiles[@]}"}
 }
 
 # Run main only when executed, not when sourced.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-	build_iso_main "$@"
+    build_iso_main "$@"
 fi

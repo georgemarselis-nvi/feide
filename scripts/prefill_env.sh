@@ -75,157 +75,157 @@ PREFILL_ENV_DIR=$(/usr/bin/dirname "${BASH_SOURCE[0]}")
 source "$PREFILL_ENV_DIR/orchestrator.sh"
 
 prefill_env_usage() {
-	echo "usage: $0 [options] [env-file]" >&2
-	echo "  --domain <domain>          DOMAIN" >&2
-	echo "  --organization <number>    ORGANISASJONSNUMMER, nine digits" >&2
-	echo "  --org-name <name>          NAVN" >&2
-	echo "  --ad-ou-dn <dn>            AD_OU_DN" >&2
-	echo "  --org-mail <addresses>     ORG_MAIL, comma separated" >&2
-	echo "  --account-pattern <list>   FEIDE_PEOPLE_ACCOUNT_PATTERN, comma separated" >&2
-	echo "  --affiliation <list>       EDUPERSONAFFILIATION, space separated" >&2
-	echo "  --sikt-account <account>   SIKT_ACCOUNT" >&2
-	echo "  --public-name <name>       LDAP_HOSTNAME, the public name of the proxy" >&2
-	echo "  --smtp-host <host[:port]>  SMTP_HOST, the mail relay, as host or host:port" >&2
-	echo "  --two-factor <on|off>      TWO_FACTOR, 'true' for on and 'false' for off (default on)" >&2
-	echo "  --allow-weak-dc-key        AD_ALLOW_WEAK_KEY='true' (default 'false')" >&2
-	echo "  --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true' (default 'false')" >&2
-	echo "  -h, --help                 print this and exit" >&2
-	echo "example: $0 --domain vetinst.no --org-mail ctlr@vetinst.no --account-pattern 'ab[0-9]{4}' /etc/feide/env" >&2
+    echo "usage: $0 [options] [env-file]" >&2
+    echo "  --domain <domain>          DOMAIN" >&2
+    echo "  --organization <number>    ORGANISASJONSNUMMER, nine digits" >&2
+    echo "  --org-name <name>          NAVN" >&2
+    echo "  --ad-ou-dn <dn>            AD_OU_DN" >&2
+    echo "  --org-mail <addresses>     ORG_MAIL, comma separated" >&2
+    echo "  --account-pattern <list>   FEIDE_PEOPLE_ACCOUNT_PATTERN, comma separated" >&2
+    echo "  --affiliation <list>       EDUPERSONAFFILIATION, space separated" >&2
+    echo "  --sikt-account <account>   SIKT_ACCOUNT" >&2
+    echo "  --public-name <name>       LDAP_HOSTNAME, the public name of the proxy" >&2
+    echo "  --smtp-host <host[:port]>  SMTP_HOST, the mail relay, as host or host:port" >&2
+    echo "  --two-factor <on|off>      TWO_FACTOR, 'true' for on and 'false' for off (default on)" >&2
+    echo "  --allow-weak-dc-key        AD_ALLOW_WEAK_KEY='true' (default 'false')" >&2
+    echo "  --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true' (default 'false')" >&2
+    echo "  -h, --help                 print this and exit" >&2
+    echo "example: $0 --domain vetinst.no --org-mail ctlr@vetinst.no --account-pattern 'ab[0-9]{4}' /etc/feide/env" >&2
 }
 
 prefill_env_log() {
-	echo "$0: $*" >&2
+    echo "$0: $*" >&2
 }
 
 # Takes an option name and a value. Prints the env file variable the
 # option sets; returns 1 for an unknown option.
 prefill_env_name() {
-	case "$1" in
-		--domain) echo DOMAIN ;;
-		--organization) echo ORGANISASJONSNUMMER ;;
-		--org-name) echo NAVN ;;
-		--ad-ou-dn) echo AD_OU_DN ;;
-		--org-mail) echo ORG_MAIL ;;
-		--account-pattern) echo FEIDE_PEOPLE_ACCOUNT_PATTERN ;;
-		--affiliation) echo EDUPERSONAFFILIATION ;;
-		--sikt-account) echo SIKT_ACCOUNT ;;
-		--public-name) echo LDAP_HOSTNAME ;;
-		--smtp-host) echo SMTP_HOST ;;
-		--two-factor) echo TWO_FACTOR ;;
-		*) return 1 ;;
-	esac
+    case "$1" in
+        --domain) echo DOMAIN ;;
+        --organization) echo ORGANISASJONSNUMMER ;;
+        --org-name) echo NAVN ;;
+        --ad-ou-dn) echo AD_OU_DN ;;
+        --org-mail) echo ORG_MAIL ;;
+        --account-pattern) echo FEIDE_PEOPLE_ACCOUNT_PATTERN ;;
+        --affiliation) echo EDUPERSONAFFILIATION ;;
+        --sikt-account) echo SIKT_ACCOUNT ;;
+        --public-name) echo LDAP_HOSTNAME ;;
+        --smtp-host) echo SMTP_HOST ;;
+        --two-factor) echo TWO_FACTOR ;;
+        *) return 1 ;;
+    esac
 }
 
 # Takes a variable name and a value. Returns 1 when the value does not fit
 # the variable.
 prefill_env_check() {
-	case "$1" in
-		DOMAIN)
-			if [[ ! "$2" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
-				prefill_env_log "--domain must be a domain in lower case, such as vetinst.no, got '$2'"
-				return 1
-			fi
-			;;
-		ORGANISASJONSNUMMER)
-			if [[ ! "$2" =~ ^[0-9]{9}$ ]]; then
-				prefill_env_log "--organization must be nine digits, got '$2'"
-				return 1
-			fi
-			;;
-		LDAP_HOSTNAME)
-			if [[ ! "$2" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
-				prefill_env_log "--public-name must be a full host name in lower case, such as feide.example.no, got '$2'"
-				return 1
-			fi
-			;;
-		SMTP_HOST)
-			# A host name or an IPv4 address, alone or followed by :port.
-			# The same rule is in build_iso.sh, feide_registration.py and
-			# feide_scanner.py.
-			if [[ ! "$2" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}))?$ ]] || { [[ -n "${BASH_REMATCH[5]}" ]] && (( 10#${BASH_REMATCH[5]} < 1 || 10#${BASH_REMATCH[5]} > 65535 )); }; then
-				prefill_env_log "--smtp-host must be host or host:port in lower case with a port from 1 to 65535, such as smtp.example.no:587, got '$2'"
-				return 1
-			fi
-			;;
-		TWO_FACTOR)
-			if [[ "$2" != on && "$2" != off ]]; then
-				prefill_env_log "--two-factor must be on or off, got '$2'"
-				return 1
-			fi
-			;;
-		AD_OU_DN)
-			if [[ ! "$2" =~ ^[Oo][Uu]= ]]; then
-				prefill_env_log "--ad-ou-dn must start with OU=, got '$2'"
-				return 1
-			fi
-			;;
-	esac
-	if [[ -z "$2" ]]; then
-		prefill_env_log "the value for $1 is empty"
-		return 1
-	fi
+    case "$1" in
+        DOMAIN)
+            if [[ ! "$2" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
+                prefill_env_log "--domain must be a domain in lower case, such as vetinst.no, got '$2'"
+                return 1
+            fi
+            ;;
+        ORGANISASJONSNUMMER)
+            if [[ ! "$2" =~ ^[0-9]{9}$ ]]; then
+                prefill_env_log "--organization must be nine digits, got '$2'"
+                return 1
+            fi
+            ;;
+        LDAP_HOSTNAME)
+            if [[ ! "$2" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
+                prefill_env_log "--public-name must be a full host name in lower case, such as feide.example.no, got '$2'"
+                return 1
+            fi
+            ;;
+        SMTP_HOST)
+            # A host name or an IPv4 address, alone or followed by :port.
+            # The same rule is in build_iso.sh, feide_registration.py and
+            # feide_scanner.py.
+            if [[ ! "$2" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}))?$ ]] || { [[ -n "${BASH_REMATCH[5]}" ]] && (( 10#${BASH_REMATCH[5]} < 1 || 10#${BASH_REMATCH[5]} > 65535 )); }; then
+                prefill_env_log "--smtp-host must be host or host:port in lower case with a port from 1 to 65535, such as smtp.example.no:587, got '$2'"
+                return 1
+            fi
+            ;;
+        TWO_FACTOR)
+            if [[ "$2" != on && "$2" != off ]]; then
+                prefill_env_log "--two-factor must be on or off, got '$2'"
+                return 1
+            fi
+            ;;
+        AD_OU_DN)
+            if [[ ! "$2" =~ ^[Oo][Uu]= ]]; then
+                prefill_env_log "--ad-ou-dn must start with OU=, got '$2'"
+                return 1
+            fi
+            ;;
+    esac
+    if [[ -z "$2" ]]; then
+        prefill_env_log "the value for $1 is empty"
+        return 1
+    fi
 }
 
 prefill_env_main() {
-	names=()
-	values=()
-	debug=false
-	weak_key=false
-	env_file=""
-	while [[ $# -gt 0 ]]; do
-		case "$1" in
-			--debug) debug=true; shift ;;
-			--allow-weak-dc-key) weak_key=true; shift ;;
-			-h|--help) prefill_env_usage; exit 0 ;;
-			--*=*)
-				name=$(prefill_env_name "${1%%=*}") || { prefill_env_log "unknown option ${1%%=*}"; prefill_env_usage; exit 2; }
-				names+=("$name")
-				values+=("${1#*=}")
-				shift
-				;;
-			--*)
-				name=$(prefill_env_name "$1") || { prefill_env_log "unknown option $1"; prefill_env_usage; exit 2; }
-				if [[ $# -lt 2 ]]; then
-					prefill_env_log "$1 needs a value"
-					exit 2
-				fi
-				names+=("$name")
-				values+=("$2")
-				shift 2
-				;;
-			*)
-				if [[ -n "$env_file" ]]; then
-					prefill_env_log "more than one env file: $env_file and $1"
-					exit 2
-				fi
-				env_file="$1"
-				shift
-				;;
-		esac
-	done
-	[[ -n "$env_file" ]] && ORCHESTRATOR_ENV_FILE="$env_file"
-	orchestrator_require_root || exit 1
-	for i in "${!names[@]}"; do
-		prefill_env_check "${names[$i]}" "${values[$i]}" || exit 1
-	done
-	orchestrator_load_env
-	# The env file holds TWO_FACTOR as true or false; the option takes
-	# on or off. Without the option it is on.
-	two_factor=true
-	for i in "${!names[@]}"; do
-		if [[ "${names[$i]}" == TWO_FACTOR ]]; then
-			[[ "${values[$i]}" == on ]] && two_factor=true || two_factor=false
-			continue
-		fi
-		orchestrator_set "${names[$i]}" "${values[$i]}" || exit 1
-	done
-	orchestrator_set DISABLE_SIKT_ADDRESS_CHECKING "$debug" || exit 1
-	orchestrator_set AD_ALLOW_WEAK_KEY "$weak_key" || exit 1
-	orchestrator_set TWO_FACTOR "$two_factor" || exit 1
-	prefill_env_log "wrote ${#names[@]} values, DISABLE_SIKT_ADDRESS_CHECKING='$debug', AD_ALLOW_WEAK_KEY='$weak_key' and TWO_FACTOR='$two_factor' to $ORCHESTRATOR_ENV_FILE"
+    names=()
+    values=()
+    debug=false
+    weak_key=false
+    env_file=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --debug) debug=true; shift ;;
+            --allow-weak-dc-key) weak_key=true; shift ;;
+            -h|--help) prefill_env_usage; exit 0 ;;
+            --*=*)
+                name=$(prefill_env_name "${1%%=*}") || { prefill_env_log "unknown option ${1%%=*}"; prefill_env_usage; exit 2; }
+                names+=("$name")
+                values+=("${1#*=}")
+                shift
+                ;;
+            --*)
+                name=$(prefill_env_name "$1") || { prefill_env_log "unknown option $1"; prefill_env_usage; exit 2; }
+                if [[ $# -lt 2 ]]; then
+                    prefill_env_log "$1 needs a value"
+                    exit 2
+                fi
+                names+=("$name")
+                values+=("$2")
+                shift 2
+                ;;
+            *)
+                if [[ -n "$env_file" ]]; then
+                    prefill_env_log "more than one env file: $env_file and $1"
+                    exit 2
+                fi
+                env_file="$1"
+                shift
+                ;;
+        esac
+    done
+    [[ -n "$env_file" ]] && ORCHESTRATOR_ENV_FILE="$env_file"
+    orchestrator_require_root || exit 1
+    for i in "${!names[@]}"; do
+        prefill_env_check "${names[$i]}" "${values[$i]}" || exit 1
+    done
+    orchestrator_load_env
+    # The env file holds TWO_FACTOR as true or false; the option takes
+    # on or off. Without the option it is on.
+    two_factor=true
+    for i in "${!names[@]}"; do
+        if [[ "${names[$i]}" == TWO_FACTOR ]]; then
+            [[ "${values[$i]}" == on ]] && two_factor=true || two_factor=false
+            continue
+        fi
+        orchestrator_set "${names[$i]}" "${values[$i]}" || exit 1
+    done
+    orchestrator_set DISABLE_SIKT_ADDRESS_CHECKING "$debug" || exit 1
+    orchestrator_set AD_ALLOW_WEAK_KEY "$weak_key" || exit 1
+    orchestrator_set TWO_FACTOR "$two_factor" || exit 1
+    prefill_env_log "wrote ${#names[@]} values, DISABLE_SIKT_ADDRESS_CHECKING='$debug', AD_ALLOW_WEAK_KEY='$weak_key' and TWO_FACTOR='$two_factor' to $ORCHESTRATOR_ENV_FILE"
 }
 
 # Run main only when executed, not when sourced.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-	prefill_env_main "$@"
+    prefill_env_main "$@"
 fi

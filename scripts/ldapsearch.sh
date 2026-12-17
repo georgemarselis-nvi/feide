@@ -37,16 +37,16 @@ set -eu
 LDAPSEARCH_ATTRIBUTES="sAMAccountName displayName givenName sn mail userPrincipalName mobile telephoneNumber otherMobile info description accountExpires lastLogonTimestamp whenCreated"
 
 ldapsearch_usage() {
-	echo "usage: $0 <ldap-server> <base-dn> [scanner-output]" >&2
-	echo "example: $0 dc01.dfo.no OU=DFO,DC=dfo,DC=no scanner-output.txt" >&2
-	echo "example: scripts/feide_scanner.py --uri ldap://dc01.dfo.no | $0 dc01.dfo.no OU=DFO,DC=dfo,DC=no" >&2
-	return 2
+    echo "usage: $0 <ldap-server> <base-dn> [scanner-output]" >&2
+    echo "example: $0 dc01.dfo.no OU=DFO,DC=dfo,DC=no scanner-output.txt" >&2
+    echo "example: scripts/feide_scanner.py --uri ldap://dc01.dfo.no | $0 dc01.dfo.no OU=DFO,DC=dfo,DC=no" >&2
+    return 2
 }
 
 # Takes a file (or /dev/stdin) of scanner output. Prints each account
 # once, case ignored.
 ldapsearch_accounts_in() {
-	/usr/bin/awk -F'\t' '$2 ~ /^CN=/ { split($2, dn, ","); sub(/^CN=/, "", dn[1]); print dn[1] }' "$1" | /usr/bin/sort -uf
+    /usr/bin/awk -F'\t' '$2 ~ /^CN=/ { split($2, dn, ","); sub(/^CN=/, "", dn[1]); print dn[1] }' "$1" | /usr/bin/sort -uf
 }
 
 # Takes a string, returns 0 if it is a plain account name: letters,
@@ -54,9 +54,9 @@ ldapsearch_accounts_in() {
 # goes into a search filter, where ")", "(", "*" and "\" would change
 # what is searched for, so anything else is refused, not escaped.
 ldapsearch_is_account() {
-	case "$1" in
-		''|*[!A-Za-z0-9._-]*) return 1 ;;
-	esac
+    case "$1" in
+        ''|*[!A-Za-z0-9._-]*) return 1 ;;
+    esac
 }
 
 # Takes a server, a base DN and a file of scanner output. Prints the
@@ -65,22 +65,22 @@ ldapsearch_is_account() {
 # references to other partitions, which -LLL prints as blank lines;
 # cat -s squeezes them, leaving one blank line between entries.
 ldapsearch_accounts() {
-	ldapsearch_accounts_in "$3" | while read -r account; do
-		if ! ldapsearch_is_account "$account"; then
-			echo "$0: skipping '$account': not a plain account name" >&2
-			continue
-		fi
-		# LDAPSEARCH_ATTRIBUTES is left unquoted on purpose: one word per attribute.
-		/usr/bin/ldapsearch -LLL -Q -Y GSSAPI -H "ldap://$1" -b "$2" "(&(objectCategory=person)(objectClass=user)(sAMAccountName=${account}))" $LDAPSEARCH_ATTRIBUTES
-	done | /usr/bin/cat -s
+    ldapsearch_accounts_in "$3" | while read -r account; do
+        if ! ldapsearch_is_account "$account"; then
+            echo "$0: skipping '$account': not a plain account name" >&2
+            continue
+        fi
+        # LDAPSEARCH_ATTRIBUTES is left unquoted on purpose: one word per attribute.
+        /usr/bin/ldapsearch -LLL -Q -Y GSSAPI -H "ldap://$1" -b "$2" "(&(objectCategory=person)(objectClass=user)(sAMAccountName=${account}))" $LDAPSEARCH_ATTRIBUTES
+    done | /usr/bin/cat -s
 }
 
 ldapsearch_main() {
-	[[ $# -eq 2 || $# -eq 3 ]] || { ldapsearch_usage; exit 2; }
-	ldapsearch_accounts "$1" "$2" "${3:-/dev/stdin}"
+    [[ $# -eq 2 || $# -eq 3 ]] || { ldapsearch_usage; exit 2; }
+    ldapsearch_accounts "$1" "$2" "${3:-/dev/stdin}"
 }
 
 # Run main only when executed, not when sourced.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-	ldapsearch_main "$@"
+    ldapsearch_main "$@"
 fi

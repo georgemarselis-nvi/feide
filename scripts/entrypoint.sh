@@ -142,69 +142,69 @@ ENTRYPOINT_RATELIMIT=/etc/nftables/feide-ratelimit.nft
 ENTRYPOINT_SELF=/usr/local/bin/entrypoint.sh
 
 entrypoint_fail() {
-	echo "$0: $1" >&2
-	exit 1
+    echo "$0: $1" >&2
+    exit 1
 }
 
 # Takes a variable name. Fails if it is unset or empty.
 entrypoint_require() {
-	[[ -n "${!1:-}" ]] || entrypoint_fail "$1 is not set in $ENTRYPOINT_ENV_FILE; run orchestrator.sh on the host"
+    [[ -n "${!1:-}" ]] || entrypoint_fail "$1 is not set in $ENTRYPOINT_ENV_FILE; run orchestrator.sh on the host"
 }
 
 entrypoint_load_env() {
-	[[ -f "$ENTRYPOINT_ENV_FILE" ]] || entrypoint_fail "no env file at $ENTRYPOINT_ENV_FILE"
-	source "$ENTRYPOINT_ENV_FILE"
-	for name in DOMAIN NAVN ORGANISASJONSNUMMER NOREDUORGACRONYM NOREDUORGSCHEMAVERSION AD_SERVER SIKT_ACCOUNT SIKT_BIND_DN ORG_MAIL EDUPERSONAFFILIATION FEIDE_PEOPLE_ACCOUNT_PATTERN FEIDE_PEOPLE_SIKT_ADDRESSES LDAP_HOSTNAME; do
-		entrypoint_require "$name"
-	done
-	AD_BIND_METHOD="${AD_BIND_METHOD:-keytab}"
-	case "$AD_BIND_METHOD" in
-		keytab) ;;
-		certificate) entrypoint_require AD_CLIENT_ACCOUNT ;;
-		*) entrypoint_fail "AD_BIND_METHOD in $ENTRYPOINT_ENV_FILE is neither keytab nor certificate: $AD_BIND_METHOD" ;;
-	esac
-	AD_TLS="${AD_TLS:-ldaps}"
-	case "$AD_TLS" in
-		ldaps|starttls) ;;
-		*) entrypoint_fail "AD_TLS in $ENTRYPOINT_ENV_FILE is neither ldaps nor starttls: $AD_TLS" ;;
-	esac
+    [[ -f "$ENTRYPOINT_ENV_FILE" ]] || entrypoint_fail "no env file at $ENTRYPOINT_ENV_FILE"
+    source "$ENTRYPOINT_ENV_FILE"
+    for name in DOMAIN NAVN ORGANISASJONSNUMMER NOREDUORGACRONYM NOREDUORGSCHEMAVERSION AD_SERVER SIKT_ACCOUNT SIKT_BIND_DN ORG_MAIL EDUPERSONAFFILIATION FEIDE_PEOPLE_ACCOUNT_PATTERN FEIDE_PEOPLE_SIKT_ADDRESSES LDAP_HOSTNAME; do
+        entrypoint_require "$name"
+    done
+    AD_BIND_METHOD="${AD_BIND_METHOD:-keytab}"
+    case "$AD_BIND_METHOD" in
+        keytab) ;;
+        certificate) entrypoint_require AD_CLIENT_ACCOUNT ;;
+        *) entrypoint_fail "AD_BIND_METHOD in $ENTRYPOINT_ENV_FILE is neither keytab nor certificate: $AD_BIND_METHOD" ;;
+    esac
+    AD_TLS="${AD_TLS:-ldaps}"
+    case "$AD_TLS" in
+        ldaps|starttls) ;;
+        *) entrypoint_fail "AD_TLS in $ENTRYPOINT_ENV_FILE is neither ldaps nor starttls: $AD_TLS" ;;
+    esac
 }
 
 # Takes a domain, prints its base DN: dfo.no -> dc=dfo,dc=no
 entrypoint_base_dn() {
-	echo "$1" | /usr/bin/sed 's/\./,dc=/g; s/^/dc=/'
+    echo "$1" | /usr/bin/sed 's/\./,dc=/g; s/^/dc=/'
 }
 
 entrypoint_derive() {
-	BASE_DN=$(entrypoint_base_dn "$DOMAIN")
-	# Where feide_people.py searches Active Directory. The env file may narrow it
-	# to the OU that holds people (NVI: OU=Bruker,OU=VI,DC=vetinst,DC=no);
-	# without it the whole domain is searched.
-	AD_BASE_DN=${AD_BASE_DN:-$(echo "$BASE_DN" | /usr/bin/tr 'a-z' 'A-Z')}
-	DC=$(echo "$DOMAIN" | /usr/bin/cut -d. -f1)
-	FEIDE_PEOPLE_SOCKET=$ENTRYPOINT_PEOPLE_SOCKET
-	FEIDE_PEOPLE_AD_CA=$ENTRYPOINT_AD_CA
-	export BASE_DN AD_BASE_DN DC DOMAIN NAVN ORGANISASJONSNUMMER NOREDUORGACRONYM NOREDUORGSCHEMAVERSION AD_SERVER SIKT_ACCOUNT SIKT_BIND_DN ORG_MAIL EDUPERSONAFFILIATION FEIDE_PEOPLE_ACCOUNT_PATTERN FEIDE_PEOPLE_SIKT_ADDRESSES FEIDE_PEOPLE_SOCKET FEIDE_PEOPLE_AD_CA
-	export DISABLE_SIKT_ADDRESS_CHECKING="${DISABLE_SIKT_ADDRESS_CHECKING:-false}"
-	# true makes feide_people.py accept a domain controller certificate
-	# with a key under 2048 bits; false when the env file does not set it.
-	export AD_ALLOW_WEAK_KEY="${AD_ALLOW_WEAK_KEY:-false}"
-	# true makes feide_people.py send the two-factor attributes; true
-	# when the env file does not set it.
-	TWO_FACTOR="${TWO_FACTOR:-true}"
-	[[ "$TWO_FACTOR" == true || "$TWO_FACTOR" == false ]] || entrypoint_fail "TWO_FACTOR in $ENTRYPOINT_ENV_FILE is neither true nor false: $TWO_FACTOR"
-	export AD_BIND_METHOD AD_TLS
-	if [[ "$AD_BIND_METHOD" == certificate ]]; then
-		export FEIDE_PEOPLE_AD_CLIENT_CERT="$ENTRYPOINT_AD_CLIENT_CERT"
-		export FEIDE_PEOPLE_AD_CLIENT_KEY="$ENTRYPOINT_AD_CLIENT_KEY"
-		export AD_CLIENT_ACCOUNT
-	fi
+    BASE_DN=$(entrypoint_base_dn "$DOMAIN")
+    # Where feide_people.py searches Active Directory. The env file may narrow it
+    # to the OU that holds people (NVI: OU=Bruker,OU=VI,DC=vetinst,DC=no);
+    # without it the whole domain is searched.
+    AD_BASE_DN=${AD_BASE_DN:-$(echo "$BASE_DN" | /usr/bin/tr 'a-z' 'A-Z')}
+    DC=$(echo "$DOMAIN" | /usr/bin/cut -d. -f1)
+    FEIDE_PEOPLE_SOCKET=$ENTRYPOINT_PEOPLE_SOCKET
+    FEIDE_PEOPLE_AD_CA=$ENTRYPOINT_AD_CA
+    export BASE_DN AD_BASE_DN DC DOMAIN NAVN ORGANISASJONSNUMMER NOREDUORGACRONYM NOREDUORGSCHEMAVERSION AD_SERVER SIKT_ACCOUNT SIKT_BIND_DN ORG_MAIL EDUPERSONAFFILIATION FEIDE_PEOPLE_ACCOUNT_PATTERN FEIDE_PEOPLE_SIKT_ADDRESSES FEIDE_PEOPLE_SOCKET FEIDE_PEOPLE_AD_CA
+    export DISABLE_SIKT_ADDRESS_CHECKING="${DISABLE_SIKT_ADDRESS_CHECKING:-false}"
+    # true makes feide_people.py accept a domain controller certificate
+    # with a key under 2048 bits; false when the env file does not set it.
+    export AD_ALLOW_WEAK_KEY="${AD_ALLOW_WEAK_KEY:-false}"
+    # true makes feide_people.py send the two-factor attributes; true
+    # when the env file does not set it.
+    TWO_FACTOR="${TWO_FACTOR:-true}"
+    [[ "$TWO_FACTOR" == true || "$TWO_FACTOR" == false ]] || entrypoint_fail "TWO_FACTOR in $ENTRYPOINT_ENV_FILE is neither true nor false: $TWO_FACTOR"
+    export AD_BIND_METHOD AD_TLS
+    if [[ "$AD_BIND_METHOD" == certificate ]]; then
+        export FEIDE_PEOPLE_AD_CLIENT_CERT="$ENTRYPOINT_AD_CLIENT_CERT"
+        export FEIDE_PEOPLE_AD_CLIENT_KEY="$ENTRYPOINT_AD_CLIENT_KEY"
+        export AD_CLIENT_ACCOUNT
+    fi
 }
 
 # What slapd needs, checked as the ldap user.
 entrypoint_check_slapd_mounts() {
-	[[ -r "$ENTRYPOINT_CERT" ]] || entrypoint_fail "certificate $ENTRYPOINT_CERT is missing"
-	[[ -r "$ENTRYPOINT_KEY" ]] || entrypoint_fail "key $ENTRYPOINT_KEY is missing or not readable by $(/usr/bin/id -un); on the host: chown ldap:ldap and chmod 0400 the key"
+    [[ -r "$ENTRYPOINT_CERT" ]] || entrypoint_fail "certificate $ENTRYPOINT_CERT is missing"
+    [[ -r "$ENTRYPOINT_KEY" ]] || entrypoint_fail "key $ENTRYPOINT_KEY is missing or not readable by $(/usr/bin/id -un); on the host: chown ldap:ldap and chmod 0400 the key"
 }
 
 # What feide_people.py needs, checked as the feide-in-a-box user. With
@@ -214,77 +214,77 @@ entrypoint_check_slapd_mounts() {
 # it would fail later as a TLS error that names no file: the Active
 # Directory CA file must hold a CA certificate (certtool, from GnuTLS).
 entrypoint_check_people_mounts() {
-	if [[ "$AD_BIND_METHOD" == keytab ]]; then
-		[[ -S "$ENTRYPOINT_GSSPROXY_SOCKET" ]] || entrypoint_fail "gssproxy socket $ENTRYPOINT_GSSPROXY_SOCKET is missing; on the host: install config/gssproxy.conf as /etc/gssproxy/80-feide.conf and start gssproxy.service"
-	else
-		[[ -r "$ENTRYPOINT_AD_CLIENT_CERT" ]] || entrypoint_fail "Active Directory client certificate $ENTRYPOINT_AD_CLIENT_CERT is missing"
-		[[ -r "$ENTRYPOINT_AD_CLIENT_KEY" ]] || entrypoint_fail "Active Directory client key $ENTRYPOINT_AD_CLIENT_KEY is missing or not readable by $(/usr/bin/id -un); on the host: chown feide-in-a-box:feide-in-a-box and chmod 0400 the key"
-	fi
-	[[ -r "$ENTRYPOINT_AD_CA" ]] || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is missing"
-	ca_info=$(/usr/bin/certtool --certificate-info --infile "$ENTRYPOINT_AD_CA" 2>/dev/null) || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is empty or not a certificate; put the CA certificate of Active Directory there or run orchestrator.sh on the host"
-	[[ "$ca_info" == *"Certificate Authority (CA): TRUE"* ]] || entrypoint_fail "$ENTRYPOINT_AD_CA is not a CA certificate. Replace it with the CA certificate of your Active Directory."
+    if [[ "$AD_BIND_METHOD" == keytab ]]; then
+        [[ -S "$ENTRYPOINT_GSSPROXY_SOCKET" ]] || entrypoint_fail "gssproxy socket $ENTRYPOINT_GSSPROXY_SOCKET is missing; on the host: install config/gssproxy.conf as /etc/gssproxy/80-feide.conf and start gssproxy.service"
+    else
+        [[ -r "$ENTRYPOINT_AD_CLIENT_CERT" ]] || entrypoint_fail "Active Directory client certificate $ENTRYPOINT_AD_CLIENT_CERT is missing"
+        [[ -r "$ENTRYPOINT_AD_CLIENT_KEY" ]] || entrypoint_fail "Active Directory client key $ENTRYPOINT_AD_CLIENT_KEY is missing or not readable by $(/usr/bin/id -un); on the host: chown feide-in-a-box:feide-in-a-box and chmod 0400 the key"
+    fi
+    [[ -r "$ENTRYPOINT_AD_CA" ]] || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is missing"
+    ca_info=$(/usr/bin/certtool --certificate-info --infile "$ENTRYPOINT_AD_CA" 2>/dev/null) || entrypoint_fail "Active Directory CA certificate $ENTRYPOINT_AD_CA is empty or not a certificate; put the CA certificate of Active Directory there or run orchestrator.sh on the host"
+    [[ "$ca_info" == *"Certificate Authority (CA): TRUE"* ]] || entrypoint_fail "$ENTRYPOINT_AD_CA is not a CA certificate. Replace it with the CA certificate of your Active Directory."
 }
 
 entrypoint_render() {
-	/usr/bin/envsubst < /etc/openldap/slapd.conf.template > "$ENTRYPOINT_CONF"
-	/usr/sbin/slaptest -Q -f "$ENTRYPOINT_CONF" || entrypoint_fail "slapd.conf did not pass slaptest"
+    /usr/bin/envsubst < /etc/openldap/slapd.conf.template > "$ENTRYPOINT_CONF"
+    /usr/sbin/slaptest -Q -f "$ENTRYPOINT_CONF" || entrypoint_fail "slapd.conf did not pass slaptest"
 }
 
 # Takes a name and a value. Prints one summary line, the name padded to
 # the longest name and followed by a tab, the same layout as the
 # orchestrator.
 entrypoint_show() {
-	printf '  %-30s\t%s\n' "$1" "$2"
+    printf '  %-30s\t%s\n' "$1" "$2"
 }
 
 entrypoint_summary() {
-	echo "FEIDE proxy starting with:"
-	echo
-	entrypoint_show ORGANISASJONSNUMMER "$ORGANISASJONSNUMMER"
-	entrypoint_show NAVN "$NAVN"
-	entrypoint_show NOREDUORGACRONYM "$NOREDUORGACRONYM"
-	entrypoint_show DOMAIN "$DOMAIN"
-	entrypoint_show BASE_DN "$BASE_DN"
-	entrypoint_show NOREDUORGSCHEMAVERSION "$NOREDUORGSCHEMAVERSION"
-	entrypoint_show AD_SERVER "$AD_SERVER"
-	entrypoint_show AD_TLS "$AD_TLS"
-	entrypoint_show AD_BASE_DN "$AD_BASE_DN"
-	entrypoint_show SIKT_ACCOUNT "$SIKT_ACCOUNT"
-	entrypoint_show SIKT_BIND_DN "$SIKT_BIND_DN"
-	entrypoint_show FEIDE_PEOPLE_ACCOUNT_PATTERN "$FEIDE_PEOPLE_ACCOUNT_PATTERN"
-	for affiliation in $EDUPERSONAFFILIATION; do
-		entrypoint_show EDUPERSONAFFILIATION "$affiliation"
-	done
-	for addr in ${ORG_MAIL//,/ }; do
-		entrypoint_show ORG_MAIL "$addr"
-	done
-	for addr in $FEIDE_PEOPLE_SIKT_ADDRESSES; do
-		entrypoint_show FEIDE_PEOPLE_SIKT_ADDRESSES "$addr"
-	done
-	entrypoint_show LDAP_HOSTNAME "$LDAP_HOSTNAME"
-	entrypoint_show DISABLE_SIKT_ADDRESS_CHECKING "$DISABLE_SIKT_ADDRESS_CHECKING"
-	entrypoint_show AD_ALLOW_WEAK_KEY "$AD_ALLOW_WEAK_KEY"
-	entrypoint_show TWO_FACTOR "$TWO_FACTOR"
-	if [[ -n "${SIKT_TEST_URL:-}" ]]; then
-		entrypoint_show SIKT_TEST_URL "$SIKT_TEST_URL"
-		entrypoint_show SIKT_TEST_ACCOUNT "${SIKT_TEST_ACCOUNT:-feide}"
-	fi
-	entrypoint_show AD_BIND_METHOD "$AD_BIND_METHOD"
-	if [[ "$AD_BIND_METHOD" == keytab ]]; then
-		entrypoint_show "gssproxy socket" "$ENTRYPOINT_GSSPROXY_SOCKET"
-	else
-		entrypoint_show AD_CLIENT_ACCOUNT "$AD_CLIENT_ACCOUNT"
-		entrypoint_show "AD client certificate" "$ENTRYPOINT_AD_CLIENT_CERT"
-		entrypoint_show "AD client key" "$ENTRYPOINT_AD_CLIENT_KEY"
-	fi
-	entrypoint_show "slapd runs as" "$ENTRYPOINT_SLAPD_USER"
-	entrypoint_show "feide_people.py runs as" "$ENTRYPOINT_PEOPLE_USER"
-	entrypoint_show certificate "$ENTRYPOINT_CERT"
-	entrypoint_show key "$ENTRYPOINT_KEY"
-	entrypoint_show "AD CA certificate" "$ENTRYPOINT_AD_CA"
-	echo
-	echo "The organisation number must match Brønnøysundregisteret exactly."
-	echo
+    echo "FEIDE proxy starting with:"
+    echo
+    entrypoint_show ORGANISASJONSNUMMER "$ORGANISASJONSNUMMER"
+    entrypoint_show NAVN "$NAVN"
+    entrypoint_show NOREDUORGACRONYM "$NOREDUORGACRONYM"
+    entrypoint_show DOMAIN "$DOMAIN"
+    entrypoint_show BASE_DN "$BASE_DN"
+    entrypoint_show NOREDUORGSCHEMAVERSION "$NOREDUORGSCHEMAVERSION"
+    entrypoint_show AD_SERVER "$AD_SERVER"
+    entrypoint_show AD_TLS "$AD_TLS"
+    entrypoint_show AD_BASE_DN "$AD_BASE_DN"
+    entrypoint_show SIKT_ACCOUNT "$SIKT_ACCOUNT"
+    entrypoint_show SIKT_BIND_DN "$SIKT_BIND_DN"
+    entrypoint_show FEIDE_PEOPLE_ACCOUNT_PATTERN "$FEIDE_PEOPLE_ACCOUNT_PATTERN"
+    for affiliation in $EDUPERSONAFFILIATION; do
+        entrypoint_show EDUPERSONAFFILIATION "$affiliation"
+    done
+    for addr in ${ORG_MAIL//,/ }; do
+        entrypoint_show ORG_MAIL "$addr"
+    done
+    for addr in $FEIDE_PEOPLE_SIKT_ADDRESSES; do
+        entrypoint_show FEIDE_PEOPLE_SIKT_ADDRESSES "$addr"
+    done
+    entrypoint_show LDAP_HOSTNAME "$LDAP_HOSTNAME"
+    entrypoint_show DISABLE_SIKT_ADDRESS_CHECKING "$DISABLE_SIKT_ADDRESS_CHECKING"
+    entrypoint_show AD_ALLOW_WEAK_KEY "$AD_ALLOW_WEAK_KEY"
+    entrypoint_show TWO_FACTOR "$TWO_FACTOR"
+    if [[ -n "${SIKT_TEST_URL:-}" ]]; then
+        entrypoint_show SIKT_TEST_URL "$SIKT_TEST_URL"
+        entrypoint_show SIKT_TEST_ACCOUNT "${SIKT_TEST_ACCOUNT:-feide}"
+    fi
+    entrypoint_show AD_BIND_METHOD "$AD_BIND_METHOD"
+    if [[ "$AD_BIND_METHOD" == keytab ]]; then
+        entrypoint_show "gssproxy socket" "$ENTRYPOINT_GSSPROXY_SOCKET"
+    else
+        entrypoint_show AD_CLIENT_ACCOUNT "$AD_CLIENT_ACCOUNT"
+        entrypoint_show "AD client certificate" "$ENTRYPOINT_AD_CLIENT_CERT"
+        entrypoint_show "AD client key" "$ENTRYPOINT_AD_CLIENT_KEY"
+    fi
+    entrypoint_show "slapd runs as" "$ENTRYPOINT_SLAPD_USER"
+    entrypoint_show "feide_people.py runs as" "$ENTRYPOINT_PEOPLE_USER"
+    entrypoint_show certificate "$ENTRYPOINT_CERT"
+    entrypoint_show key "$ENTRYPOINT_KEY"
+    entrypoint_show "AD CA certificate" "$ENTRYPOINT_AD_CA"
+    echo
+    echo "The organisation number must match Brønnøysundregisteret exactly."
+    echo
 }
 
 # As root: starts feide_people.py in the background as the feide-in-a-box
@@ -295,21 +295,21 @@ entrypoint_summary() {
 # socket does not appear, says whether feide_people.py exited or is
 # still running.
 entrypoint_start_people() {
-	/usr/sbin/runuser -u "$ENTRYPOINT_PEOPLE_USER" -- "$ENTRYPOINT_SELF" --people &
-	people_pid=$!
-	for (( second = 0; second < ENTRYPOINT_PEOPLE_WAIT; second++ )); do
-		# Asked as the slapd user: root has no capability to look into
-		# the directory of feide-in-a-box, and slapd is the one that has
-		# to reach the socket.
-		/usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- /usr/bin/test -S "$ENTRYPOINT_PEOPLE_SOCKET" && return 0
-		if ! kill -0 "$people_pid" 2> /dev/null; then
-			people_status=0
-			wait "$people_pid" || people_status=$?
-			entrypoint_fail "feide_people.py exited with code $people_status before opening $ENTRYPOINT_PEOPLE_SOCKET; the lines above say why"
-		fi
-		/usr/bin/sleep 1
-	done
-	entrypoint_fail "feide_people.py is still running after $ENTRYPOINT_PEOPLE_WAIT seconds without opening $ENTRYPOINT_PEOPLE_SOCKET; its startup check is most likely still waiting for Active Directory (AD_SERVER, port 636, or 389 with AD_TLS=starttls)"
+    /usr/sbin/runuser -u "$ENTRYPOINT_PEOPLE_USER" -- "$ENTRYPOINT_SELF" --people &
+    people_pid=$!
+    for (( second = 0; second < ENTRYPOINT_PEOPLE_WAIT; second++ )); do
+        # Asked as the slapd user: root has no capability to look into
+        # the directory of feide-in-a-box, and slapd is the one that has
+        # to reach the socket.
+        /usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- /usr/bin/test -S "$ENTRYPOINT_PEOPLE_SOCKET" && return 0
+        if ! kill -0 "$people_pid" 2> /dev/null; then
+            people_status=0
+            wait "$people_pid" || people_status=$?
+            entrypoint_fail "feide_people.py exited with code $people_status before opening $ENTRYPOINT_PEOPLE_SOCKET; the lines above say why"
+        fi
+        /usr/bin/sleep 1
+    done
+    entrypoint_fail "feide_people.py is still running after $ENTRYPOINT_PEOPLE_WAIT seconds without opening $ENTRYPOINT_PEOPLE_SOCKET; its startup check is most likely still waiting for Active Directory (AD_SERVER, port 636, or 389 with AD_TLS=starttls)"
 }
 
 # Asks the LDAP test tool of Sikt to check the proxy from the outside and
@@ -317,13 +317,13 @@ entrypoint_start_people() {
 # waits for slapd to listen, and only logs: an ALARM line on any
 # failure, never an exit. Skipped when SIKT_TEST_URL is unset.
 entrypoint_sikt_test() {
-	[[ -n "${SIKT_TEST_URL:-}" ]] || return 0
-	/usr/bin/sleep 5
-	answer=$(/usr/bin/curl -sS --fail --max-time 20 --get --data-urlencode "host=$LDAP_HOSTNAME" --data-urlencode "account=${SIKT_TEST_ACCOUNT:-feide}" "$SIKT_TEST_URL" 2>&1) || {
-		echo "$0: ALARM Sikt test tool at $SIKT_TEST_URL did not answer: $answer"
-		return 0
-	}
-	result=$(printf '%s' "$answer" | /usr/bin/python3.14 -c 'import json, sys
+    [[ -n "${SIKT_TEST_URL:-}" ]] || return 0
+    /usr/bin/sleep 5
+    answer=$(/usr/bin/curl -sS --fail --max-time 20 --get --data-urlencode "host=$LDAP_HOSTNAME" --data-urlencode "account=${SIKT_TEST_ACCOUNT:-feide}" "$SIKT_TEST_URL" 2>&1) || {
+        echo "$0: ALARM Sikt test tool at $SIKT_TEST_URL did not answer: $answer"
+        return 0
+    }
+    result=$(printf '%s' "$answer" | /usr/bin/python3.14 -c 'import json, sys
 raw = sys.stdin.read()
 try:
     d = json.loads(raw)
@@ -334,17 +334,17 @@ except (ValueError, KeyError, TypeError):
     sys.exit(2)
 print(line)
 sys.exit(0 if all(d[k] is True for k in keys) else 1)') && status=0 || status=$?
-	case $status in
-		0) echo "$0: Sikt test tool: $result" ;;
-		1) echo "$0: ALARM Sikt test tool: $result" ;;
-		*) echo "$0: ALARM Sikt test tool answered something other than the expected JSON: $result" ;;
-	esac
+    case $status in
+        0) echo "$0: Sikt test tool: $result" ;;
+        1) echo "$0: ALARM Sikt test tool: $result" ;;
+        *) echo "$0: ALARM Sikt test tool answered something other than the expected JSON: $result" ;;
+    esac
 }
 
 # As root: loads the rate limit on 636. Fails when the rule cannot be
 # loaded, since a proxy without the limit must not start quietly.
 entrypoint_ratelimit() {
-	/usr/sbin/nft -f "$ENTRYPOINT_RATELIMIT" || entrypoint_fail "could not load $ENTRYPOINT_RATELIMIT; start the container with --cap-add NET_ADMIN"
+    /usr/sbin/nft -f "$ENTRYPOINT_RATELIMIT" || entrypoint_fail "could not load $ENTRYPOINT_RATELIMIT; start the container with --cap-add NET_ADMIN"
 }
 
 # As root: takes a variable name; prints the value of its last
@@ -352,13 +352,13 @@ entrypoint_ratelimit() {
 # off. The file is read as text and never run: root does not source a
 # file another party writes.
 entrypoint_env_text() {
-	line=$(/usr/bin/grep -E "^$1=" "$ENTRYPOINT_ENV_FILE" | /usr/bin/tail -n 1) || line=""
-	value="${line#*=}"
-	case "$value" in
-		\'*\') value="${value#\'}"; value="${value%\'}" ;;
-		\"*\") value="${value#\"}"; value="${value%\"}" ;;
-	esac
-	printf '%s' "$value"
+    line=$(/usr/bin/grep -E "^$1=" "$ENTRYPOINT_ENV_FILE" | /usr/bin/tail -n 1) || line=""
+    value="${line#*=}"
+    case "$value" in
+        \'*\') value="${value#\'}"; value="${value%\'}" ;;
+        \"*\") value="${value#\"}"; value="${value%\"}" ;;
+    esac
+    printf '%s' "$value"
 }
 
 # As root: lets only the addresses of Sikt open a connection to 636.
@@ -373,47 +373,47 @@ entrypoint_env_text() {
 # loaded and every address reaches 636. Fails on an entry that is not
 # an address or a network, and when the rule cannot be loaded.
 entrypoint_sikt_only() {
-	[[ -f "$ENTRYPOINT_ENV_FILE" ]] || entrypoint_fail "no env file at $ENTRYPOINT_ENV_FILE"
-	disable=$(entrypoint_env_text DISABLE_SIKT_ADDRESS_CHECKING)
-	case "${disable,,}" in
-		true)
-			echo "$0: ALARM DISABLE_SIKT_ADDRESS_CHECKING is true: 636 is open to every address"
-			return 0
-			;;
-		false|'') ;;
-		*) entrypoint_fail "DISABLE_SIKT_ADDRESS_CHECKING in $ENTRYPOINT_ENV_FILE is neither true nor false" ;;
-	esac
-	addresses=$(entrypoint_env_text FEIDE_PEOPLE_SIKT_ADDRESSES)
-	[[ -n "${addresses// /}" ]] || entrypoint_fail "FEIDE_PEOPLE_SIKT_ADDRESSES is not set in $ENTRYPOINT_ENV_FILE; run orchestrator.sh on the host"
-	sikt4=""
-	sikt6=""
-	count=0
-	for address in $addresses; do
-		if [[ "$address" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(/[0-9]{1,2})?$ ]]; then
-			# nft looks a number above 255 up in DNS as a host name.
-			for octet in "${BASH_REMATCH[@]:1:4}"; do
-				(( 10#$octet <= 255 )) || entrypoint_fail "FEIDE_PEOPLE_SIKT_ADDRESSES in $ENTRYPOINT_ENV_FILE holds an entry that is not an address or a network"
-			done
-			sikt4="$sikt4${sikt4:+, }$address"
-		elif [[ "$address" == *:* && "$address" =~ ^[0-9A-Fa-f:]+(/[0-9]{1,3})?$ ]]; then
-			sikt6="$sikt6${sikt6:+, }$address"
-		else
-			entrypoint_fail "FEIDE_PEOPLE_SIKT_ADDRESSES in $ENTRYPOINT_ENV_FILE holds an entry that is not an address or a network"
-		fi
-		count=$((count + 1))
-	done
-	{
-		echo "table inet feide_sikt_only {"
-		echo "    set sikt4 { type ipv4_addr; flags interval; ${sikt4:+elements = { $sikt4 \}} }"
-		echo "    set sikt6 { type ipv6_addr; flags interval; ${sikt6:+elements = { $sikt6 \}} }"
-		echo "    chain input {"
-		echo "        type filter hook input priority -10; policy accept;"
-		echo "        iifname != \"lo\" tcp dport 636 ct state new ip saddr != @sikt4 drop"
-		echo "        iifname != \"lo\" tcp dport 636 ct state new ip6 saddr != @sikt6 drop"
-		echo "    }"
-		echo "}"
-	} | /usr/sbin/nft -f - || entrypoint_fail "could not load the rule that lets only FEIDE_PEOPLE_SIKT_ADDRESSES reach 636; check the entries in $ENTRYPOINT_ENV_FILE and start the container with --cap-add NET_ADMIN"
-	echo "$0: 636 accepts new connections from the $count entries of FEIDE_PEOPLE_SIKT_ADDRESSES only"
+    [[ -f "$ENTRYPOINT_ENV_FILE" ]] || entrypoint_fail "no env file at $ENTRYPOINT_ENV_FILE"
+    disable=$(entrypoint_env_text DISABLE_SIKT_ADDRESS_CHECKING)
+    case "${disable,,}" in
+        true)
+            echo "$0: ALARM DISABLE_SIKT_ADDRESS_CHECKING is true: 636 is open to every address"
+            return 0
+            ;;
+        false|'') ;;
+        *) entrypoint_fail "DISABLE_SIKT_ADDRESS_CHECKING in $ENTRYPOINT_ENV_FILE is neither true nor false" ;;
+    esac
+    addresses=$(entrypoint_env_text FEIDE_PEOPLE_SIKT_ADDRESSES)
+    [[ -n "${addresses// /}" ]] || entrypoint_fail "FEIDE_PEOPLE_SIKT_ADDRESSES is not set in $ENTRYPOINT_ENV_FILE; run orchestrator.sh on the host"
+    sikt4=""
+    sikt6=""
+    count=0
+    for address in $addresses; do
+        if [[ "$address" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(/[0-9]{1,2})?$ ]]; then
+            # nft looks a number above 255 up in DNS as a host name.
+            for octet in "${BASH_REMATCH[@]:1:4}"; do
+                (( 10#$octet <= 255 )) || entrypoint_fail "FEIDE_PEOPLE_SIKT_ADDRESSES in $ENTRYPOINT_ENV_FILE holds an entry that is not an address or a network"
+            done
+            sikt4="$sikt4${sikt4:+, }$address"
+        elif [[ "$address" == *:* && "$address" =~ ^[0-9A-Fa-f:]+(/[0-9]{1,3})?$ ]]; then
+            sikt6="$sikt6${sikt6:+, }$address"
+        else
+            entrypoint_fail "FEIDE_PEOPLE_SIKT_ADDRESSES in $ENTRYPOINT_ENV_FILE holds an entry that is not an address or a network"
+        fi
+        count=$((count + 1))
+    done
+    {
+        echo "table inet feide_sikt_only {"
+        echo "    set sikt4 { type ipv4_addr; flags interval; ${sikt4:+elements = { $sikt4 \}} }"
+        echo "    set sikt6 { type ipv6_addr; flags interval; ${sikt6:+elements = { $sikt6 \}} }"
+        echo "    chain input {"
+        echo "        type filter hook input priority -10; policy accept;"
+        echo "        iifname != \"lo\" tcp dport 636 ct state new ip saddr != @sikt4 drop"
+        echo "        iifname != \"lo\" tcp dport 636 ct state new ip6 saddr != @sikt6 drop"
+        echo "    }"
+        echo "}"
+    } | /usr/sbin/nft -f - || entrypoint_fail "could not load the rule that lets only FEIDE_PEOPLE_SIKT_ADDRESSES reach 636; check the entries in $ENTRYPOINT_ENV_FILE and start the container with --cap-add NET_ADMIN"
+    echo "$0: 636 accepts new connections from the $count entries of FEIDE_PEOPLE_SIKT_ADDRESSES only"
 }
 
 # As root, the whole start: the rate limit, the Sikt-only rule,
@@ -421,75 +421,75 @@ entrypoint_sikt_only() {
 # then slapd as ldap. After that root waits for the first of the two to
 # end, says which one it was and stops the container with code 1.
 entrypoint_root() {
-	entrypoint_ratelimit
-	entrypoint_sikt_only
-	/usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- "$ENTRYPOINT_SELF" --prepare || exit 1
-	entrypoint_start_people
-	/usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- "$ENTRYPOINT_SELF" --slapd &
-	slapd_pid=$!
-	ended_pid=""
-	ended_status=0
-	wait -n -p ended_pid "$people_pid" "$slapd_pid" || ended_status=$?
-	ended_name=slapd
-	if [[ "$ended_pid" == "$people_pid" ]]; then
-		ended_name=feide_people.py
-	fi
-	entrypoint_fail "ALARM $ended_name ended with code $ended_status; the container stops and Docker starts it again"
+    entrypoint_ratelimit
+    entrypoint_sikt_only
+    /usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- "$ENTRYPOINT_SELF" --prepare || exit 1
+    entrypoint_start_people
+    /usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- "$ENTRYPOINT_SELF" --slapd &
+    slapd_pid=$!
+    ended_pid=""
+    ended_status=0
+    wait -n -p ended_pid "$people_pid" "$slapd_pid" || ended_status=$?
+    ended_name=slapd
+    if [[ "$ended_pid" == "$people_pid" ]]; then
+        ended_name=feide_people.py
+    fi
+    entrypoint_fail "ALARM $ended_name ended with code $ended_status; the container stops and Docker starts it again"
 }
 
 # Takes the user a step must run as. Fails when the script runs as
 # anyone else, so no step can run with the wrong secrets in reach.
 entrypoint_require_user() {
-	[[ "$(/usr/bin/id -un)" == "$1" ]] || entrypoint_fail "this step runs as $1, not as $(/usr/bin/id -un); start the container as root and let the entrypoint choose the users"
+    [[ "$(/usr/bin/id -un)" == "$1" ]] || entrypoint_fail "this step runs as $1, not as $(/usr/bin/id -un); start the container as root and let the entrypoint choose the users"
 }
 
 entrypoint_main() {
-	case "${1:-}" in
-		--prepare)
-			entrypoint_require_user "$ENTRYPOINT_SLAPD_USER"
-			entrypoint_load_env
-			entrypoint_derive
-			entrypoint_check_slapd_mounts
-			entrypoint_render
-			entrypoint_summary
-			;;
-		--people)
-			entrypoint_require_user "$ENTRYPOINT_PEOPLE_USER"
-			entrypoint_load_env
-			entrypoint_derive
-			entrypoint_check_people_mounts
-			export KRB5CCNAME="$ENTRYPOINT_PEOPLE_CCACHE"
-			# With the keytab method the Kerberos calls of
-			# feide_people.py go to the gssproxy of the host.
-			if [[ "$AD_BIND_METHOD" == keytab ]]; then
-				export GSS_USE_PROXY=yes
-				export GSSPROXY_SOCKET="$ENTRYPOINT_GSSPROXY_SOCKET"
-			fi
-			if [[ "$TWO_FACTOR" == true ]]; then
-				exec /usr/bin/python3.14 "$ENTRYPOINT_PEOPLE" --two-factor on
-			fi
-			exec /usr/bin/python3.14 "$ENTRYPOINT_PEOPLE" --two-factor off
-			;;
-		--slapd)
-			entrypoint_require_user "$ENTRYPOINT_SLAPD_USER"
-			entrypoint_load_env
-			entrypoint_derive
-			entrypoint_sikt_test &
-			# -d 0 keeps slapd in the foreground and writes nothing to stderr;
-			# the loglevel in slapd.conf goes to syslog through /dev/log.
-			exec /usr/sbin/slapd -d 0 -f "$ENTRYPOINT_CONF" -h "ldaps:///"
-			;;
-		'')
-			[[ "$(/usr/bin/id -u)" -eq 0 ]] || entrypoint_fail "the container must start as root: the entrypoint runs slapd as $ENTRYPOINT_SLAPD_USER and feide_people.py as $ENTRYPOINT_PEOPLE_USER itself"
-			entrypoint_root
-			;;
-		*)
-			entrypoint_fail "unknown argument $1"
-			;;
-	esac
+    case "${1:-}" in
+        --prepare)
+            entrypoint_require_user "$ENTRYPOINT_SLAPD_USER"
+            entrypoint_load_env
+            entrypoint_derive
+            entrypoint_check_slapd_mounts
+            entrypoint_render
+            entrypoint_summary
+            ;;
+        --people)
+            entrypoint_require_user "$ENTRYPOINT_PEOPLE_USER"
+            entrypoint_load_env
+            entrypoint_derive
+            entrypoint_check_people_mounts
+            export KRB5CCNAME="$ENTRYPOINT_PEOPLE_CCACHE"
+            # With the keytab method the Kerberos calls of
+            # feide_people.py go to the gssproxy of the host.
+            if [[ "$AD_BIND_METHOD" == keytab ]]; then
+                export GSS_USE_PROXY=yes
+                export GSSPROXY_SOCKET="$ENTRYPOINT_GSSPROXY_SOCKET"
+            fi
+            if [[ "$TWO_FACTOR" == true ]]; then
+                exec /usr/bin/python3.14 "$ENTRYPOINT_PEOPLE" --two-factor on
+            fi
+            exec /usr/bin/python3.14 "$ENTRYPOINT_PEOPLE" --two-factor off
+            ;;
+        --slapd)
+            entrypoint_require_user "$ENTRYPOINT_SLAPD_USER"
+            entrypoint_load_env
+            entrypoint_derive
+            entrypoint_sikt_test &
+            # -d 0 keeps slapd in the foreground and writes nothing to stderr;
+            # the loglevel in slapd.conf goes to syslog through /dev/log.
+            exec /usr/sbin/slapd -d 0 -f "$ENTRYPOINT_CONF" -h "ldaps:///"
+            ;;
+        '')
+            [[ "$(/usr/bin/id -u)" -eq 0 ]] || entrypoint_fail "the container must start as root: the entrypoint runs slapd as $ENTRYPOINT_SLAPD_USER and feide_people.py as $ENTRYPOINT_PEOPLE_USER itself"
+            entrypoint_root
+            ;;
+        *)
+            entrypoint_fail "unknown argument $1"
+            ;;
+    esac
 }
 
 # Run main only when executed, not when sourced.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-	entrypoint_main "$@"
+    entrypoint_main "$@"
 fi

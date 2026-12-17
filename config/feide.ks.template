@@ -271,31 +271,31 @@ EOF
 # when given, becomes the organisation. The values are read from the file
 # as text; the file is not sourced here.
 feide_env_text() {
-	line=$(/usr/bin/grep -E "^$1=" /etc/feide/env | /usr/bin/tail -n 1) || line=""
-	value="${line#*=}"
-	case "$value" in
-		\'*\') value="${value#\'}"; value="${value%\'}" ;;
-		\"*\") value="${value#\"}"; value="${value%\"}" ;;
-	esac
-	printf '%s' "$value"
+    line=$(/usr/bin/grep -E "^$1=" /etc/feide/env | /usr/bin/tail -n 1) || line=""
+    value="${line#*=}"
+    case "$value" in
+        \'*\') value="${value#\'}"; value="${value%\'}" ;;
+        \"*\") value="${value#\"}"; value="${value%\"}" ;;
+    esac
+    printf '%s' "$value"
 }
 feide_public_name=$(feide_env_text LDAP_HOSTNAME)
 feide_domain=$(feide_env_text DOMAIN)
 feide_org_name=$(feide_env_text NAVN)
 if [[ -z "$feide_public_name" && -n "$feide_domain" ]]; then
-	feide_public_name="feide.$feide_domain"
+    feide_public_name="feide.$feide_domain"
 fi
 if [[ ! "$feide_public_name" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
-	feide_public_name='@HOSTNAME@'
+    feide_public_name='@HOSTNAME@'
 fi
 /usr/bin/certtool --generate-privkey --outfile /etc/pki/tls/private/feide.key
 {
-	# certtool reads the name between double quotes, so a name holding a
-	# quote or a backslash is left out.
-	if [[ -n "$feide_org_name" && "$feide_org_name" != *[\'\"\\]* ]]; then
-		/usr/bin/printf 'organization = "%s"\n' "$feide_org_name"
-	fi
-	/usr/bin/printf 'country = NO\ncn = "%s"\ndns_name = "%s"\nexpiration_days = 30\ntls_www_server\nsigning_key\nencryption_key\n' "$feide_public_name" "$feide_public_name"
+    # certtool reads the name between double quotes, so a name holding a
+    # quote or a backslash is left out.
+    if [[ -n "$feide_org_name" && "$feide_org_name" != *[\'\"\\]* ]]; then
+        /usr/bin/printf 'organization = "%s"\n' "$feide_org_name"
+    fi
+    /usr/bin/printf 'country = NO\ncn = "%s"\ndns_name = "%s"\nexpiration_days = 30\ntls_www_server\nsigning_key\nencryption_key\n' "$feide_public_name" "$feide_public_name"
 } > /root/feide.template
 /usr/bin/certtool --generate-self-signed --load-privkey /etc/pki/tls/private/feide.key --outfile /etc/pki/tls/certs/feide.crt --template /root/feide.template
 /usr/bin/rm -f /root/feide.template
@@ -318,7 +318,7 @@ fi
 # systemctl start feide-certificate.service, or put a certificate in
 # place by hand.
 if [[ -n '@ACMESERVER@' ]]; then
-	(umask 077; printf "ACME_SERVER='%s'\nACME_EAB_KID='%s'\nACME_EAB_HMAC_KEY='%s'\n" '@ACMESERVER@' '@ACMEEABKID@' '@ACMEEABHMACKEY@' > /etc/feide/acme)
+    (umask 077; printf "ACME_SERVER='%s'\nACME_EAB_KID='%s'\nACME_EAB_HMAC_KEY='%s'\n" '@ACMESERVER@' '@ACMEEABKID@' '@ACMEEABHMACKEY@' > /etc/feide/acme)
 fi
 
 /usr/bin/cat > /usr/local/sbin/feide_certificate_deploy << 'EOF'
@@ -370,11 +370,11 @@ EOF
 # comma below and ORCHESTRATOR_THROWAWAY_CA in scripts/orchestrator.sh
 # the same.
 if [[ '@DEBUG@' == yes ]]; then
-	/usr/bin/certtool --generate-privkey --outfile /root/ad-ca-throwaway.key
-	/usr/bin/printf 'cn = "FEIDE throwaway AD CA, replace me"\nexpiration_days = 30\nca\ncert_signing_key\n' > /root/ad-ca-throwaway.template
-	/usr/bin/certtool --generate-self-signed --load-privkey /root/ad-ca-throwaway.key --outfile /etc/pki/tls/certs/ad-ca.crt --template /root/ad-ca-throwaway.template
-	/usr/bin/rm -f /root/ad-ca-throwaway.key /root/ad-ca-throwaway.template
-	/usr/bin/chmod 0644 /etc/pki/tls/certs/ad-ca.crt
+    /usr/bin/certtool --generate-privkey --outfile /root/ad-ca-throwaway.key
+    /usr/bin/printf 'cn = "FEIDE throwaway AD CA, replace me"\nexpiration_days = 30\nca\ncert_signing_key\n' > /root/ad-ca-throwaway.template
+    /usr/bin/certtool --generate-self-signed --load-privkey /root/ad-ca-throwaway.key --outfile /etc/pki/tls/certs/ad-ca.crt --template /root/ad-ca-throwaway.template
+    /usr/bin/rm -f /root/ad-ca-throwaway.key /root/ad-ca-throwaway.template
+    /usr/bin/chmod 0644 /etc/pki/tls/certs/ad-ca.crt
 fi
 
 #

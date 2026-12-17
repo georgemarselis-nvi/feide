@@ -42,35 +42,35 @@
 set -eu
 
 ad_ou_acronym_usage() {
-	echo "usage: $0 <ldap-server> <ou-dn>" >&2
-	echo "example: $0 dc01.dfo.no OU=DFO,DC=dfo,DC=no" >&2
-	return 2
+    echo "usage: $0 <ldap-server> <ou-dn>" >&2
+    echo "example: $0 dc01.dfo.no OU=DFO,DC=dfo,DC=no" >&2
+    return 2
 }
 
 # Takes a server and an OU DN. Prints the ou attribute value, or nothing.
 ad_ou_acronym_read_ou() {
-	/usr/bin/ldapsearch -LLL -Q -Y GSSAPI -H "ldap://$1" -b "$2" -s base ou 2>/dev/null | /usr/bin/awk -F': ' '/^ou:/ {print $2; exit}'
+    /usr/bin/ldapsearch -LLL -Q -Y GSSAPI -H "ldap://$1" -b "$2" -s base ou 2>/dev/null | /usr/bin/awk -F': ' '/^ou:/ {print $2; exit}'
 }
 
 # Takes a server and an OU DN. Prints the acronym; returns 1 if no ou
 # attribute is found.
 ad_ou_acronym() {
-	acronym=$(ad_ou_acronym_read_ou "$1" "$2")
+    acronym=$(ad_ou_acronym_read_ou "$1" "$2")
 
-	if [[ -z "$acronym" ]]; then
-		echo "${BASH_SOURCE[0]}: no 'ou' attribute found at $2" >&2
-		return 1
-	fi
+    if [[ -z "$acronym" ]]; then
+        echo "${BASH_SOURCE[0]}: no 'ou' attribute found at $2" >&2
+        return 1
+    fi
 
-	printf '%s\n' "$acronym"
+    printf '%s\n' "$acronym"
 }
 
 ad_ou_acronym_main() {
-	[[ $# -eq 2 ]] || { ad_ou_acronym_usage; exit 2; }
-	ad_ou_acronym "$1" "$2" || exit 1
+    [[ $# -eq 2 ]] || { ad_ou_acronym_usage; exit 2; }
+    ad_ou_acronym "$1" "$2" || exit 1
 }
 
 # Run main only when executed, not when sourced.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-	ad_ou_acronym_main "$@"
+    ad_ou_acronym_main "$@"
 fi
