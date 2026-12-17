@@ -3,7 +3,8 @@
 # Library behind the registration of a new FEIDE-in-a-box organisation:
 # discovery, the form fields and their checks, the registration email to
 # Sikt, the next steps for the operator, the build_iso.sh command and the
-# virt-install command. No user interface: register_org_with_sikt.py is
+# commands that boot the ISO (virt-install, PowerCLI or VBoxManage, by
+# the "Boot from" field). No user interface: register_org_with_sikt.py is
 # the terminal front end and a web front end can import the same module.
 #
 # Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
@@ -77,6 +78,11 @@ FEIDE_REGISTRATION_DEFAULT_AFFILIATION = "member employee"
 FEIDE_REGISTRATION_DEFAULT_REPO = "https://github.com/georgemarselis-nvi/feide"
 FEIDE_REGISTRATION_ACME_KEYS = ("acme_server", "acme_eab_kid", "acme_eab_hmac")
 FEIDE_REGISTRATION_ISO_DIR = "/var/lib/libvirt/iso"
+# The values of the "Boot from" field: where the ISO boots. Each one gets
+# its own commands from feide_registration_boot_commands; host is a
+# physical machine and gets none.
+FEIDE_REGISTRATION_BOOT_FROM = ("host", "KVM/QEMU", "VMware", "VirtualBox")
+FEIDE_REGISTRATION_DEFAULT_BOOT_FROM = "KVM/QEMU"
 FEIDE_REGISTRATION_KEY_TYPES = ("ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com")
 FEIDE_REGISTRATION_EXAMPLE_PUBLIC = "203.0.113.10"
 FEIDE_REGISTRATION_EXAMPLE_PREFIX = FEIDE_REGISTRATION_EXAMPLE_PUBLIC + "/24"
@@ -86,8 +92,9 @@ Validator = Callable[[str], Optional[str]]
 
 class Field:
     """One value of the form. kind is "text", "toggle" (yes or no),
-    "sshkey" (a key file or a pasted key) or "secret" (a front end shows
-    it masked). help_text may hold {value}, which stands for the value of
+    "choice" (one of the values in choices), "sshkey" (a key file or a
+    pasted key) or "secret" (a front end shows it masked). help_text may
+    hold {value}, which stands for the value of
     the field. It may hold line breaks and lines that start with "- "
     (bullets). Text between two ** is shown in bold and text between two __
     in italics. lower means the front end turns typed capitals into lower
@@ -99,7 +106,7 @@ class Field:
     starts with: a front end shows it greyed out while it is unchanged and
     asks before it lets the user edit it."""
 
-    def __init__(self, key: str, label: str, value: str, required: bool, help_text: str, check: Optional[Validator] = None, kind: str = "text", warning: str = "", empty: str = "", fixed: bool = False, lower: bool = False, default: str = "") -> None:
+    def __init__(self, key: str, label: str, value: str, required: bool, help_text: str, check: Optional[Validator] = None, kind: str = "text", warning: str = "", empty: str = "", fixed: bool = False, lower: bool = False, default: str = "", choices: Tuple[str, ...] = ()) -> None:
         self.key = key
         self.label = label
         self.value = value
@@ -112,6 +119,7 @@ class Field:
         self.fixed = fixed
         self.lower = lower
         self.default = default
+        self.choices = choices
 
 
 class Style:
@@ -556,6 +564,12 @@ def feide_registration_check_yes_no(value: str) -> Optional[str]:
     return None
 
 
+def feide_registration_check_boot_from(value: str) -> Optional[str]:
+    if value not in FEIDE_REGISTRATION_BOOT_FROM:
+        return "Insert one of: %s" % ", ".join(FEIDE_REGISTRATION_BOOT_FROM)
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Fields
 # ---------------------------------------------------------------------------
@@ -603,6 +617,7 @@ def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) 
         Field("release", "AlmaLinux release", feide_registration_discover_release(), True, "Currently we are supporting AlmaLinux 9.%d, minimum." % FEIDE_REGISTRATION_MINIMUM_MINOR, feide_registration_check_release, fixed=True),
         Field("repo", "Repository", FEIDE_REGISTRATION_DEFAULT_REPO, True, "The repository the host clones __feide-in-a-box__ from, as an https URL.\nChange it only when you install from your own copy. Press ENTER to change it.", feide_registration_check_repo, default=FEIDE_REGISTRATION_DEFAULT_REPO),
         Field("debug", "Debug build", "no", True, "Enter changes value. Setting this to yes:\n- enables feide-in-a-box to answer an LDAP/LDAPS request from any IP address.\n- creates a throw-away certificate for testing purposes\n- starts without the feide account in Active Directory", feide_registration_check_yes_no, "toggle", "NEVER ENABLE DEBUGGING IN PRODUCTION", fixed=True),
+        Field("boot_from", "Boot from", FEIDE_REGISTRATION_DEFAULT_BOOT_FROM, True, "Enter changes value. Where the ISO boots:\n- host: a physical machine. No command is printed.\n- KVM/QEMU: prints the virt-install command.\n- VMware: prints the PowerCLI commands.\n- VirtualBox: prints the VBoxManage commands.", feide_registration_check_boot_from, kind="choice", fixed=True, choices=FEIDE_REGISTRATION_BOOT_FROM),
     ]
 
 
@@ -811,6 +826,78 @@ def feide_registration_virt_install_command(values: Dict[str, str]) -> str:
     return " ".join(shlex.quote(arg) for arg in args)
 
 
+def feide_registration_powercli_commands(values: Dict[str, str]) -> List[str]:
+    """Takes the form values; returns the PowerCLI commands, one per
+    line, that create the VM on vSphere or ESXi with the characteristics
+    of the virt-install command (4 GB, 2 CPUs, a 40 GB disk, UEFI) and
+    boot it from the ISO. They run in a PowerCLI session that is already
+    connected (Connect-VIServer). <vmhost>, <datacenter>, <datastore> and
+    <network> stand for names of the site, which the form does not ask
+    for. Not tested against a vSphere yet."""
+    name = values["hostname"]
+    iso = feide_registration_iso(values)
+    return [
+        "Copy-DatastoreItem -Item '%s' -Destination 'vmstore:\\<datacenter>\\<datastore>\\iso\\'" % iso,
+        "$vm = New-VM -Name '%s' -VMHost '<vmhost>' -Datastore '<datastore>' -NumCpu 2 -MemoryGB 4 -DiskGB 40 -DiskStorageFormat Thin -NetworkName '<network>' -GuestId rhel9_64Guest" % name,
+        "$spec = New-Object VMware.Vim.VirtualMachineConfigSpec",
+        "$spec.Firmware = [VMware.Vim.GuestOsDescriptorFirmwareType]::efi",
+        "$vm.ExtensionData.ReconfigVM($spec)",
+        "New-CDDrive -VM $vm -IsoPath '[<datastore>] iso/%s' -StartConnected" % os.path.basename(iso),
+        "Start-VM -VM $vm",
+    ]
+
+
+def feide_registration_vboxmanage_commands(values: Dict[str, str]) -> List[str]:
+    """Takes the form values; returns the VBoxManage commands, one per
+    line, that create the VM in VirtualBox with the characteristics of
+    the virt-install command (4096 MB, 2 CPUs, a 40 GB disk, UEFI, a
+    bridged network card) and boot it from the ISO. The installer talks
+    on the serial console, which the VM offers on TCP port 2023 of the
+    machine that runs VirtualBox. <interface> stands for the network
+    interface the VM bridges to, which the form does not ask for. Not
+    tested against a VirtualBox yet."""
+    name = shlex.quote(values["hostname"])
+    disk = shlex.quote(values["hostname"] + ".vdi")
+    iso = shlex.quote(feide_registration_iso(values))
+    return [
+        "VBoxManage createvm --name %s --ostype RedHat_64 --register" % name,
+        "VBoxManage modifyvm %s --memory 4096 --cpus 2 --firmware efi --nic1 bridged --bridgeadapter1 '<interface>' --uart1 0x3F8 4 --uartmode1 tcpserver 2023" % name,
+        "VBoxManage createmedium disk --filename %s --size 40960 --format VDI" % disk,
+        "VBoxManage storagectl %s --name SATA --add sata" % name,
+        "VBoxManage storageattach %s --storagectl SATA --port 0 --device 0 --type hdd --medium %s" % (name, disk),
+        "VBoxManage storageattach %s --storagectl SATA --port 1 --device 0 --type dvddrive --medium %s" % (name, iso),
+        "VBoxManage startvm %s --type headless" % name,
+    ]
+
+
+def feide_registration_boot_commands(values: Dict[str, str]) -> List[str]:
+    """Takes the form values; returns the commands that create the host
+    and boot it from the ISO, one per line, for the value of the "Boot
+    from" field. host is a physical machine: no command."""
+    boot_from = values.get("boot_from", FEIDE_REGISTRATION_DEFAULT_BOOT_FROM)
+    if boot_from == "KVM/QEMU":
+        return [feide_registration_virt_install_command(values)]
+    if boot_from == "VMware":
+        return feide_registration_powercli_commands(values)
+    if boot_from == "VirtualBox":
+        return feide_registration_vboxmanage_commands(values)
+    return []
+
+
+def feide_registration_boot_heading(values: Dict[str, str]) -> str:
+    """Takes the form values; returns the line a front end shows above
+    the commands of feide_registration_boot_commands, or an empty string
+    when there are none."""
+    boot_from = values.get("boot_from", FEIDE_REGISTRATION_DEFAULT_BOOT_FROM)
+    if boot_from == "KVM/QEMU":
+        return "If you use libvirt, copy and paste the following command to create the host:"
+    if boot_from == "VMware":
+        return "In a PowerCLI session connected to your vCenter or ESXi, run the following commands to create the host. Replace the names in < > with yours:"
+    if boot_from == "VirtualBox":
+        return "Run the following commands to create the host in VirtualBox. Replace <interface> with the network interface the host bridges to. The installer is on TCP port 2023 of this machine:"
+    return ""
+
+
 def feide_registration_base_dn(domain: str) -> str:
     return ",".join("dc=" + label for label in domain.split("."))
 
@@ -866,7 +953,7 @@ def feide_registration_saved_step(path: str) -> str:
 
 def feide_registration_boot_step(style: Optional[Style] = None) -> str:
     """Takes a Style; returns the last lines of the output, which a front
-    end shows after the virt-install command."""
+    end shows after the boot commands."""
     style = style or Style()
     return "Boot the iso to install %s. Since this is your first time using the software, you will have to remain at the console to enter the join password. Once you are more familiar, you will be able to automate this part." % style.emphasis("feide-in-a-box")
 

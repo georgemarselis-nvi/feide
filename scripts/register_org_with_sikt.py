@@ -37,7 +37,8 @@
 #      open in a mail client
 #   4. prints the values, then step 1 (send the email) with the email,
 #      then the path of the .eml file and the next steps from 2 on, then
-#      the build_iso.sh command, the virt-install command and the note
+#      the build_iso.sh command, the boot commands for the value of
+#      "Boot from" (virt-install, PowerCLI or VBoxManage) and the note
 #      about booting the ISO last
 #
 # Nothing is sent and nothing on the system is changed apart from the
@@ -79,7 +80,7 @@
 # by the user or can be written by others.
 #
 # Everything printed after the form is wrapped at 74 columns, except the
-# build_iso.sh and virt-install commands, which stay on one line each so
+# build_iso.sh command and the boot commands, which stay on one line each so
 # they can be copied and pasted.
 #
 # Requires: python3 (standard library only), feide_registration.py in the
@@ -332,7 +333,7 @@ class Form:
 
     def shown_value(self, index: int) -> str:
         field = self.fields[index]
-        if field.kind == "toggle":
+        if field.kind in ("toggle", "choice"):
             return "< %s >" % field.value
         value = "*" * len(field.value) if field.kind == "secret" else field.value
         if index == self.current and self.cursor > self.value_width - 1:
@@ -393,7 +394,7 @@ class Form:
         if self.message:
             self.screen.addnstr(height - 2, 1, self.message.ljust(width - 2), width - 2, curses.color_pair(3) | curses.A_BOLD)
         self.screen.addnstr(height - 1, 0, (" " + REGISTER_ORG_WITH_SIKT_KEYS + " ").ljust(width), width - 1, curses.color_pair(1))
-        if field.kind == "toggle":
+        if field.kind in ("toggle", "choice"):
             curses.curs_set(0)
         else:
             curses.curs_set(1)
@@ -477,6 +478,12 @@ class Form:
             self.message = ""
             if field.kind == "toggle" and key in ("\n", curses.KEY_ENTER, curses.KEY_LEFT, curses.KEY_RIGHT):
                 field.value = "no" if field.value == "yes" else "yes"
+            elif field.kind == "choice" and key in ("\n", curses.KEY_ENTER, curses.KEY_LEFT, curses.KEY_RIGHT):
+                # ENTER and right step forward through the choices, left
+                # steps back; both wrap around.
+                step = -1 if key == curses.KEY_LEFT else 1
+                position = field.choices.index(field.value) if field.value in field.choices else 0
+                field.value = field.choices[(position + step) % len(field.choices)]
             elif field.kind == "sshkey" and key in ("\n", curses.KEY_ENTER):
                 picked = register_org_with_sikt_pick_file(self.screen, register_org_with_sikt_start(field.value))
                 if picked is not None:
@@ -504,7 +511,7 @@ class Form:
                 self.current = bad[0]
                 self.cursor = len(self.fields[self.current].value)
                 self.message = "%s found! Cursor moved to the first field found that has a problem." % ("1 error" if len(bad) == 1 else "%d errors" % len(bad))
-            elif key == curses.KEY_RESIZE or field.kind == "toggle":
+            elif key == curses.KEY_RESIZE or field.kind in ("toggle", "choice"):
                 pass
             elif self.locked(field):
                 self.message = "This is the default. Press ENTER to edit it."
@@ -653,9 +660,12 @@ def register_org_with_sikt_main() -> int:
     register_org_with_sikt_print()
     register_org_with_sikt_print(REGISTER_ORG_WITH_SIKT_RULE)
     register_org_with_sikt_print()
-    register_org_with_sikt_print(style.strong("If you use libvirt, copy and paste the following command to create the host:"))
-    print("    " + feide_registration.feide_registration_virt_install_command(values))
-    register_org_with_sikt_print()
+    commands = feide_registration.feide_registration_boot_commands(values)
+    if commands:
+        register_org_with_sikt_print(style.strong(feide_registration.feide_registration_boot_heading(values)))
+        for command in commands:
+            print("    " + command)
+        register_org_with_sikt_print()
     register_org_with_sikt_print(feide_registration.feide_registration_boot_step(style))
     return 0
 
