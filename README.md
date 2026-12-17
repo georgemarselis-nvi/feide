@@ -57,19 +57,20 @@ receive instructions on what to do afterwards:
 Use the text to copy-and-paste, as needed.
 
 Finally, boot the ISO. The first time you run `virt-install`, you will need to
-type the password of your join account, when the installer pauses for it[^1]. Afterwards,
-grab a coffee: the host installs itself, joins Active Directory, builds the container
-and starts answering requests from FEIDE, once you tell Sikt to activate the service
-on their side.
+type the password of your join account, when the installer pauses for it[^1].
+
+Afterwards, grab a coffee: the host installs itself, joins Active Directory,
+builds the container and starts answering requests from FEIDE, once you tell
+Sikt to activate the service on their side.
 
 [^1]: `scripts/build_iso.sh` has a `--help` option for more advanced handling. Reading
 through it will allow you to fully automate the installation.
 
 ## The scanner
 
-FEIDE-in-a-box includes [an account scanner](docs/feide_scanner.md) you can use: It scans
-your Active Directory installation to ensure the accounts you connect are compatible with
-[the rules FEIDE requires](docs/feide_scanner_rules.md).
+FEIDE-in-a-box includes [an account scanner](docs/feide_scanner.md) you can
+use: It scans your Active Directory to ensure the accounts you connect
+follow [the rules FEIDE sets](docs/feide_scanner_rules.md).
 
 ## The rest
 
