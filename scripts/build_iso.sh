@@ -891,7 +891,7 @@ build_iso_fill_kickstart() {
             done
         elif [[ "$ksline" == *@SSHKEY@* ]]; then
             for key in "${keys[@]}"; do
-                printf '%s\n' "${ksline//@SSHKEY@/\"$key\"}"
+                printf '%s\n' "${ksline//@SSHKEY@/"\"$key\""}"
             done
         else
             printf '%s\n' "$ksline"
