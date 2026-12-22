@@ -53,6 +53,12 @@ threads                  ${SLAPD_THREADS}
 # SLAPD_IDLE_TIMEOUT comes from the env file, 30 when it is not set.
 idletimeout              ${SLAPD_IDLE_TIMEOUT}
 
+# Seconds before slapd closes a connection whose client has not read
+# the answer slapd is sending. Each close is logged as
+# "closed (writetimeout)". 0 turns it off. SLAPD_WRITE_TIMEOUT comes
+# from the env file, 30 when it is not set.
+writetimeout             ${SLAPD_WRITE_TIMEOUT}
+
 modulepath               /usr/lib64/openldap
 moduleload               back_sock.la
 

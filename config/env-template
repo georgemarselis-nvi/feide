@@ -81,6 +81,10 @@ TWO_FACTOR='true'
 # connection that has sent nothing for this many seconds. 0 turns it
 # off. Default 30.
 SLAPD_IDLE_TIMEOUT='30'
+# Set by hand, or by build_iso.sh --slapd-write-timeout: slapd closes a
+# connection whose client has not read the answer for this many
+# seconds. 0 turns it off. Default 30.
+SLAPD_WRITE_TIMEOUT='30'
 
 # People
 

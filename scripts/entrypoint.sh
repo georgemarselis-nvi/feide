@@ -198,6 +198,11 @@ entrypoint_derive() {
     SLAPD_IDLE_TIMEOUT="${SLAPD_IDLE_TIMEOUT:-30}"
     [[ "$SLAPD_IDLE_TIMEOUT" =~ ^[0-9]+$ ]] || entrypoint_fail "SLAPD_IDLE_TIMEOUT in $ENTRYPOINT_ENV_FILE is not a whole number of seconds: $SLAPD_IDLE_TIMEOUT"
     export SLAPD_IDLE_TIMEOUT
+    # Seconds before slapd closes a connection whose client has not read
+    # the answer; 0 turns it off. 30 when the env file does not set it.
+    SLAPD_WRITE_TIMEOUT="${SLAPD_WRITE_TIMEOUT:-30}"
+    [[ "$SLAPD_WRITE_TIMEOUT" =~ ^[0-9]+$ ]] || entrypoint_fail "SLAPD_WRITE_TIMEOUT in $ENTRYPOINT_ENV_FILE is not a whole number of seconds: $SLAPD_WRITE_TIMEOUT"
+    export SLAPD_WRITE_TIMEOUT
     export AD_BIND_METHOD AD_TLS
     if [[ "$AD_BIND_METHOD" == certificate ]]; then
         export FEIDE_PEOPLE_AD_CLIENT_CERT="$ENTRYPOINT_AD_CLIENT_CERT"
@@ -271,6 +276,7 @@ entrypoint_summary() {
     entrypoint_show AD_ALLOW_WEAK_KEY "$AD_ALLOW_WEAK_KEY"
     entrypoint_show TWO_FACTOR "$TWO_FACTOR"
     entrypoint_show SLAPD_IDLE_TIMEOUT "$SLAPD_IDLE_TIMEOUT"
+    entrypoint_show SLAPD_WRITE_TIMEOUT "$SLAPD_WRITE_TIMEOUT"
     if [[ -n "${SIKT_TEST_URL:-}" ]]; then
         entrypoint_show SIKT_TEST_URL "$SIKT_TEST_URL"
         entrypoint_show SIKT_TEST_ACCOUNT "${SIKT_TEST_ACCOUNT:-feide}"
