@@ -147,6 +147,12 @@ prefill_env_check() {
                 return 1
             fi
             ;;
+        SIKT_ACCOUNT)
+            if [[ ! "$2" =~ ^[A-Za-z0-9._-]+$ ]]; then
+                prefill_env_log "--sikt-account must be an account name of letters, digits, dot, underscore and hyphen, got '$2'"
+                return 1
+            fi
+            ;;
         TWO_FACTOR)
             if [[ "$2" != on && "$2" != off ]]; then
                 prefill_env_log "--two-factor must be on or off, got '$2'"

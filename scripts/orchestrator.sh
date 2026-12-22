@@ -456,6 +456,12 @@ orchestrator_resolve_address_checking() {
 orchestrator_resolve_sikt() {
     orchestrator_has SIKT_BIND_DN && return 0
     orchestrator_has SIKT_ACCOUNT || orchestrator_set SIKT_ACCOUNT "$ORCHESTRATOR_DEFAULT_SIKT_ACCOUNT" || return 1
+    # The DN ends up inside quotes in slapd.conf, so only the characters
+    # an account name is made of are let through.
+    if [[ ! "$SIKT_ACCOUNT" =~ ^[A-Za-z0-9._-]+$ ]]; then
+        echo "$0: SIKT_ACCOUNT holds characters an account name does not have: $SIKT_ACCOUNT" >&2
+        return 1
+    fi
     base=$(echo "$DOMAIN" | /usr/bin/sed 's/\./,dc=/g; s/^/dc=/')
     orchestrator_set SIKT_BIND_DN "uid=$SIKT_ACCOUNT,ou=people,$base"
 }

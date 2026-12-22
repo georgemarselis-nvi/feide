@@ -764,6 +764,16 @@ build_iso_fill_kickstart() {
         if [[ "${BUILD_ISO_PREFILL[index]}" == --smtp-host ]]; then
             build_iso_check_smtp_host "${BUILD_ISO_PREFILL[index + 1]}" || return 1
         fi
+        # The account name ends up inside quotes in slapd.conf, so only
+        # the characters an account name is made of are let through. The
+        # same rule is in prefill_env.sh, orchestrator.sh,
+        # feide_registration.py and feide_people.py.
+        if [[ "${BUILD_ISO_PREFILL[index]}" == --sikt-account ]]; then
+            if [[ ! "${BUILD_ISO_PREFILL[index + 1]}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+                build_iso_log "--sikt-account must be an account name of letters, digits, dot, underscore and hyphen, got '${BUILD_ISO_PREFILL[index + 1]}'"
+                return 1
+            fi
+        fi
         if [[ "${BUILD_ISO_PREFILL[index]}" == --two-factor ]]; then
             if [[ "${BUILD_ISO_PREFILL[index + 1]}" != on && "${BUILD_ISO_PREFILL[index + 1]}" != off ]]; then
                 build_iso_log "--two-factor must be on or off, got '${BUILD_ISO_PREFILL[index + 1]}'"
