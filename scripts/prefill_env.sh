@@ -45,6 +45,11 @@
 #                              organisation, as host or host:port; the
 #                              port is 25 when it is left out. Nothing
 #                              reads SMTP_HOST yet
+#   --slapd-idle-timeout <seconds>
+#                              SLAPD_IDLE_TIMEOUT: slapd closes a
+#                              connection that has sent nothing for this
+#                              many seconds. 0 turns it off. Without the
+#                              option the env file keeps its value
 #   --two-factor <on|off>      TWO_FACTOR: on is written as 'true', off as
 #                              'false'. Without the option it is written
 #                              as 'true'
@@ -86,6 +91,7 @@ prefill_env_usage() {
     echo "  --sikt-account <account>   SIKT_ACCOUNT" >&2
     echo "  --public-name <name>       LDAP_HOSTNAME, the public name of the proxy" >&2
     echo "  --smtp-host <host[:port]>  SMTP_HOST, the mail relay, as host or host:port" >&2
+    echo "  --slapd-idle-timeout <seconds>  SLAPD_IDLE_TIMEOUT, seconds before slapd closes a silent connection, 0 turns it off (default 30)" >&2
     echo "  --two-factor <on|off>      TWO_FACTOR, 'true' for on and 'false' for off (default on)" >&2
     echo "  --allow-weak-dc-key        AD_ALLOW_WEAK_KEY='true' (default 'false')" >&2
     echo "  --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true' (default 'false')" >&2
@@ -111,6 +117,7 @@ prefill_env_name() {
         --sikt-account) echo SIKT_ACCOUNT ;;
         --public-name) echo LDAP_HOSTNAME ;;
         --smtp-host) echo SMTP_HOST ;;
+        --slapd-idle-timeout) echo SLAPD_IDLE_TIMEOUT ;;
         --two-factor) echo TWO_FACTOR ;;
         *) return 1 ;;
     esac
@@ -150,6 +157,12 @@ prefill_env_check() {
         SIKT_ACCOUNT)
             if [[ ! "$2" =~ ^[A-Za-z0-9._-]+$ ]]; then
                 prefill_env_log "--sikt-account must be an account name of letters, digits, dot, underscore and hyphen, got '$2'"
+                return 1
+            fi
+            ;;
+        SLAPD_IDLE_TIMEOUT)
+            if [[ ! "$2" =~ ^[0-9]+$ ]]; then
+                prefill_env_log "--slapd-idle-timeout must be a whole number of seconds, got '$2'"
                 return 1
             fi
             ;;

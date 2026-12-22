@@ -77,6 +77,10 @@ AD_ALLOW_WEAK_KEY='false'
 # Set by hand, or by build_iso.sh --two-factor: false disables FEIDE
 # second factor authentication. Default true.
 TWO_FACTOR='true'
+# Set by hand, or by build_iso.sh --slapd-idle-timeout: slapd closes a
+# connection that has sent nothing for this many seconds. 0 turns it
+# off. Default 30.
+SLAPD_IDLE_TIMEOUT='30'
 
 # People
 

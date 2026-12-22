@@ -47,6 +47,12 @@ argsfile                 /run/openldap/slapd.args
 # in the Dockerfile (500) and can be changed in compose.yaml.
 threads                  ${SLAPD_THREADS}
 
+# Seconds before slapd closes a connection that has sent nothing. A
+# request that is being answered does not count as silent. Each close
+# is logged as "closed (idletimeout)". 0 turns it off.
+# SLAPD_IDLE_TIMEOUT comes from the env file, 30 when it is not set.
+idletimeout              ${SLAPD_IDLE_TIMEOUT}
+
 modulepath               /usr/lib64/openldap
 moduleload               back_sock.la
 

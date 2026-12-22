@@ -146,6 +146,11 @@
 #                              host:port, such as smtp.example.no:587.
 #                              The port is 25 when it is left out.
 #                              Nothing reads SMTP_HOST yet
+#   --slapd-idle-timeout <seconds>
+#                              template only, optional; slapd closes a
+#                              connection that has sent nothing for this
+#                              many seconds (SLAPD_IDLE_TIMEOUT). 0 turns
+#                              it off. Default 30
 #   --acme-server <url>        template only, optional; https URL of the
 #                              ACME directory of the certificate authority.
 #                              Give it with --acme-eab-kid and
@@ -292,6 +297,7 @@ build_iso_usage() {
     echo "  --sikt-account <account>   template only, optional; default feide" >&2
     echo "  --public-name <name>       template only, optional; public name of the proxy (default feide.<domain>)" >&2
     echo "  --smtp-host <host[:port]>  template only, optional; mail relay of the organisation, as host or host:port" >&2
+    echo "  --slapd-idle-timeout <seconds>  template only, optional; slapd closes a connection that has sent nothing for this many seconds, 0 turns it off (default 30)" >&2
     echo "  --acme-server <url>        template only, optional; ACME directory URL, with the two --acme-eab options" >&2
     echo "  --acme-eab-kid <id>        template only, optional; External Account Binding key ID" >&2
     echo "  --acme-eab-hmac-key <key>  template only, optional; External Account Binding HMAC key (plain text in the ISO)" >&2
@@ -733,7 +739,7 @@ build_iso_fill_kickstart() {
     keyfiles=("$@")
     if ! build_iso_is_template "$kickstart"; then
         if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_BRANCH$BUILD_ISO_DEBUG$BUILD_ISO_WEAK_KEY$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
-            build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --branch, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --smtp-host, --two-factor, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file, --allow-weak-dc-key and --debug are for templates only"
+            build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --branch, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --smtp-host, --slapd-idle-timeout, --two-factor, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file, --allow-weak-dc-key and --debug are for templates only"
             return 1
         fi
         echo "$kickstart"
@@ -771,6 +777,12 @@ build_iso_fill_kickstart() {
         if [[ "${BUILD_ISO_PREFILL[index]}" == --sikt-account ]]; then
             if [[ ! "${BUILD_ISO_PREFILL[index + 1]}" =~ ^[A-Za-z0-9._-]+$ ]]; then
                 build_iso_log "--sikt-account must be an account name of letters, digits, dot, underscore and hyphen, got '${BUILD_ISO_PREFILL[index + 1]}'"
+                return 1
+            fi
+        fi
+        if [[ "${BUILD_ISO_PREFILL[index]}" == --slapd-idle-timeout ]]; then
+            if [[ ! "${BUILD_ISO_PREFILL[index + 1]}" =~ ^[0-9]+$ ]]; then
+                build_iso_log "--slapd-idle-timeout must be a whole number of seconds, got '${BUILD_ISO_PREFILL[index + 1]}'"
                 return 1
             fi
         fi
@@ -1043,7 +1055,7 @@ build_iso_main() {
                     --repo) repo="$2" ;;
                     --branch) BUILD_ISO_BRANCH="$2" ;;
                     --sshkey) keyfiles+=("$2") ;;
-                    --organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--two-factor) BUILD_ISO_PREFILL+=("$1" "$2") ;;
+                    --organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--slapd-idle-timeout|--two-factor) BUILD_ISO_PREFILL+=("$1" "$2") ;;
                     --acme-server) BUILD_ISO_ACME_SERVER="$2" ;;
                     --acme-eab-kid) BUILD_ISO_ACME_EAB_KID="$2" ;;
                     --acme-eab-hmac-key) BUILD_ISO_ACME_EAB_HMAC_KEY="$2" ;;
@@ -1066,7 +1078,7 @@ build_iso_main() {
             --repo=*) repo="${1#*=}"; shift ;;
             --branch=*) BUILD_ISO_BRANCH="${1#*=}"; shift ;;
             --sshkey=*) keyfiles+=("${1#*=}"); shift ;;
-            --organization=*|--org-name=*|--ad-ou-dn=*|--org-mail=*|--account-pattern=*|--affiliation=*|--sikt-account=*|--public-name=*|--smtp-host=*|--two-factor=*) BUILD_ISO_PREFILL+=("${1%%=*}" "${1#*=}"); shift ;;
+            --organization=*|--org-name=*|--ad-ou-dn=*|--org-mail=*|--account-pattern=*|--affiliation=*|--sikt-account=*|--public-name=*|--smtp-host=*|--slapd-idle-timeout=*|--two-factor=*) BUILD_ISO_PREFILL+=("${1%%=*}" "${1#*=}"); shift ;;
             --acme-server=*) BUILD_ISO_ACME_SERVER="${1#*=}"; shift ;;
             --acme-eab-kid=*) BUILD_ISO_ACME_EAB_KID="${1#*=}"; shift ;;
             --acme-eab-hmac-key=*) BUILD_ISO_ACME_EAB_HMAC_KEY="${1#*=}"; shift ;;
