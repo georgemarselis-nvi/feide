@@ -1,10 +1,14 @@
 # config/ratelimit.nft
 #
 # Loaded by entrypoint.sh at container start, before it drops to the
-# ldap user. At most 100 new connections a second reach LDAPS on 636;
-# the rest are dropped while the flood lasts, and the client's TCP stack
-# retries them. Below 100 a second nothing is touched, so the limit lifts
-# by itself when the traffic quiets down.
+# ldap user. At most CONNECTION_LIMIT new connections a second reach
+# LDAPS on 636; the rest are dropped while the flood lasts, and the
+# client's TCP stack retries them. Below the limit nothing is touched,
+# so the limit lifts by itself when the traffic quiets down.
+# entrypoint.sh puts the number of CONNECTION_LIMIT (env file, 100 when
+# not set) in place of the two placeholders. The counter holds the
+# number of dropped packets; entrypoint.sh reads it for the WARNING
+# line.
 #
 # Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
 # Author: George Marselis <george.marselis@vetinst.no>
@@ -25,6 +29,6 @@
 table inet feide_ratelimit {
     chain input {
         type filter hook input priority 0; policy accept;
-        tcp dport 636 ct state new limit rate over 100/second burst 100 packets drop
+        tcp dport 636 ct state new limit rate over @CONNECTION_LIMIT@/second burst @CONNECTION_LIMIT@ packets counter drop
     }
 }

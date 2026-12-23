@@ -85,6 +85,11 @@ SLAPD_IDLE_TIMEOUT='30'
 # connection whose client has not read the answer for this many
 # seconds. 0 turns it off. Default 30.
 SLAPD_WRITE_TIMEOUT='30'
+# Set by hand, or by build_iso.sh --connection-limit: how many new
+# connections a second reach 636. The rest are dropped while the flood
+# lasts, with a WARNING line in the log. 1 or more; the limit cannot be
+# turned off. Default 100.
+CONNECTION_LIMIT='100'
 
 # People
 

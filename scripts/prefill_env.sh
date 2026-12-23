@@ -56,6 +56,11 @@
 #                              answer for this many seconds. 0 turns it
 #                              off. Without the option the env file
 #                              keeps its value
+#   --connection-limit <number>
+#                              CONNECTION_LIMIT: how many new
+#                              connections a second reach 636, the rest
+#                              are dropped. 1 or more. Without the
+#                              option the env file keeps its value
 #   --two-factor <on|off>      TWO_FACTOR: on is written as 'true', off as
 #                              'false'. Without the option it is written
 #                              as 'true'
@@ -98,6 +103,7 @@ prefill_env_usage() {
     echo "  --public-name <name>       LDAP_HOSTNAME, the public name of the proxy" >&2
     echo "  --smtp-host <host[:port]>  SMTP_HOST, the mail relay, as host or host:port" >&2
     echo "  --slapd-idle-timeout <seconds>  SLAPD_IDLE_TIMEOUT, seconds before slapd closes a silent connection, 0 turns it off (default 30)" >&2
+    echo "  --connection-limit <number>  CONNECTION_LIMIT, how many new connections a second reach 636, the rest are dropped, 1 or more (default 100)" >&2
     echo "  --slapd-write-timeout <seconds>  SLAPD_WRITE_TIMEOUT, seconds before slapd closes a connection whose client has not read the answer, 0 turns it off (default 30)" >&2
     echo "  --two-factor <on|off>      TWO_FACTOR, 'true' for on and 'false' for off (default on)" >&2
     echo "  --allow-weak-dc-key        AD_ALLOW_WEAK_KEY='true' (default 'false')" >&2
@@ -126,6 +132,7 @@ prefill_env_name() {
         --smtp-host) echo SMTP_HOST ;;
         --slapd-idle-timeout) echo SLAPD_IDLE_TIMEOUT ;;
         --slapd-write-timeout) echo SLAPD_WRITE_TIMEOUT ;;
+        --connection-limit) echo CONNECTION_LIMIT ;;
         --two-factor) echo TWO_FACTOR ;;
         *) return 1 ;;
     esac
@@ -170,13 +177,19 @@ prefill_env_check() {
             ;;
         SLAPD_IDLE_TIMEOUT)
             if [[ ! "$2" =~ ^[0-9]+$ ]]; then
-                prefill_env_log "--slapd-idle-timeout must be a whole number of seconds, got '$2'"
+                prefill_env_log "--slapd-idle-timeout must be an integer of 0 or more seconds, got '$2'"
                 return 1
             fi
             ;;
         SLAPD_WRITE_TIMEOUT)
             if [[ ! "$2" =~ ^[0-9]+$ ]]; then
-                prefill_env_log "--slapd-write-timeout must be a whole number of seconds, got '$2'"
+                prefill_env_log "--slapd-write-timeout must be an integer of 0 or more seconds, got '$2'"
+                return 1
+            fi
+            ;;
+        CONNECTION_LIMIT)
+            if [[ ! "$2" =~ ^[1-9][0-9]*$ ]]; then
+                prefill_env_log "--connection-limit must be an integer of 1 or more, got '$2'"
                 return 1
             fi
             ;;

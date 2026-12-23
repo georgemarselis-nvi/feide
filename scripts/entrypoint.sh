@@ -139,6 +139,7 @@ ENTRYPOINT_PEOPLE_CCACHE=MEMORY:feide-people
 # Seconds the start waits for feide_people.py to open its socket.
 ENTRYPOINT_PEOPLE_WAIT=60
 ENTRYPOINT_RATELIMIT=/etc/nftables/feide-ratelimit.nft
+ENTRYPOINT_LIMIT_WATCH=10
 ENTRYPOINT_SELF=/usr/local/bin/entrypoint.sh
 
 entrypoint_fail() {
@@ -196,12 +197,12 @@ entrypoint_derive() {
     # Seconds before slapd closes a connection that has sent nothing; 0
     # turns it off. 30 when the env file does not set it.
     SLAPD_IDLE_TIMEOUT="${SLAPD_IDLE_TIMEOUT:-30}"
-    [[ "$SLAPD_IDLE_TIMEOUT" =~ ^[0-9]+$ ]] || entrypoint_fail "SLAPD_IDLE_TIMEOUT in $ENTRYPOINT_ENV_FILE is not a whole number of seconds: $SLAPD_IDLE_TIMEOUT"
+    [[ "$SLAPD_IDLE_TIMEOUT" =~ ^[0-9]+$ ]] || entrypoint_fail "SLAPD_IDLE_TIMEOUT in $ENTRYPOINT_ENV_FILE is not an integer of 0 or more seconds: $SLAPD_IDLE_TIMEOUT"
     export SLAPD_IDLE_TIMEOUT
     # Seconds before slapd closes a connection whose client has not read
     # the answer; 0 turns it off. 30 when the env file does not set it.
     SLAPD_WRITE_TIMEOUT="${SLAPD_WRITE_TIMEOUT:-30}"
-    [[ "$SLAPD_WRITE_TIMEOUT" =~ ^[0-9]+$ ]] || entrypoint_fail "SLAPD_WRITE_TIMEOUT in $ENTRYPOINT_ENV_FILE is not a whole number of seconds: $SLAPD_WRITE_TIMEOUT"
+    [[ "$SLAPD_WRITE_TIMEOUT" =~ ^[0-9]+$ ]] || entrypoint_fail "SLAPD_WRITE_TIMEOUT in $ENTRYPOINT_ENV_FILE is not an integer of 0 or more seconds: $SLAPD_WRITE_TIMEOUT"
     export SLAPD_WRITE_TIMEOUT
     export AD_BIND_METHOD AD_TLS
     if [[ "$AD_BIND_METHOD" == certificate ]]; then
@@ -353,10 +354,38 @@ sys.exit(0 if all(d[k] is True for k in keys) else 1)') && status=0 || status=$?
     esac
 }
 
-# As root: loads the rate limit on 636. Fails when the rule cannot be
-# loaded, since a proxy without the limit must not start quietly.
+# As root: loads the rate limit on 636 with the number of
+# CONNECTION_LIMIT, read from the env file as text, 100 when it is not
+# set. Fails when the rule cannot be loaded, since a proxy without the
+# limit must not start quietly.
 entrypoint_ratelimit() {
-    /usr/sbin/nft -f "$ENTRYPOINT_RATELIMIT" || entrypoint_fail "could not load $ENTRYPOINT_RATELIMIT; start the container with --cap-add NET_ADMIN"
+    connection_limit=$(entrypoint_env_text CONNECTION_LIMIT)
+    connection_limit="${connection_limit:-100}"
+    [[ "$connection_limit" =~ ^[1-9][0-9]*$ ]] || entrypoint_fail "CONNECTION_LIMIT in $ENTRYPOINT_ENV_FILE is not an integer of 1 or more: $connection_limit"
+    /usr/bin/sed "s/@CONNECTION_LIMIT@/$connection_limit/g" "$ENTRYPOINT_RATELIMIT" | /usr/sbin/nft -f - || entrypoint_fail "could not load $ENTRYPOINT_RATELIMIT; start the container with --cap-add NET_ADMIN"
+}
+
+# As root, in the background: every ENTRYPOINT_LIMIT_WATCH seconds it
+# reads the counter of the rate limit, the number of packets dropped so
+# far, and prints a WARNING line when the number went up. The kernel
+# cannot print the line itself: a log rule inside a container writes
+# nothing unless the host sets net.netfilter.nf_log_all_netns.
+entrypoint_limit_watch() {
+    counter_pattern='counter packets ([0-9]+)'
+    seen=0
+    while true; do
+        /usr/bin/sleep "$ENTRYPOINT_LIMIT_WATCH"
+        listing=$(/usr/sbin/nft list chain inet feide_ratelimit input 2>/dev/null) || listing=""
+        if [[ "$listing" =~ $counter_pattern ]]; then
+            dropped="${BASH_REMATCH[1]}"
+            if (( dropped > seen )); then
+                echo "$0: WARNING: Limit of $connection_limit new connections a second reached on 636, $(( dropped - seen )) dropped in the last $ENTRYPOINT_LIMIT_WATCH seconds"
+            fi
+            seen="$dropped"
+        else
+            echo "$0: ALARM cannot read the counter of the connection limit"
+        fi
+    done
 }
 
 # As root: takes a variable name; prints the value of its last
@@ -428,12 +457,14 @@ entrypoint_sikt_only() {
     echo "$0: 636 accepts new connections from the $count entries of FEIDE_PEOPLE_SIKT_ADDRESSES only"
 }
 
-# As root, the whole start: the rate limit, the Sikt-only rule,
+# As root, the whole start: the rate limit and its watcher, the
+# Sikt-only rule,
 # slapd.conf and the summary as ldap, feide_people.py as feide-in-a-box,
 # then slapd as ldap. After that root waits for the first of the two to
 # end, says which one it was and stops the container with code 1.
 entrypoint_root() {
     entrypoint_ratelimit
+    entrypoint_limit_watch &
     entrypoint_sikt_only
     /usr/sbin/runuser -u "$ENTRYPOINT_SLAPD_USER" -- "$ENTRYPOINT_SELF" --prepare || exit 1
     entrypoint_start_people
