@@ -320,6 +320,7 @@ build_iso_usage() {
     echo "  --debug                    template only, optional; DISABLE_SIKT_ADDRESS_CHECKING='true' and a throwaway AD CA" >&2
     echo "  --add-rc4                  optional; lets Kerberos use RC4 for a join user with no AES keys in AD" >&2
     echo "  -h, --help                 print this and exit" >&2
+    echo "" >&2
     echo "example: $0 --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub" >&2
     [[ "$(/usr/bin/id -u)" -eq 0 ]] || printf '\nneeds root to run\n' >&2
 }
