@@ -321,7 +321,7 @@ build_iso_usage() {
     echo "  --add-rc4                  optional; lets Kerberos use RC4 for a join user with no AES keys in AD" >&2
     echo "  -h, --help                 print this and exit" >&2
     echo "example: $0 --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub" >&2
-    echo "needs root to run" >&2
+    [[ "$(/usr/bin/id -u)" -eq 0 ]] || printf '\nneeds root to run\n' >&2
 }
 
 build_iso_log() {
@@ -1058,7 +1058,7 @@ build_iso_main() {
     keyfiles=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            -r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--branch|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--two-factor|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
+            -r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--branch|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--slapd-idle-timeout|--slapd-write-timeout|--connection-limit|--two-factor|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
                 if [[ $# -lt 2 ]]; then
                     build_iso_log "$1 needs a value"
                     build_iso_usage
