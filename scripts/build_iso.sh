@@ -313,6 +313,9 @@ BUILD_ISO_ACME_SERVER=""
 BUILD_ISO_ACME_EAB_KID=""
 BUILD_ISO_ACME_EAB_HMAC_KEY=""
 BUILD_ISO_HMAC_GIVEN=""
+# The date of the build and the command line as typed, in base64 on one
+# line; the host keeps it as /root/feide-build-options.txt.
+BUILD_ISO_OPTIONS=""
 # The file of --ignore-account-file in base64, on one line; empty leaves
 # the host with the ignore rules built into the image.
 BUILD_ISO_IGNORE_FILE=""
@@ -983,6 +986,7 @@ build_iso_fill_kickstart() {
         ksline="${ksline//@ACMEEABKID@/"$BUILD_ISO_ACME_EAB_KID"}"
         ksline="${ksline//@ACMEEABHMACKEY@/"$BUILD_ISO_ACME_EAB_HMAC_KEY"}"
         ksline="${ksline//@IGNOREFILE@/"$BUILD_ISO_IGNORE_FILE"}"
+        ksline="${ksline//@BUILDOPTIONS@/"$BUILD_ISO_OPTIONS"}"
         # Quoted, so a "&" in a value stays a "&" under bash 5.2.
         ksline="${ksline//@PREFILL@/"$prefill"}"
         if [[ "$ksline" == *@NTPSERVER@* ]]; then
@@ -1153,7 +1157,35 @@ build_iso_read_ignore() {
     BUILD_ISO_IGNORE_FILE="$(/usr/bin/base64 -w 0 "$1")"
 }
 
+# Takes the arguments of the script as typed. Sets BUILD_ISO_OPTIONS to
+# the date and the command line, quoted so it can be pasted into a shell.
+# The values of --join-password and --acme-eab-hmac-key are left out: the
+# host keeps this as proof of how it was built, and the kickstart removes
+# the files of anaconda for holding the same password.
+build_iso_record_options() {
+    record="$0"
+    hide=""
+    for argument in "$@"; do
+        if [[ -n "$hide" ]]; then
+            hide=""
+            record+=" '<not recorded>'"
+            continue
+        fi
+        case "$argument" in
+            --join-password|--acme-eab-hmac-key) hide="yes" ;;
+            --join-password=*|--acme-eab-hmac-key=*) record+=" ${argument%%=*}='<not recorded>'"; continue ;;
+        esac
+        if [[ "$argument" =~ ^[A-Za-z0-9_./:=@,+-]+$ ]]; then
+            record+=" $argument"
+        else
+            record+=" ${argument@Q}"
+        fi
+    done
+    BUILD_ISO_OPTIONS="$(/usr/bin/printf 'Built %s\n%s\n' "$(/usr/bin/date '+%Y-%m-%d %H:%M %Z')" "$record" | /usr/bin/base64 -w 0)"
+}
+
 build_iso_main() {
+    build_iso_record_options "$@"
     release=""
     kickstart=""
     cmdline=""
