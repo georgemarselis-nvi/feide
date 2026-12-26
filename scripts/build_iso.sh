@@ -312,7 +312,7 @@ build_iso_usage() {
     echo "  --help                           Print this help and exit" >&2
     echo "" >&2
     echo "Host options:" >&2
-    echo "  --hostname <name>                Fully qualified domain name of host. Defaults to feide.<tld>" >&2
+    echo "  --hostname <name>                Fully qualified domain name of host. Defaults to feide.<domain>" >&2
     echo "  --ip <address>                   IPv4 address of the host. Required" >&2
     echo "  --netmask <mask>                 IPv4 netmask. Required" >&2
     echo "  --gateway <address>              IPv4 gateway. Required" >&2
