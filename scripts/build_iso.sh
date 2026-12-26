@@ -303,7 +303,7 @@ BUILD_ISO_ACME_EAB_HMAC_KEY=""
 BUILD_ISO_HMAC_GIVEN=""
 
 build_iso_usage() {
-    echo "usage: $0 --release <release> --kickstart <file> --hostname <name> --ip <address> --netmask <mask> --gateway <address> --nameserver <addresses> --sshkey <file> [more options]" >&2
+    echo "usage: $0 --release <release> --kickstart <file> --ip <address> --netmask <mask> --gateway <address> --nameserver <addresses> --sshkey <file> [more options]" >&2
     echo "" >&2
     echo "ISO options:" >&2
     echo "  --release <release>              AlmaLinux release to build from. Picks latest, base is 9.8. Required" >&2
@@ -312,7 +312,7 @@ build_iso_usage() {
     echo "  --help                           Print this help and exit" >&2
     echo "" >&2
     echo "Host options:" >&2
-    echo "  --hostname <name>                Fully qualified domain name of host. Required" >&2
+    echo "  --hostname <name>                Fully qualified domain name of host. Defaults to feide.<tld>" >&2
     echo "  --ip <address>                   IPv4 address of the host. Required" >&2
     echo "  --netmask <mask>                 IPv4 netmask. Required" >&2
     echo "  --gateway <address>              IPv4 gateway. Required" >&2
@@ -337,7 +337,7 @@ build_iso_usage() {
     echo "" >&2
     echo "FEIDE options:" >&2
     echo "  --sikt-account <account>         The account Sikt uses to scan for FEIDE changes. Defaults to 'feide'" >&2
-    echo "  --public-name <name>             Fully qualified domain name of the proxy, registered with FEIDE. Defaults to 'feide.<domain>'. Used when internal DNS entry value differs from the external DNS one" >&2
+    echo "  --public-name <name>             Fully qualified domain name of the proxy, registered with FEIDE. Defaults to the value of --hostname. Used when internal DNS entry value differs from the external DNS one" >&2
     echo "  --two-factor <on|off>            Enable or disable two factor authentication with FEIDE. Defaults to 'on'" >&2
     echo "" >&2
     echo "Certificate automation options:" >&2
@@ -1175,6 +1175,20 @@ build_iso_main() {
     # The join domain is the AD domain, and DOMAIN of the env file with it.
     if [[ -n "$join_domain" ]] && build_iso_is_template "$kickstart"; then
         BUILD_ISO_PREFILL+=(--domain "$(echo "$join_domain" | /usr/bin/tr 'A-Z' 'a-z')")
+    fi
+    # The host name defaults to feide.<join domain>, and the public name of
+    # the proxy defaults to the host name.
+    if build_iso_is_template "$kickstart"; then
+        if [[ -z "$hostname" && -n "$join_domain" ]]; then
+            hostname="feide.$(echo "$join_domain" | /usr/bin/tr 'A-Z' 'a-z')"
+        fi
+        public_name_given=""
+        for (( index = 0; index < ${#BUILD_ISO_PREFILL[@]}; index += 2 )); do
+            [[ "${BUILD_ISO_PREFILL[index]}" == --public-name ]] && public_name_given="yes"
+        done
+        if [[ -n "$hostname" && -z "$public_name_given" ]]; then
+            BUILD_ISO_PREFILL+=(--public-name "$hostname")
+        fi
     fi
     # Code from another repository or branch is code under test, so --repo
     # and --branch turn debug on.
