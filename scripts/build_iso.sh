@@ -302,7 +302,7 @@ BUILD_ISO_ACME_EAB_KID=""
 BUILD_ISO_ACME_EAB_HMAC_KEY=""
 
 build_iso_usage() {
-    echo "usage: $0 --release <release> --kickstart <file> --hostname <name> --ip <address> --netmask <mask> --gateway <address> --nameserver <addresses> --sshkey <file> --account-pattern <list> [more options]" >&2
+    echo "usage: $0 --release <release> --kickstart <file> --hostname <name> --ip <address> --netmask <mask> --gateway <address> --nameserver <addresses> --sshkey <file> [more options]" >&2
     echo "" >&2
     echo "ISO options:" >&2
     echo "  --release <release>              AlmaLinux release to build from. Picks latest, base is 9.8" >&2
@@ -331,7 +331,7 @@ build_iso_usage() {
     echo "  --org-name <name>                Legal name of the organization. Must match what was registered with Brønnøysundregistrene" >&2
     echo "  --ad-ou-dn <dn>                  DN of the OU of the organization, in Active Directory. If not set, the host looks it up in AD at first boot" >&2
     echo "  --org-mail <addresses>           Comma-separated list of emails Sikt can contact the organization about FEIDE. Defaults to feide@<domain>. Example: feide@example.no,it@example.no" >&2
-    echo "  --account-pattern <list>         Comma-separated list of accounts which feide-in-a-box will allow FEIDE to look up. Used to block accounts which should not be presented to FEIDE, such as meeting rooms and printers stored in AD. Accounts can be regular expressions, e.g. 'ab[0-9]{4},13jane'" >&2
+    echo "  --account-pattern <list>         Comma-separated list of accounts which feide-in-a-box will allow FEIDE to look up. Used to block accounts which should not be presented to FEIDE, such as meeting rooms and printers stored in AD. Accounts can be regular expressions, e.g. 'ab[0-9]{4},13jane'. Defaults to '.*'" >&2
     echo "  --affiliation <list>             Roles of each person at organization, as dictated by the norEdu schema attribute 'eduPersonAffiliation'. Values are space separated. Required by FEIDE but AD does not store it. Set once for all employees. Read more in docs/reference.md" >&2
     echo "" >&2
     echo "FEIDE options:" >&2

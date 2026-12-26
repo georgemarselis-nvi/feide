@@ -94,9 +94,10 @@ CONNECTION_LIMIT='100'
 
 # People
 
-# Set by hand: which account names are people, a comma separated list of
-# regular expressions. The whole sAMAccountName must match one of them,
-# case ignored, for example ab[0-9]{4},13jane.
+# Which account names are people, a comma separated list of regular
+# expressions. The whole sAMAccountName must match one of them, case
+# ignored, for example ab[0-9]{4},13jane. Defaults to .* (every account)
+# when left empty.
 FEIDE_PEOPLE_ACCOUNT_PATTERN=''
 # The affiliations every person gets, space separated; default
 # member employee.

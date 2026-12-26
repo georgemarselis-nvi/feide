@@ -56,7 +56,8 @@
 #                           separated; defaults to "member employee" if
 #                           absent
 #   FEIDE_PEOPLE_ACCOUNT_PATTERN
-#                           set by hand; which account names are people
+#                           which account names are people; defaults to
+#                           .* (every account) if not set by hand
 #   SIKT_ACCOUNT            the AD account Sikt logs in with; defaults to
 #                           feide if absent. feide_people.py looks it up
 #                           at start and stops when it is missing,
@@ -444,7 +445,7 @@ orchestrator_resolve_ad_tls() {
 orchestrator_resolve_by_hand() {
     orchestrator_has ORG_MAIL || orchestrator_set ORG_MAIL "feide@$DOMAIN" || return 1
     orchestrator_has EDUPERSONAFFILIATION || orchestrator_set EDUPERSONAFFILIATION "$ORCHESTRATOR_DEFAULT_AFFILIATION" || return 1
-    orchestrator_require FEIDE_PEOPLE_ACCOUNT_PATTERN "ab[0-9]{4}" || return 1
+    orchestrator_has FEIDE_PEOPLE_ACCOUNT_PATTERN || orchestrator_set FEIDE_PEOPLE_ACCOUNT_PATTERN '.*' || return 1
 }
 
 orchestrator_resolve_address_checking() {
