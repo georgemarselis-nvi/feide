@@ -365,8 +365,15 @@ The ignore file is built into the image at /etc/feide/ignore from
 config/ignore, which holds the rules of NVI. One rule per line,
 attribute:pattern: an account is left out of FEIDE when any value of that
 Active Directory attribute contains the pattern, a regular expression, with
-case ignored. Another organisation writes its own file, owned by root, and
-mounts it over /etc/feide/ignore with one more line in compose.yaml. A bad
+case ignored. Another organisation writes its own file, one
+'attribute:pattern' per line, e.g. 'description:external user', and gives
+it to `build_iso.sh --ignore-account-file <file>`. The rules are used on
+top of `--account-pattern`: an account the pattern allows is still hidden
+when a rule matches it. The host then holds the file as /etc/feide/ignore,
+owned by root, and /opt/feide/compose.override.yaml mounts it over the one
+in the image; change the rules there and restart feide-start.service. A
+host built without the option gets the same result from a file written by
+hand and one more mount in compose.yaml. A bad
 line is skipped and logged as an ALARM. Every search over all people logs
 one IGNORED line with the number of accounts each rule left out.
 

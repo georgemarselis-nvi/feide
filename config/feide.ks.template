@@ -28,6 +28,8 @@
 #                  --acme-eab-hmac-key, optional, all three or none; with
 #                  them certbot requests the certificate of the public
 #                  name at first boot
+#   @IGNOREFILE@   from --ignore-account-file, optional; the ignore file
+#                  of the organization in base64
 #   @DEBUG@        yes with --debug, no without
 # Build the ISO (this template goes inside it, filled in):
 # sudo scripts/build_iso.sh --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no --org-mail feide@example.no --account-pattern 'ab[0-9]{4}'
@@ -328,6 +330,29 @@ EOF
 # /etc/feide/env: the values given to build_iso.sh; orchestrator.sh looks
 # up the rest at first boot
 /opt/feide/scripts/prefill_env.sh @PREFILL@ /etc/feide/env
+
+#
+# The ignore file of the organization, from --ignore-account-file: the
+# rules go to /etc/feide/ignore on the host, and compose.override.yaml,
+# which Docker reads next to compose.yaml, mounts that file over the
+# rules of NVI in the image. Change the rules on the host and restart
+# feide-start.service. Without the option the image keeps its own rules.
+if [[ -n '@IGNOREFILE@' ]]; then
+    /usr/bin/printf '%s' '@IGNOREFILE@' | /usr/bin/base64 -d > /etc/feide/ignore
+    /usr/bin/chown root:root /etc/feide/ignore
+    /usr/bin/chmod 0644 /etc/feide/ignore
+    /usr/bin/cat > /opt/feide/compose.override.yaml << 'EOF'
+services:
+  feide:
+    volumes:
+      - type: bind
+        source: /etc/feide/ignore
+        target: /etc/feide/ignore
+        read_only: true
+        bind:
+          create_host_path: false
+EOF
+fi
 
 #
 # Self-signed test certificate for the public name of the proxy, so slapd

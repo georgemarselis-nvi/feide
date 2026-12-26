@@ -148,6 +148,12 @@
 #                              separated list of regular expressions such as
 #                              ab[0-9]{4},13jane. Without it orchestrator.sh
 #                              stops at boot
+#   --ignore-account-file <file>
+#                              file of attribute:pattern rules for accounts
+#                              to hide from FEIDE on top of
+#                              --account-pattern. The host gets it as
+#                              /etc/feide/ignore, mounted over the rules of
+#                              NVI in the image. Optional
 #   --affiliation <list>       affiliations every person gets, space
 #                              separated; default "member employee".
 #                              Optional
@@ -301,6 +307,9 @@ BUILD_ISO_ACME_SERVER=""
 BUILD_ISO_ACME_EAB_KID=""
 BUILD_ISO_ACME_EAB_HMAC_KEY=""
 BUILD_ISO_HMAC_GIVEN=""
+# The file of --ignore-account-file in base64, on one line; empty leaves
+# the host with the ignore rules built into the image.
+BUILD_ISO_IGNORE_FILE=""
 
 build_iso_usage() {
     echo "usage: $0 --release <release> --kickstart <file> --ip <address> --netmask <mask> --gateway <address> --nameserver <addresses> --sshkey <file> [more options]" >&2
@@ -333,6 +342,7 @@ build_iso_usage() {
     echo "  --ad-ou-dn <dn>                  DN of the OU of the organization, in Active Directory. If not set, the host looks it up in AD at first boot" >&2
     echo "  --org-mail <addresses>           Comma-separated list of emails Sikt can contact the organization about FEIDE. Defaults to feide@<domain>. Example: feide@example.no,it@example.no" >&2
     echo "  --account-pattern <list>         Comma-separated list of accounts which feide-in-a-box will allow FEIDE to look up. Used to block accounts which should not be presented to FEIDE, such as meeting rooms and printers stored in AD. Accounts can be regular expressions, e.g. 'ab[0-9]{4},13jane'. Defaults to '.*'" >&2
+    echo "  --ignore-account-file <file>     File of rules for accounts to hide from FEIDE, even if --account-pattern allows for it. See docs for details" >&2
     echo "  --affiliation <list>             Roles of each person at organization, as dictated by the norEdu schema attribute 'eduPersonAffiliation'. Values are space separated. Required by FEIDE but AD does not store it. Set once for all employees. Read more in docs/reference.md" >&2
     echo "" >&2
     echo "FEIDE options:" >&2
@@ -796,8 +806,8 @@ build_iso_fill_kickstart() {
     shift 9
     keyfiles=("$@")
     if ! build_iso_is_template "$kickstart"; then
-        if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_BRANCH$BUILD_ISO_DEBUG$BUILD_ISO_WEAK_KEY$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
-            build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --branch, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --affiliation, --sikt-account, --public-name, --smtp-host, --slapd-idle-timeout, --slapd-write-timeout, --connection-limit, --two-factor, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file, --allow-weak-dc-key and --debug are for templates only"
+        if [[ -n "$hostname$ip$netmask$gateway$nameservers$ntpservers$repo$BUILD_ISO_BRANCH$BUILD_ISO_DEBUG$BUILD_ISO_WEAK_KEY$BUILD_ISO_ACME_SERVER$BUILD_ISO_ACME_EAB_KID$BUILD_ISO_ACME_EAB_HMAC_KEY$BUILD_ISO_IGNORE_FILE" || ${#keyfiles[@]} -gt 0 || ${#BUILD_ISO_PREFILL[@]} -gt 0 ]]; then
+            build_iso_log "$kickstart is not a template; --hostname, --ip, --netmask, --gateway, --nameserver, --ntp-server, --repo, --branch, --sshkey, --organization, --org-name, --ad-ou-dn, --org-mail, --account-pattern, --ignore-account-file, --affiliation, --sikt-account, --public-name, --smtp-host, --slapd-idle-timeout, --slapd-write-timeout, --connection-limit, --two-factor, --acme-server, --acme-eab-kid, --acme-eab-hmac-key, --acme-eab-hmac-key-file, --allow-weak-dc-key and --debug are for templates only"
             return 1
         fi
         echo "$kickstart"
@@ -965,6 +975,7 @@ build_iso_fill_kickstart() {
         ksline="${ksline//@ACMESERVER@/"$BUILD_ISO_ACME_SERVER"}"
         ksline="${ksline//@ACMEEABKID@/"$BUILD_ISO_ACME_EAB_KID"}"
         ksline="${ksline//@ACMEEABHMACKEY@/"$BUILD_ISO_ACME_EAB_HMAC_KEY"}"
+        ksline="${ksline//@IGNOREFILE@/"$BUILD_ISO_IGNORE_FILE"}"
         # Quoted, so a "&" in a value stays a "&" under bash 5.2.
         ksline="${ksline//@PREFILL@/"$prefill"}"
         if [[ "$ksline" == *@NTPSERVER@* ]]; then
@@ -1097,6 +1108,34 @@ build_iso_read_hmac() {
     fi
 }
 
+# Takes a file of ignore rules. Sets BUILD_ISO_IGNORE_FILE to its content
+# in base64; returns 1 when the file cannot be read, when a line is not
+# blank, a comment or attribute:pattern, or when it holds no rule. The
+# proxy would only refuse a bad line with an ALARM after the host is
+# built.
+build_iso_read_ignore() {
+    if [[ ! -f "$1" || ! -r "$1" ]]; then
+        build_iso_log "cannot read --ignore-account-file $1"
+        return 1
+    fi
+    number=0
+    rules=0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        number=$(( number + 1 ))
+        [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+        if [[ ! "$line" =~ ^[[:space:]]*[A-Za-z][A-Za-z0-9-]*[[:space:]]*:[[:space:]]*[^[:space:]] ]]; then
+            build_iso_log "--ignore-account-file $1 line $number is not attribute:pattern"
+            return 1
+        fi
+        rules=$(( rules + 1 ))
+    done < "$1"
+    if (( rules == 0 )); then
+        build_iso_log "--ignore-account-file $1 holds no rules"
+        return 1
+    fi
+    BUILD_ISO_IGNORE_FILE="$(/usr/bin/base64 -w 0 "$1")"
+}
+
 build_iso_main() {
     release=""
     kickstart=""
@@ -1114,7 +1153,7 @@ build_iso_main() {
     keyfiles=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --release|--kickstart|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--branch|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--slapd-idle-timeout|--slapd-write-timeout|--connection-limit|--two-factor|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
+            --release|--kickstart|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--branch|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--slapd-idle-timeout|--slapd-write-timeout|--connection-limit|--two-factor|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file|--ignore-account-file)
                 if [[ $# -lt 2 ]]; then
                     build_iso_log "$1 needs a value"
                     build_iso_usage
@@ -1141,6 +1180,7 @@ build_iso_main() {
                     --acme-eab-kid) BUILD_ISO_ACME_EAB_KID="$2" ;;
                     --acme-eab-hmac-key) build_iso_hmac_once key || exit 1; BUILD_ISO_ACME_EAB_HMAC_KEY="$2" ;;
                     --acme-eab-hmac-key-file) build_iso_hmac_once file || exit 1; build_iso_read_hmac "$2" || exit 1 ;;
+                    --ignore-account-file) build_iso_read_ignore "$2" || exit 1 ;;
                 esac
                 shift 2
                 ;;
@@ -1164,6 +1204,7 @@ build_iso_main() {
             --acme-eab-kid=*) BUILD_ISO_ACME_EAB_KID="${1#*=}"; shift ;;
             --acme-eab-hmac-key=*) build_iso_hmac_once key || exit 1; BUILD_ISO_ACME_EAB_HMAC_KEY="${1#*=}"; shift ;;
             --acme-eab-hmac-key-file=*) build_iso_hmac_once file || exit 1; build_iso_read_hmac "${1#*=}" || exit 1; shift ;;
+            --ignore-account-file=*) build_iso_read_ignore "${1#*=}" || exit 1; shift ;;
             --debug) BUILD_ISO_DEBUG="yes"; shift ;;
             --allow-weak-dc-key) BUILD_ISO_WEAK_KEY="yes"; shift ;;
             --add-rc4) BUILD_ISO_ADD_RC4="yes"; shift ;;
