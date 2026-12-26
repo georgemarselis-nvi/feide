@@ -89,9 +89,11 @@
 #
 #  Host options:
 #   --hostname <name>          full host name, fills @HOSTNAME@
-#   --ip <address>             IPv4 address of the host, fills @IP@
+#   --ip <address>             IPv4 address of the host, fills @IP@. With a
+#                              prefix, such as 192.0.2.10/23, the prefix
+#                              gives the netmask and --netmask is ignored
 #   --netmask <mask>           IPv4 netmask, such as 255.255.255.0, fills
-#                              @NETMASK@
+#                              @NETMASK@. Needed when --ip has no prefix
 #   --gateway <address>        IPv4 gateway, fills @GATEWAY@
 #   --nameserver <addresses>   one or more IPv4 DNS servers separated by
 #                              commas, fills @NAMESERVERS@
@@ -321,7 +323,7 @@ BUILD_ISO_OPTIONS=""
 BUILD_ISO_IGNORE_FILE=""
 
 build_iso_usage() {
-    echo "usage: $0 --release <release> --kickstart <file> --ip <address> --netmask <mask> --gateway <address> --nameserver <addresses> --sshkey <file> [more options]" >&2
+    echo "usage: $0 --release <release> --kickstart <file> --ip <address/prefix> --gateway <address> --nameserver <addresses> --sshkey <file> [more options]" >&2
     echo "" >&2
     echo "ISO options:" >&2
     echo "  --release <release>              AlmaLinux release to build from. Picks latest, base is 9.8. Required" >&2
@@ -331,8 +333,8 @@ build_iso_usage() {
     echo "" >&2
     echo "Host options:" >&2
     echo "  --hostname <name>                Fully qualified domain name of host. Defaults to feide.<domain>" >&2
-    echo "  --ip <address>                   IPv4 address of the host. Required" >&2
-    echo "  --netmask <mask>                 IPv4 netmask. Required" >&2
+    echo "  --ip <address>                   IPv4 address of the host. Can carry the prefix, e.g. 192.0.2.10/23. Required" >&2
+    echo "  --netmask <mask>                 IPv4 netmask. Required if segment is not set in --ip option" >&2
     echo "  --gateway <address>              IPv4 gateway. Required" >&2
     echo "  --nameserver <addresses>         Comma-separated list of DNS servers. Accepts only IPv4 entries, for now. Required" >&2
     echo "  --ntp-server <host>              NTP servers, as host names or IPv4 addresses. Comma-separated list, can be mixed. If not set, the public NTP pool is used" >&2
@@ -1267,6 +1269,20 @@ build_iso_main() {
     # The join domain is the AD domain, and DOMAIN of the env file with it.
     if [[ -n "$join_domain" ]] && build_iso_is_template "$kickstart"; then
         BUILD_ISO_PREFILL+=(--domain "$(echo "$join_domain" | /usr/bin/tr 'A-Z' 'a-z')")
+    fi
+    # An --ip with a prefix, such as 192.0.2.10/23, gives the netmask.
+    if [[ "$ip" == */* ]]; then
+        prefix="${ip#*/}"
+        ip="${ip%%/*}"
+        if [[ ! "$prefix" =~ ^[0-9]{1,2}$ ]] || (( 10#$prefix < 1 || 10#$prefix > 32 )); then
+            build_iso_log "--ip prefix must be an integer from 1 to 32, got '$prefix'"
+            exit 1
+        fi
+        if [[ -n "$netmask" ]]; then
+            build_iso_log "warning: prefix is specified, ignoring netmask"
+        fi
+        bits=$(( ( 0xFFFFFFFF << ( 32 - 10#$prefix ) ) & 0xFFFFFFFF ))
+        netmask="$(( bits >> 24 & 255 )).$(( bits >> 16 & 255 )).$(( bits >> 8 & 255 )).$(( bits & 255 ))"
     fi
     # The host name defaults to feide.<join domain>, and the public name of
     # the proxy defaults to the host name.
