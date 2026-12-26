@@ -49,8 +49,9 @@
 #                           to AD: ldaps (port 636) or starttls (port
 #                           389, then StartTLS); ldaps when AD_SERVER
 #                           answers on 636, starttls otherwise
-#   ORG_MAIL                set by hand; the organisation's FEIDE
-#                           contact addresses, comma separated
+#   ORG_MAIL                the organisation's FEIDE contact addresses,
+#                           comma separated; defaults to feide@DOMAIN
+#                           if not set by hand
 #   EDUPERSONAFFILIATION    the affiliations every person gets, space
 #                           separated; defaults to "member employee" if
 #                           absent
@@ -441,7 +442,7 @@ orchestrator_resolve_ad_tls() {
 }
 
 orchestrator_resolve_by_hand() {
-    orchestrator_require ORG_MAIL "feide@$DOMAIN" || return 1
+    orchestrator_has ORG_MAIL || orchestrator_set ORG_MAIL "feide@$DOMAIN" || return 1
     orchestrator_has EDUPERSONAFFILIATION || orchestrator_set EDUPERSONAFFILIATION "$ORCHESTRATOR_DEFAULT_AFFILIATION" || return 1
     orchestrator_require FEIDE_PEOPLE_ACCOUNT_PATTERN "ab[0-9]{4}" || return 1
 }

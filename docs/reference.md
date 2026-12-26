@@ -176,6 +176,11 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
   every NVI employee carries the same two values, member and employee, so nothing
   per user needs storing. Values like this are set in the env file and
   written into the configuration template at startup.
+  Roles stack: an employee is "member employee", an office worker
+  "member employee staff", a teacher "member employee faculty".
+  `build_iso.sh --affiliation` sets the list for everybody. Defaults to
+  "member employee". Read more:
+  https://docs.feide.no/developer_saml/attributes/edupersonaffiliation.html
 - The norEdu schema file states no version of its own, so norEduOrgSchemaVersion
   is set by hand in the env file (NOREDUORGSCHEMAVERSION, currently 2.0) and used for the
   organisation entry at startup.

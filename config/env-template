@@ -44,7 +44,8 @@ AD_OU_DN=''
 NOREDUORGACRONYM=''
 # Version of the norEdu* schema; default 2.0.
 NOREDUORGSCHEMAVERSION='2.0'
-# Set by hand: FEIDE contact addresses of the organisation, comma separated.
+# FEIDE contact addresses of the organisation, comma separated. Defaults
+# to feide@DOMAIN when left empty.
 ORG_MAIL=''
 # Public name of the proxy; default feide.<DOMAIN>.
 LDAP_HOSTNAME=''

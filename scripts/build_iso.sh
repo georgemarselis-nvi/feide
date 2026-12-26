@@ -67,10 +67,12 @@
 # installs them.
 #
 # Options:
-#   -r, --release <release>    AlmaLinux release to build from, such as 9.8;
+#
+#  ISO options:
+#   --release <release>        AlmaLinux release to build from, such as 9.8;
 #                              the boot ISO and the packages laid out
 #                              in it all come from it
-#   -k, --kickstart <file>     kickstart or kickstart template to put on the
+#   --kickstart <file>         kickstart or kickstart template to put on the
 #                              ISO; it must hold the %addon org_nvi_ad_join
 #                              section (no options: domain, user and
 #                              password are asked at install time). A
@@ -78,20 +80,14 @@
 #                              --hostname, --ip, --netmask, --gateway,
 #                              --nameserver and --sshkey; a plain kickstart
 #                              takes none of them
-#   -c, --cmdline <arguments>  optional; more kernel arguments for the boot
-#                              menu, added after the ones the boot menu
-#                              always gets: "console=ttyS0,115200n8
-#                              inst.text" (installer in text mode on the
-#                              serial console, as on a VM with no screen)
-#   --join-domain <domain>     optional; written as --domain on the
-#                              %addon org_nvi_ad_join line, so the installer
-#                              does not ask for the domain
-#   --join-user <user>         optional; written as --user on that line, so
-#                              the installer does not ask for the join user
-#   --join-password <password> optional; written as --password on that line,
-#                              so the installer does not ask for it. The
-#                              password then sits in plain text in the ISO,
-#                              readable by anyone who has the ISO
+#   --cmdline <arguments>      more kernel arguments for the boot menu,
+#                              added after the ones the boot menu always
+#                              gets: "console=ttyS0,115200n8 inst.text"
+#                              (installer in text mode on the serial
+#                              console, as on a VM with no screen). Optional
+#   --help                     print the options and exit
+#
+#  Host options:
 #   --hostname <name>          full host name, fills @HOSTNAME@
 #   --ip <address>             IPv4 address of the host, fills @IP@
 #   --netmask <mask>           IPv4 netmask, such as 255.255.255.0, fills
@@ -99,125 +95,148 @@
 #   --gateway <address>        IPv4 gateway, fills @GATEWAY@
 #   --nameserver <addresses>   one or more IPv4 DNS servers separated by
 #                              commas, fills @NAMESERVERS@
+#   --ntp-server <host>        NTP server for the host, such as a domain
+#                              controller, filling @NTPSERVER@; give it more
+#                              than once for more servers. Without it the
+#                              host keeps the public NTP pool, which a
+#                              firewall may block. Optional
 #   --sshkey <file>            public key file for the alma user; give it
 #                              more than once for more files. Every key in
 #                              every file gets its own sshkey line
-#   --ntp-server <host>        optional; NTP server for the host, such as a
-#                              domain controller, filling @NTPSERVER@; give
-#                              it more than once for more servers. Without
-#                              it the host keeps the public NTP pool, which
-#                              a firewall may block
-#   --repo <url>               optional; https URL of the FEIDE repository
-#                              the installed host clones into /opt/feide,
-#                              filling @REPO@. Without it the host clones
-#                              https://github.com/georgemarselis-nvi/feide
-#   --branch <name>            optional; branch of that repository the
-#                              installed host clones, filling @BRANCH@.
-#                              Without it the host clones the default
-#                              branch
-#   --organization <number>    template only, optional; organisation number,
-#                              nine digits; with --org-name it skips the
-#                              Brønnøysund lookup, whose menu cannot be
-#                              answered at boot
-#   --org-name <name>          template only, optional; legal name (NAVN)
-#   --ad-ou-dn <dn>            template only, optional; the OU whose name is
-#                              the acronym. Without it orchestrator.sh
-#                              takes the one OU under the base DN
-#   --org-mail <addresses>     template only; FEIDE contact addresses
-#                              (ORG_MAIL), comma separated. Without it
-#                              orchestrator.sh stops at boot
-#   --account-pattern <list>   template only; which account names are
-#                              people (FEIDE_PEOPLE_ACCOUNT_PATTERN), a
-#                              comma separated list of regular expressions
-#                              such as ab[0-9]{4},13jane. Without it
-#                              orchestrator.sh stops at boot
-#   --affiliation <list>       template only, optional; affiliations every
-#                              person gets, space separated; default
-#                              "member employee"
-#   --sikt-account <account>   template only, optional; the AD account Sikt
-#                              logs in with; default feide
-#   --public-name <name>       template only, optional; the public name of
-#                              the proxy, the one Sikt connects to
-#                              (LDAP_HOSTNAME), such as feide.example.no.
-#                              Without it orchestrator.sh takes
-#                              feide.<domain>
-#   --smtp-host <host[:port]>  template only, optional; the mail relay of
-#                              the organisation (SMTP_HOST), as host or
-#                              host:port, such as smtp.example.no:587.
-#                              The port is 25 when it is left out.
-#                              Nothing reads SMTP_HOST yet
-#   --slapd-idle-timeout <seconds>
-#                              template only, optional; slapd closes a
-#                              connection that has sent nothing for this
-#                              many seconds (SLAPD_IDLE_TIMEOUT). 0 turns
-#                              it off. Default 30
-#   --slapd-write-timeout <seconds>
-#                              template only, optional; slapd closes a
-#                              connection whose client has not read the
-#                              answer for this many seconds
-#                              (SLAPD_WRITE_TIMEOUT). 0 turns it off.
-#                              Default 30
-#   --connection-limit <number>
-#                              template only, optional; how many new
-#                              connections a second reach 636, the rest
-#                              are dropped (CONNECTION_LIMIT). 1 or
-#                              more. Default 100
-#   --acme-server <url>        template only, optional; https URL of the
-#                              ACME directory of the certificate authority.
-#                              Give it with --acme-eab-kid and
-#                              --acme-eab-hmac-key, all three or none. With
-#                              them the host runs certbot at first boot
+#
+#  Active Directory options:
+#   --join-domain <domain>     written as --domain on the %addon
+#                              org_nvi_ad_join line, so the installer does
+#                              not ask for the domain. Optional
+#   --join-user <user>         written as --user on that line, so the
+#                              installer does not ask for the join user.
+#                              Optional
+#   --join-password <password> written as --password on that line, so the
+#                              installer does not ask for it. The password
+#                              then sits in plain text in the ISO, readable
+#                              by anyone who has the ISO. Optional
+#   --add-rc4                  lets Kerberos use RC4, for a join user that
+#                              has no AES keys in Active Directory (the
+#                              password check then fails with "KDC has no
+#                              support for encryption type"). The installer
+#                              gets the crypto policy
+#                              DEFAULT:AD-SUPPORT-LEGACY, and --add-rc4 is
+#                              written on the %addon org_nvi_ad_join line,
+#                              so the installed system gets that policy for
+#                              the join only. The lasting fix is on the AD
+#                              side: AES for the join user and a new
+#                              password. Optional
+#   --allow-weak-dc-key        the host gets AD_ALLOW_WEAK_KEY='true': the
+#                              proxy accepts a domain controller certificate
+#                              with a key under 2048 bits. Without the
+#                              option the value is 'false'. Optional
+#
+#  Organization options:
+#   --organization <number>    organization number, nine digits; with
+#                              --org-name it skips the Brønnøysund lookup,
+#                              whose menu cannot be answered at boot.
+#                              Optional
+#   --org-name <name>          legal name (NAVN). Optional
+#   --ad-ou-dn <dn>            the OU whose name is the acronym. Without it
+#                              orchestrator.sh takes the one OU under the
+#                              base DN. Optional
+#   --org-mail <addresses>     FEIDE contact addresses (ORG_MAIL), comma
+#                              separated. Without it orchestrator.sh stops
+#                              at boot
+#   --account-pattern <list>   which account names are people
+#                              (FEIDE_PEOPLE_ACCOUNT_PATTERN), a comma
+#                              separated list of regular expressions such as
+#                              ab[0-9]{4},13jane. Without it orchestrator.sh
+#                              stops at boot
+#   --affiliation <list>       affiliations every person gets, space
+#                              separated; default "member employee".
+#                              Optional
+#
+#  FEIDE options:
+#   --sikt-account <account>   the AD account Sikt logs in with; default
+#                              feide. Optional
+#   --public-name <name>       the public name of the proxy, the one Sikt
+#                              connects to (LDAP_HOSTNAME), such as
+#                              feide.example.no. Without it orchestrator.sh
+#                              takes feide.<domain>. Optional
+#   --two-factor <on|off>      off: Disable FEIDE second factor
+#                              authentication (TWO_FACTOR='false' on the
+#                              host). Default on. Optional
+#
+#  Certificate automation options:
+#   --acme-server <url>        https URL of the ACME directory of the
+#                              certificate authority. Give it with
+#                              --acme-eab-kid and --acme-eab-hmac-key, all
+#                              three or none. With them the host runs
+#                              certbot at first boot
 #                              (feide-certificate.service) and requests the
 #                              certificate of the public name, puts it in
 #                              place for the proxy and renews it. Without
 #                              them the host keeps its self-signed test
-#                              certificate until one is put in place by hand
-#   --acme-eab-kid <id>        template only, optional; the External Account
-#                              Binding key ID from the certificate authority
-#   --acme-eab-hmac-key <key>  template only, optional; the External Account
-#                              Binding HMAC key. It then sits in plain text
-#                              in the ISO, readable by anyone who has the
-#                              ISO; the host removes its own copy once the
-#                              certificate is issued
+#                              certificate until one is put in place by
+#                              hand. Optional
+#   --acme-eab-kid <id>        the External Account Binding key ID from the
+#                              certificate authority. Optional
+#   --acme-eab-hmac-key <key>  the External Account Binding HMAC key. It
+#                              then sits in plain text in the ISO, readable
+#                              by anyone who has the ISO; the host removes
+#                              its own copy once the certificate is issued.
+#                              Optional
 #   --acme-eab-hmac-key-file <file>
-#                              template only, optional; a file whose first
-#                              line is the HMAC key, in place of
-#                              --acme-eab-hmac-key, so the key is on no
-#                              command line
-#   --two-factor <on|off>      template only, optional; off: Disable FEIDE
-#                              second factor authentication
-#                              (TWO_FACTOR='false' on the host). Default
-#                              on
-#   --allow-weak-dc-key        template only, optional; the host gets
-#                              AD_ALLOW_WEAK_KEY='true': the proxy accepts
-#                              a domain controller certificate with a
-#                              key under 2048 bits. Without the option
-#                              the value is 'false'
-#   --debug                    template only, optional; the host gets
+#                              a file whose first line is the HMAC key, in
+#                              place of --acme-eab-hmac-key, so the key is
+#                              on no command line. Optional
+#
+#  Limit options:
+#   --slapd-idle-timeout <seconds>
+#                              slapd closes a connection that has sent
+#                              nothing for this many seconds
+#                              (SLAPD_IDLE_TIMEOUT). 0 turns it off. Default
+#                              30. Optional
+#   --slapd-write-timeout <seconds>
+#                              slapd closes a connection whose client has
+#                              not read the answer for this many seconds
+#                              (SLAPD_WRITE_TIMEOUT). 0 turns it off.
+#                              Default 30. Optional
+#   --connection-limit <number>
+#                              how many new connections a second reach 636,
+#                              the rest are dropped (CONNECTION_LIMIT). 1 or
+#                              more. Default 100. Optional
+#
+#  Mail options:
+#   --smtp-host <host[:port]>  the mail relay of the organization
+#                              (SMTP_HOST), as host or host:port, such as
+#                              smtp.example.no:587. The port is 25 when it
+#                              is left out. Nothing reads SMTP_HOST yet.
+#                              Optional
+#
+#  Code options:
+#   --repo <url>               https URL of the FEIDE repository the
+#                              installed host clones into /opt/feide,
+#                              filling @REPO@. Without it the host clones
+#                              https://github.com/georgemarselis-nvi/feide.
+#                              Optional
+#   --branch <name>            branch of that repository the installed host
+#                              clones, filling @BRANCH@. Without it the host
+#                              clones the default branch. Optional
+#
+#  Testing options:
+#   --debug                    the host gets
 #                              DISABLE_SIKT_ADDRESS_CHECKING='true' (any
 #                              address may query the proxy) and a throwaway
 #                              self-signed AD CA certificate at
 #                              /etc/pki/tls/certs/ad-ca.crt, so the
 #                              container starts; its TLS to AD then fails
 #                              until the real CA replaces it. Without
-#                              --debug the value is 'false' and
-#                              feide-start waits for the real CA
-#   The values above, and --join-domain as DOMAIN, are written to
-#   /etc/feide/env by scripts/prefill_env.sh in %post, except the three
-#   --acme values, which go into /etc/feide/acme (root only): the
+#                              --debug the value is 'false' and feide-start
+#                              waits for the real CA. Optional
+#
+#   The values of the Organization, FEIDE, Limit, Mail and Testing
+#   options, of --allow-weak-dc-key and of --join-domain (as DOMAIN) are
+#   written to /etc/feide/env by scripts/prefill_env.sh in %post. The
+#   three --acme values go into /etc/feide/acme (root only): the
 #   container reads /etc/feide/env and has no use for them
-#   --add-rc4                  optional; lets Kerberos use RC4, for a join
-#                              user that has no AES keys in Active
-#                              Directory (the password check then fails
-#                              with "KDC has no support for encryption
-#                              type"). The installer gets the crypto policy
-#                              DEFAULT:AD-SUPPORT-LEGACY, and --add-rc4 is
-#                              written on the %addon org_nvi_ad_join line,
-#                              so the installed system gets that policy for
-#                              the join only. The lasting fix is on the AD
-#                              side: AES for the join user and a new
-#                              password
-#   -h, --help                 print the options and exit
+#
 # A long option takes its value after a space or after "=".
 #
 # Usage:
@@ -283,47 +302,68 @@ BUILD_ISO_ACME_EAB_KID=""
 BUILD_ISO_ACME_EAB_HMAC_KEY=""
 
 build_iso_usage() {
-    echo "usage: $0 -r <release> -k <kickstart> [options]" >&2
-    echo "  -r, --release <release>    AlmaLinux release to build from, such as 9.8" >&2
-    echo "  -k, --kickstart <file>     kickstart or template to put on the ISO (needs the %addon org_nvi_ad_join section)" >&2
-    echo "  -c, --cmdline <arguments>  optional; more kernel arguments, added after \"$BUILD_ISO_CMDLINE\"" >&2
-    echo "  --join-domain <domain>     optional; fills in the AD domain on the %addon line" >&2
-    echo "  --join-user <user>         optional; fills in the AD join user on the %addon line" >&2
-    echo "  --join-password <password> optional; fills in the join password (plain text in the ISO)" >&2
-    echo "  --hostname <name>          template only; full host name" >&2
-    echo "  --ip <address>             template only; IPv4 address of the host" >&2
-    echo "  --netmask <mask>           template only; IPv4 netmask" >&2
-    echo "  --gateway <address>        template only; IPv4 gateway" >&2
-    echo "  --nameserver <addresses>   template only; IPv4 DNS servers, separated by commas" >&2
-    echo "  --sshkey <file>            template only; public key file for alma, may be given more than once" >&2
-    echo "  --ntp-server <host>        template only, optional; NTP server, may be given more than once" >&2
-    echo "  --repo <url>               template only, optional; https URL of the repository cloned into /opt/feide (default $BUILD_ISO_REPO_DEFAULT)" >&2
-    echo "  --branch <name>            template only, optional; branch of the repository cloned into /opt/feide (default: the default branch)" >&2
-    echo "  --organization <number>    template only, optional; organisation number, nine digits" >&2
-    echo "  --org-name <name>          template only, optional; legal name of the organisation" >&2
-    echo "  --ad-ou-dn <dn>            template only, optional; the OU whose name is the acronym" >&2
-    echo "  --org-mail <addresses>     template only; FEIDE contact addresses, comma separated" >&2
-    echo "  --account-pattern <list>   template only; which account names are people, a comma separated list of regular expressions such as ab[0-9]{4},13jane" >&2
-    echo "  --affiliation <list>       template only, optional; default \"member employee\"" >&2
-    echo "  --sikt-account <account>   template only, optional; default feide" >&2
-    echo "  --public-name <name>       template only, optional; public name of the proxy (default feide.<domain>)" >&2
-    echo "  --smtp-host <host[:port]>  template only, optional; mail relay of the organisation, as host or host:port" >&2
-    echo "  --slapd-idle-timeout <seconds>  template only, optional; slapd closes a connection that has sent nothing for this many seconds, 0 turns it off (default 30)" >&2
-    echo "  --connection-limit <number>  template only, optional; how many new connections a second reach 636, the rest are dropped, 1 or more (default 100)" >&2
-    echo "  --slapd-write-timeout <seconds>  template only, optional; slapd closes a connection whose client has not read the answer for this many seconds, 0 turns it off (default 30)" >&2
-    echo "  --acme-server <url>        template only, optional; ACME directory URL, with the two --acme-eab options" >&2
-    echo "  --acme-eab-kid <id>        template only, optional; External Account Binding key ID" >&2
-    echo "  --acme-eab-hmac-key <key>  template only, optional; External Account Binding HMAC key (plain text in the ISO)" >&2
-    echo "  --acme-eab-hmac-key-file <file>  template only, optional; file holding the HMAC key, in place of --acme-eab-hmac-key" >&2
-    echo "  --two-factor <on|off>      template only, optional; off: Disable FEIDE second factor authentication (default on)" >&2
-    echo "  --allow-weak-dc-key        template only, optional; AD_ALLOW_WEAK_KEY='true', a domain controller key under 2048 bits is accepted" >&2
-    echo "  --debug                    template only, optional; DISABLE_SIKT_ADDRESS_CHECKING='true' and a throwaway AD CA" >&2
-    echo "  --add-rc4                  optional; lets Kerberos use RC4 for a join user with no AES keys in AD" >&2
-    echo "  -h, --help                 print this and exit" >&2
+    echo "usage: $0 --release <release> --kickstart <file> --hostname <name> --ip <address> --netmask <mask> --gateway <address> --nameserver <addresses> --sshkey <file> --account-pattern <list> [more options]" >&2
+    echo "" >&2
+    echo "ISO options:" >&2
+    echo "  --release <release>              AlmaLinux release to build from. Picks latest, base is 9.8" >&2
+    echo "  --kickstart <file>               Kickstart template to put in the ISO" >&2
+    echo "  --cmdline <arguments>            Pass any extra kernel arguments you need. Added after \"$BUILD_ISO_CMDLINE\"" >&2
+    echo "  --help                           Print this help and exit" >&2
+    echo "" >&2
+    echo "Host options:" >&2
+    echo "  --hostname <name>                Fully qualified domain name of host" >&2
+    echo "  --ip <address>                   IPv4 address of the host" >&2
+    echo "  --netmask <mask>                 IPv4 netmask" >&2
+    echo "  --gateway <address>              IPv4 gateway" >&2
+    echo "  --nameserver <addresses>         Comma-separated list of DNS servers. Accepts only IPv4 entries, for now" >&2
+    echo "  --ntp-server <host>              NTP servers, as host names or IPv4 addresses. Comma-separated list, can be mixed. If not set, the public NTP pool is used" >&2
+    echo "  --sshkey <file>                  Public key file used with the 'alma' maintenance account. May be passed more than once, e.g. --sshkey key1.pub --sshkey key2.pub" >&2
+    echo "" >&2
+    echo "Active Directory options:" >&2
+    echo "  --join-domain <domain>           Set the AD domain. If not set, installer stops and asks for domain to join" >&2
+    echo "  --join-user <user>               Set the AD join user. If not set, installer stops and asks for the join user to use" >&2
+    echo "  --join-password <password>       Set the join password. Password is stored in plain text in ISO. If not set, installer stops and asks for the join user password" >&2
+    echo "  --add-rc4                        Allow use of RC4 keys with domain join user, when the account has no AES keys in AD" >&2
+    echo "  --allow-weak-dc-key              Allow use of a domain controller with a key under 2048 bits" >&2
+    echo "" >&2
+    echo "Organization options:" >&2
+    echo "  --organization <number>          Organization number. Must have nine digits, as issued by Brønnøysundregistrene" >&2
+    echo "  --org-name <name>                Legal name of the organization. Must match what was registered with Brønnøysundregistrene" >&2
+    echo "  --ad-ou-dn <dn>                  DN of the OU of the organization, in Active Directory. If not set, the host looks it up in AD at first boot" >&2
+    echo "  --org-mail <addresses>           Comma-separated list of emails Sikt can contact the organization about FEIDE. Defaults to feide@<domain>. Example: feide@example.no,it@example.no" >&2
+    echo "  --account-pattern <list>         Comma-separated list of accounts which feide-in-a-box will allow FEIDE to look up. Used to block accounts which should not be presented to FEIDE, such as meeting rooms and printers stored in AD. Accounts can be regular expressions, e.g. 'ab[0-9]{4},13jane'" >&2
+    echo "  --affiliation <list>             Roles of each person at organization, as dictated by the norEdu schema attribute 'eduPersonAffiliation'. Values are space separated. Required by FEIDE but AD does not store it. Set once for all employees. Read more in docs/reference.md" >&2
+    echo "" >&2
+    echo "FEIDE options:" >&2
+    echo "  --sikt-account <account>         The account Sikt uses to scan for FEIDE changes. Defaults to 'feide'" >&2
+    echo "  --public-name <name>             Fully qualified domain name of the proxy, registered with FEIDE. Defaults to 'feide.<domain>'. Used when internal DNS differs from external DNS" >&2
+    echo "  --two-factor <on|off>            Enable or disable two factor authentication with FEIDE. Defaults to 'on'" >&2
+    echo "" >&2
+    echo "Certificate automation options:" >&2
+    echo "   Option --acme-server requires --acme-eab-kid and either --acme-eab-hmac-key or --acme-eab-hmac-key-file. If not all three are set, the host creates a self-signed test certificate" >&2
+    echo "" >&2
+    echo "  --acme-server <url>              HTTPS URL of the ACME service of your certificate authority" >&2
+    echo "  --acme-eab-kid <id>              External Account Binding key ID, given to you by your certificate authority" >&2
+    echo "  --acme-eab-hmac-key <key>        External Account Binding HMAC key, given to you by your certificate authority. Saved as plain text in the ISO" >&2
+    echo "  --acme-eab-hmac-key-file <file>  File holding the External Account Binding HMAC key. Use it in place of --acme-eab-hmac-key, to keep the key off the command line" >&2
+    echo "" >&2
+    echo "Limit options:" >&2
+    echo "  --slapd-idle-timeout <seconds>   Seconds to configure slapd to close an idle connection. Defaults to 30, 0 to disable" >&2
+    echo "  --slapd-write-timeout <seconds>  Seconds to configure slapd to close a client connection with no ACK answer. Defaults to 30, 0 to disable" >&2
+    echo "  --connection-limit <number>      Limit the number of connections per second to reach LDAPS. Excess connections are dropped. Defaults to 100, no way to disable this" >&2
+    echo "" >&2
+    echo "Mail options:" >&2
+    echo "  --smtp-host <host[:port]>        Mail relay of the organization. Optional, if you do not plan to use warnings" >&2
+    echo "" >&2
+    echo "Code options:" >&2
+    echo "  --repo <url>                     HTTPS URL of the repository cloned into /opt/feide, other than the default" >&2
+    echo "  --branch <name>                  Branch of repo to use, when experimenting with new features" >&2
+    echo "" >&2
+    echo "Testing options:" >&2
+    echo "  --debug                          For test hosts only. The proxy answers requests from any address, not only from Sikt. Furthermore, the host starts with a throwaway certificate in place of the AD CA. DO NOT ENABLE IN PRODUCTION" >&2
     echo "" >&2
     printf 'Example:\n\t%s --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub\n' "$0" >&2
     echo "" >&2
-    [[ "$(/usr/bin/id -u)" -eq 0 ]] || printf 'needs root to run\n\n' >&2
 }
 
 build_iso_log() {
@@ -402,7 +442,7 @@ build_iso_check_tools() {
 
 build_iso_require_root() {
     if [[ "$(/usr/bin/id -u)" -ne 0 ]]; then
-        build_iso_log "needs root to run"
+        build_iso_log "needs root privileges to run."
         return 1
     fi
     if [[ "$(/usr/bin/uname -m)" != "x86_64" ]]; then
@@ -1060,16 +1100,16 @@ build_iso_main() {
     keyfiles=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            -r|--release|-k|--kickstart|-c|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--branch|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--slapd-idle-timeout|--slapd-write-timeout|--connection-limit|--two-factor|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
+            --release|--kickstart|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--branch|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--slapd-idle-timeout|--slapd-write-timeout|--connection-limit|--two-factor|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file)
                 if [[ $# -lt 2 ]]; then
                     build_iso_log "$1 needs a value"
                     build_iso_usage
                     exit 2
                 fi
                 case "$1" in
-                    -r|--release) release="$2" ;;
-                    -k|--kickstart) kickstart="$2" ;;
-                    -c|--cmdline) cmdline="$2" ;;
+                    --release) release="$2" ;;
+                    --kickstart) kickstart="$2" ;;
+                    --cmdline) cmdline="$2" ;;
                     --join-domain) join_domain="$2" ;;
                     --join-user) join_user="$2" ;;
                     --join-password) join_password="$2" ;;
@@ -1113,7 +1153,7 @@ build_iso_main() {
             --debug) BUILD_ISO_DEBUG="yes"; shift ;;
             --allow-weak-dc-key) BUILD_ISO_WEAK_KEY="yes"; shift ;;
             --add-rc4) BUILD_ISO_ADD_RC4="yes"; shift ;;
-            -h|--help) build_iso_usage; exit 0 ;;
+            --help) build_iso_usage; exit 0 ;;
             *) build_iso_log "unknown option $1"; build_iso_usage; exit 2 ;;
         esac
     done
