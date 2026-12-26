@@ -761,13 +761,12 @@ def feide_registration_iso(values: Dict[str, str]) -> str:
 def feide_registration_build_command(values: Dict[str, str]) -> str:
     """Takes the form values, with sshkey_file set and acme_eab_hmac_file
     when the certificate fields are filled in; returns the build_iso.sh
-    command on one line."""
+    command on one line. The netmask goes in as the prefix of --ip."""
     args = ["sudo", "scripts/build_iso.sh",
             "--release", values["release"],
             "--kickstart", "config/feide.ks.template",
             "--hostname", values["hostname"],
-            "--ip", values["ip"],
-            "--netmask", values["netmask"],
+            "--ip", "%s/%d" % (values["ip"], ipaddress.IPv4Network("0.0.0.0/%s" % values["netmask"]).prefixlen),
             "--gateway", values["gateway"],
             "--nameserver", values["nameservers"],
             "--sshkey", values["sshkey_file"]]
