@@ -300,6 +300,7 @@ BUILD_ISO_WEAK_KEY=""
 BUILD_ISO_ACME_SERVER=""
 BUILD_ISO_ACME_EAB_KID=""
 BUILD_ISO_ACME_EAB_HMAC_KEY=""
+BUILD_ISO_HMAC_GIVEN=""
 
 build_iso_usage() {
     echo "usage: $0 --release <release> --kickstart <file> --hostname <name> --ip <address> --netmask <mask> --gateway <address> --nameserver <addresses> --sshkey <file> [more options]" >&2
@@ -1071,6 +1072,17 @@ build_iso() {
     build_iso_log "written: $out"
 }
 
+# Takes the way the HMAC key is given, key or file. Returns 1 when the
+# other way was used already: the two options exclude each other, since
+# the last one would win without a word.
+build_iso_hmac_once() {
+    if [[ -n "$BUILD_ISO_HMAC_GIVEN" && "$BUILD_ISO_HMAC_GIVEN" != "$1" ]]; then
+        build_iso_log "--acme-eab-hmac-key and --acme-eab-hmac-key-file cannot be used together"
+        return 1
+    fi
+    BUILD_ISO_HMAC_GIVEN="$1"
+}
+
 # Takes a file. Sets BUILD_ISO_ACME_EAB_HMAC_KEY to its first line;
 # returns 1 when the file cannot be read or the line is empty.
 build_iso_read_hmac() {
@@ -1127,8 +1139,8 @@ build_iso_main() {
                     --organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--slapd-idle-timeout|--slapd-write-timeout|--connection-limit|--two-factor) BUILD_ISO_PREFILL+=("$1" "$2") ;;
                     --acme-server) BUILD_ISO_ACME_SERVER="$2" ;;
                     --acme-eab-kid) BUILD_ISO_ACME_EAB_KID="$2" ;;
-                    --acme-eab-hmac-key) BUILD_ISO_ACME_EAB_HMAC_KEY="$2" ;;
-                    --acme-eab-hmac-key-file) build_iso_read_hmac "$2" || exit 1 ;;
+                    --acme-eab-hmac-key) build_iso_hmac_once key || exit 1; BUILD_ISO_ACME_EAB_HMAC_KEY="$2" ;;
+                    --acme-eab-hmac-key-file) build_iso_hmac_once file || exit 1; build_iso_read_hmac "$2" || exit 1 ;;
                 esac
                 shift 2
                 ;;
@@ -1150,8 +1162,8 @@ build_iso_main() {
             --organization=*|--org-name=*|--ad-ou-dn=*|--org-mail=*|--account-pattern=*|--affiliation=*|--sikt-account=*|--public-name=*|--smtp-host=*|--slapd-idle-timeout=*|--slapd-write-timeout=*|--connection-limit=*|--two-factor=*) BUILD_ISO_PREFILL+=("${1%%=*}" "${1#*=}"); shift ;;
             --acme-server=*) BUILD_ISO_ACME_SERVER="${1#*=}"; shift ;;
             --acme-eab-kid=*) BUILD_ISO_ACME_EAB_KID="${1#*=}"; shift ;;
-            --acme-eab-hmac-key=*) BUILD_ISO_ACME_EAB_HMAC_KEY="${1#*=}"; shift ;;
-            --acme-eab-hmac-key-file=*) build_iso_read_hmac "${1#*=}" || exit 1; shift ;;
+            --acme-eab-hmac-key=*) build_iso_hmac_once key || exit 1; BUILD_ISO_ACME_EAB_HMAC_KEY="${1#*=}"; shift ;;
+            --acme-eab-hmac-key-file=*) build_iso_hmac_once file || exit 1; build_iso_read_hmac "${1#*=}" || exit 1; shift ;;
             --debug) BUILD_ISO_DEBUG="yes"; shift ;;
             --allow-weak-dc-key) BUILD_ISO_WEAK_KEY="yes"; shift ;;
             --add-rc4) BUILD_ISO_ADD_RC4="yes"; shift ;;
