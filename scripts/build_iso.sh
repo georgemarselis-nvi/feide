@@ -305,25 +305,25 @@ build_iso_usage() {
     echo "usage: $0 --release <release> --kickstart <file> --hostname <name> --ip <address> --netmask <mask> --gateway <address> --nameserver <addresses> --sshkey <file> [more options]" >&2
     echo "" >&2
     echo "ISO options:" >&2
-    echo "  --release <release>              AlmaLinux release to build from. Picks latest, base is 9.8" >&2
-    echo "  --kickstart <file>               Kickstart template to put in the ISO" >&2
+    echo "  --release <release>              AlmaLinux release to build from. Picks latest, base is 9.8. Required" >&2
+    echo "  --kickstart <file>               Kickstart template to put in the ISO. Required" >&2
     echo "  --cmdline <arguments>            Pass any extra kernel arguments you need. Added after \"$BUILD_ISO_CMDLINE\"" >&2
     echo "  --help                           Print this help and exit" >&2
     echo "" >&2
     echo "Host options:" >&2
-    echo "  --hostname <name>                Fully qualified domain name of host" >&2
-    echo "  --ip <address>                   IPv4 address of the host" >&2
-    echo "  --netmask <mask>                 IPv4 netmask" >&2
-    echo "  --gateway <address>              IPv4 gateway" >&2
-    echo "  --nameserver <addresses>         Comma-separated list of DNS servers. Accepts only IPv4 entries, for now" >&2
+    echo "  --hostname <name>                Fully qualified domain name of host. Required" >&2
+    echo "  --ip <address>                   IPv4 address of the host. Required" >&2
+    echo "  --netmask <mask>                 IPv4 netmask. Required" >&2
+    echo "  --gateway <address>              IPv4 gateway. Required" >&2
+    echo "  --nameserver <addresses>         Comma-separated list of DNS servers. Accepts only IPv4 entries, for now. Required" >&2
     echo "  --ntp-server <host>              NTP servers, as host names or IPv4 addresses. Comma-separated list, can be mixed. If not set, the public NTP pool is used" >&2
-    echo "  --sshkey <file>                  Public key file used with the 'alma' maintenance account. May be passed more than once, e.g. --sshkey key1.pub --sshkey key2.pub" >&2
+    echo "  --sshkey <file>                  Public key file used with the 'alma' maintenance account. Required. Can be passed more than once, e.g. --sshkey key1.pub --sshkey key2.pub" >&2
     echo "" >&2
     echo "Active Directory options:" >&2
     echo "  --join-domain <domain>           Set the AD domain. If not set, installer stops and asks for domain to join" >&2
     echo "  --join-user <user>               Set the AD join user. If not set, installer stops and asks for the join user to use" >&2
     echo "  --join-password <password>       Set the join password. Password is stored in plain text in ISO. If not set, installer stops and asks for the join user password" >&2
-    echo "  --add-rc4                        Allow use of RC4 keys with domain join user, when the account has no AES keys in AD" >&2
+    echo "  --add-rc4                        Allow use of RC4 keys with domain join user, if the account has no AES keys in AD" >&2
     echo "  --allow-weak-dc-key              Allow use of a domain controller with a key under 2048 bits" >&2
     echo "" >&2
     echo "Organization options:" >&2
@@ -336,11 +336,11 @@ build_iso_usage() {
     echo "" >&2
     echo "FEIDE options:" >&2
     echo "  --sikt-account <account>         The account Sikt uses to scan for FEIDE changes. Defaults to 'feide'" >&2
-    echo "  --public-name <name>             Fully qualified domain name of the proxy, registered with FEIDE. Defaults to 'feide.<domain>'. Used when internal DNS differs from external DNS" >&2
+    echo "  --public-name <name>             Fully qualified domain name of the proxy, registered with FEIDE. Defaults to 'feide.<domain>'. Used when internal DNS entry value differs from the external DNS one" >&2
     echo "  --two-factor <on|off>            Enable or disable two factor authentication with FEIDE. Defaults to 'on'" >&2
     echo "" >&2
     echo "Certificate automation options:" >&2
-    echo "   Option --acme-server requires --acme-eab-kid and either --acme-eab-hmac-key or --acme-eab-hmac-key-file. If not all three are set, the host creates a self-signed test certificate" >&2
+    echo "   Option --acme-server requires --acme-eab-kid and either --acme-eab-hmac-key or --acme-eab-hmac-key-file. If not all three options are set, the host creates a self-signed test certificate" >&2
     echo "" >&2
     echo "  --acme-server <url>              HTTPS URL of the ACME service of your certificate authority" >&2
     echo "  --acme-eab-kid <id>              External Account Binding key ID, given to you by your certificate authority" >&2
@@ -356,6 +356,8 @@ build_iso_usage() {
     echo "  --smtp-host <host[:port]>        Mail relay of the organization. Optional, if you do not plan to use warnings" >&2
     echo "" >&2
     echo "Code options:" >&2
+    echo "   WARNING: if any of these options are set, then debug will turn on" >&2
+    echo "" >&2
     echo "  --repo <url>                     HTTPS URL of the repository cloned into /opt/feide, other than the default" >&2
     echo "  --branch <name>                  Branch of repo to use, when experimenting with new features" >&2
     echo "" >&2
@@ -1161,6 +1163,12 @@ build_iso_main() {
     # The join domain is the AD domain, and DOMAIN of the env file with it.
     if [[ -n "$join_domain" ]] && build_iso_is_template "$kickstart"; then
         BUILD_ISO_PREFILL+=(--domain "$(echo "$join_domain" | /usr/bin/tr 'A-Z' 'a-z')")
+    fi
+    # Code from another repository or branch is code under test, so --repo
+    # and --branch turn debug on.
+    if [[ -z "$BUILD_ISO_DEBUG" && -n "$repo$BUILD_ISO_BRANCH" ]]; then
+        build_iso_log "WARNING: --repo or --branch is set, turning --debug on"
+        BUILD_ISO_DEBUG="yes"
     fi
     if [[ -n "$BUILD_ISO_DEBUG" ]]; then
         build_iso_log "WARNING: --debug: the host answers FEIDE requests from any address and trusts a throwaway AD CA; never use this ISO in production"
