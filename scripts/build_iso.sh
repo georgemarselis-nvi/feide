@@ -143,6 +143,12 @@
 #   --org-mail <addresses>     FEIDE contact addresses (ORG_MAIL), comma
 #                              separated. Without it orchestrator.sh stops
 #                              at boot
+#   --contact-email <contact>  the person who registers the organization
+#                              with FEIDE, as "Full Name <address@org>";
+#                              give it more than once for more people. The
+#                              value is checked and then dropped: it goes
+#                              nowhere today and is kept for a future Sikt
+#                              API. Optional
 #   --account-pattern <list>   which account names are people
 #                              (FEIDE_PEOPLE_ACCOUNT_PATTERN), a comma
 #                              separated list of regular expressions such as
@@ -341,6 +347,7 @@ build_iso_usage() {
     echo "  --org-name <name>                Legal name of the organization. Must match what was registered with Brønnøysundregistrene" >&2
     echo "  --ad-ou-dn <dn>                  DN of the OU of the organization, in Active Directory. If not set, the host looks it up in AD at first boot" >&2
     echo "  --org-mail <addresses>           Comma-separated list of emails Sikt can contact the organization about FEIDE. Defaults to feide@<domain>. Example: feide@example.no,it@example.no" >&2
+    echo "  --contact-email <contact>        Person who registers the organization with FEIDE, as \"Full Name <address@org>\". Can be passed more than once, e.g. --contact-email \"Kari Nordmann <kari@example.no>\" --contact-email \"Thor Nordmann <thor@example.no>\"" >&2
     echo "  --account-pattern <list>         Comma-separated list of accounts which feide-in-a-box will allow FEIDE to look up. Used to block accounts which should not be presented to FEIDE, such as meeting rooms and printers stored in AD. Accounts can be regular expressions, e.g. 'ab[0-9]{4},13jane'. Defaults to '.*'" >&2
     echo "  --ignore-account-file <file>     File of rules for accounts to hide from FEIDE, even if --account-pattern allows for it. See docs for details" >&2
     echo "  --affiliation <list>             Roles of each person at organization, as dictated by the norEdu schema attribute 'eduPersonAffiliation'. Values are space separated. Required by FEIDE but AD does not store it. Set once for all employees. Read more in docs/reference.md" >&2
@@ -1108,6 +1115,16 @@ build_iso_read_hmac() {
     fi
 }
 
+# Takes a value of --contact-email. Returns 1 when it is not a full name
+# followed by one address in angle brackets. The value is not used yet.
+build_iso_check_contact() {
+    contact_re='^[^<>@[:space:]][^<>@]* <[^<>@[:space:]]+@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+>$'
+    if [[ ! "$1" =~ $contact_re ]]; then
+        build_iso_log "--contact-email must be \"Full Name <address@org>\", got '$1'"
+        return 1
+    fi
+}
+
 # Takes a file of ignore rules. Sets BUILD_ISO_IGNORE_FILE to its content
 # in base64; returns 1 when the file cannot be read, when a line is not
 # blank, a comment or attribute:pattern, or when it holds no rule. The
@@ -1153,7 +1170,7 @@ build_iso_main() {
     keyfiles=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --release|--kickstart|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--branch|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--slapd-idle-timeout|--slapd-write-timeout|--connection-limit|--two-factor|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file|--ignore-account-file)
+            --release|--kickstart|--cmdline|--join-domain|--join-user|--join-password|--hostname|--ip|--netmask|--gateway|--nameserver|--ntp-server|--repo|--branch|--sshkey|--organization|--org-name|--ad-ou-dn|--org-mail|--account-pattern|--affiliation|--sikt-account|--public-name|--smtp-host|--slapd-idle-timeout|--slapd-write-timeout|--connection-limit|--two-factor|--acme-server|--acme-eab-kid|--acme-eab-hmac-key|--acme-eab-hmac-key-file|--ignore-account-file|--contact-email)
                 if [[ $# -lt 2 ]]; then
                     build_iso_log "$1 needs a value"
                     build_iso_usage
@@ -1181,6 +1198,7 @@ build_iso_main() {
                     --acme-eab-hmac-key) build_iso_hmac_once key || exit 1; BUILD_ISO_ACME_EAB_HMAC_KEY="$2" ;;
                     --acme-eab-hmac-key-file) build_iso_hmac_once file || exit 1; build_iso_read_hmac "$2" || exit 1 ;;
                     --ignore-account-file) build_iso_read_ignore "$2" || exit 1 ;;
+                    --contact-email) build_iso_check_contact "$2" || exit 1 ;;
                 esac
                 shift 2
                 ;;
@@ -1205,6 +1223,7 @@ build_iso_main() {
             --acme-eab-hmac-key=*) build_iso_hmac_once key || exit 1; BUILD_ISO_ACME_EAB_HMAC_KEY="${1#*=}"; shift ;;
             --acme-eab-hmac-key-file=*) build_iso_hmac_once file || exit 1; build_iso_read_hmac "${1#*=}" || exit 1; shift ;;
             --ignore-account-file=*) build_iso_read_ignore "${1#*=}" || exit 1; shift ;;
+            --contact-email=*) build_iso_check_contact "${1#*=}" || exit 1; shift ;;
             --debug) BUILD_ISO_DEBUG="yes"; shift ;;
             --allow-weak-dc-key) BUILD_ISO_WEAK_KEY="yes"; shift ;;
             --add-rc4) BUILD_ISO_ADD_RC4="yes"; shift ;;
