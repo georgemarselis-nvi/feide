@@ -130,6 +130,7 @@ def register_org_with_sikt_cache() -> None:
 
 register_org_with_sikt_cache()
 
+import feide_checks  # noqa: E402
 import feide_registration  # noqa: E402
 from feide_registration import Field  # noqa: E402
 
@@ -215,7 +216,7 @@ def register_org_with_sikt_start(value: str) -> str:
     path that is typed halfway. Returns the current directory when the
     field holds no absolute path."""
     value = os.path.expanduser(value.strip())
-    if not value.startswith("/") or feide_registration.feide_registration_key_type(value) is not None:
+    if not value.startswith("/") or feide_checks.feide_checks_key_type(value) is not None:
         return os.getcwd()
     while value != "/" and not os.path.isdir(value):
         value = os.path.dirname(value) or "/"
@@ -552,8 +553,10 @@ def register_org_with_sikt_visible(text: str) -> int:
 def register_org_with_sikt_wrap_line(line: str, width: int = REGISTER_ORG_WITH_SIKT_WIDTH) -> List[str]:
     """Takes one line of output; returns it broken into lines no wider
     than width. A continuation line starts under the text: after the
-    indent, after a "1." or "-" marker or after the padding of a
-    "Label:  value" line (two spaces or more after the colon). A word longer than a line is cut."""
+    indent or after a "1." or "-" marker. A word longer than a line is
+    cut. A "Label:  value" line of the summary (two spaces or more after
+    the colon) is returned whole, so a long path or URL stays in one
+    piece."""
     if register_org_with_sikt_visible(line) <= width:
         return [line]
     lead = len(line) - len(line.lstrip(" "))
@@ -561,9 +564,8 @@ def register_org_with_sikt_wrap_line(line: str, width: int = REGISTER_ORG_WITH_S
     plain = REGISTER_ORG_WITH_SIKT_ANSI.sub("", rest)
     label = re.match(r"([^\s:-][^:]*:)( {2,})(?=\S)", rest) if lead else None
     if label is not None:
-        prefix = " " * lead + label.group(0)
-        text = rest[label.end():]
-    elif re.match(r"(\d+\.|-) ", plain):
+        return [line]
+    if re.match(r"(\d+\.|-) ", plain):
         marker, text = rest.split(" ", 1)
         prefix = " " * lead + marker + " "
     else:
