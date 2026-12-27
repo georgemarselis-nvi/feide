@@ -203,9 +203,7 @@ After you set up your host and clone the repo, make sure you are joined to AD,
 because we need the Kerberos ticket. Then, run `scripts/prefill_env.sh` to write
 your values into `/etc/feide/env`.
 
-The form will still ask you for the IPv4 address, netmask, gateway, DNS servers,
-the SSH public key and the AD join user. You can ignore these fields as they are
-ignored with `container`
+The fields the form does not need with `container` are grayed out.
 
 ## After the installation
 

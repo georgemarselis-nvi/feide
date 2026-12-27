@@ -99,6 +99,11 @@ FEIDE_REGISTRATION_ISO_DIR = "/var/lib/libvirt/iso"
 # that writes /etc/feide/env.
 FEIDE_REGISTRATION_BOOT_FROM = feide_checks.FEIDE_CHECKS_BOOT_FROM
 FEIDE_REGISTRATION_DEFAULT_BOOT_FROM = "KVM/QEMU"
+# The keys of the fields nothing reads when "Boot from" is container:
+# the values of the ISO, of the network of the host, of the join and of
+# the certificate automation. A front end greys them out.
+FEIDE_REGISTRATION_CONTAINER_UNUSED = ("acme_server", "acme_eab_kid", "acme_eab_hmac", "netmask", "gateway", "nameservers", "ntp", "sshkey", "join_user", "add_rc4", "release", "repo", "branch")
+FEIDE_REGISTRATION_UNUSED_HELP = "Not used when \"Boot from\" is container"
 FEIDE_REGISTRATION_EXAMPLE_PUBLIC = feide_checks.FEIDE_CHECKS_EXAMPLE_PUBLIC
 FEIDE_REGISTRATION_EXAMPLE_PREFIX = feide_checks.FEIDE_CHECKS_EXAMPLE_PREFIX
 
@@ -299,11 +304,24 @@ def feide_registration_branch_exists(repo: str, branch: str) -> Optional[bool]:
     return None
 
 
+def feide_registration_unused(fields: List["Field"]) -> Tuple[str, ...]:
+    """Takes the fields; returns the keys of the fields nothing reads
+    with the current value of "Boot from". Empty unless that value is
+    container."""
+    for field in fields:
+        if field.key == "boot_from" and field.value == "container":
+            return FEIDE_REGISTRATION_CONTAINER_UNUSED
+    return ()
+
+
 def feide_registration_branch_key(fields: List["Field"]) -> Optional[Tuple[str, str]]:
     """Takes the fields; returns the (repository, branch) pair to look
     up. Returns None when there is nothing to look up: an empty branch, a
-    repository or a branch that fails its own check, or both still at
-    their defaults, a pair that is known to exist."""
+    repository or a branch that fails its own check, both still at
+    their defaults, a pair that is known to exist, or a "Boot from" value
+    that does not use the two fields."""
+    if "branch" in feide_registration_unused(fields):
+        return None
     by_key = {field.key: field.value.strip() for field in fields}
     repo = by_key.get("repo", "")
     branch = by_key.get("branch", "")
@@ -422,9 +440,11 @@ def feide_registration_errors(fields: List[Field]) -> Dict[str, Optional[str]]:
     The value is None for a good one. On top of the check of each field:
     the three certificate fields go together, so with one filled in, an
     empty one is an error. A branch that its repository does not have is
-    an error, once feide_registration_lookup_branch has asked."""
-    errors = {field.key: feide_registration_error(field) for field in fields}
-    acme = [field for field in fields if field.key in FEIDE_REGISTRATION_ACME_KEYS]
+    an error, once feide_registration_lookup_branch has asked. A field
+    of feide_registration_unused has no error, whatever it holds."""
+    unused = feide_registration_unused(fields)
+    errors = {field.key: None if field.key in unused else feide_registration_error(field) for field in fields}
+    acme = [field for field in fields if field.key in FEIDE_REGISTRATION_ACME_KEYS and field.key not in unused]
     if any(field.value.strip() for field in acme):
         for field in acme:
             if not field.value.strip():
@@ -747,7 +767,10 @@ def feide_registration_base_dn(domain: str) -> str:
 
 def feide_registration_summary(fields: List[Field]) -> str:
     """Takes the fields; returns one line per field with its label and
-    value. A secret value is never in it."""
+    value. A secret value is never in it, and neither is a field of
+    feide_registration_unused."""
+    unused = feide_registration_unused(fields)
+    fields = [field for field in fields if field.key not in unused]
     width = max(len(field.label) for field in fields) + 1
     lines = []
     for field in fields:

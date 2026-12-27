@@ -324,20 +324,23 @@ class Form:
             self.top = self.current - self.rows + 1
         self.value_width = max(10, min(60, width - self.label_width - 5))
         errors = feide_registration.feide_registration_errors(self.fields)
+        # The fields the current "Boot from" value does not use: greyed
+        # out, with no marker and no state.
+        unused = feide_registration.feide_registration_unused(self.fields)
         for index in range(self.top, min(len(self.fields), self.top + self.rows)):
             field = self.fields[index]
             y = self.field_y(index)
-            marker = "*" if field.required else " "
+            marker = "*" if field.required and field.key not in unused else " "
             self.screen.addnstr(y, 1, marker, 1, curses.color_pair(3) | curses.A_BOLD)
             self.screen.addnstr(y, 3, field.label, self.label_width - 3)
             error = errors[field.key]
             attribute = curses.color_pair(2) if index == self.current else curses.A_UNDERLINE
             # A default nobody changed is greyed out.
-            if field.default and field.value == field.default:
+            if field.key in unused or (field.default and field.value == field.default):
                 attribute |= curses.A_DIM
             self.screen.addnstr(y, self.label_width, self.shown_value(index).ljust(self.value_width), self.value_width, attribute)
             # ok only for a value that passed its check.
-            state = " !" if error else " ok" if feide_registration.feide_registration_validated(field) else ""
+            state = "" if field.key in unused else " !" if error else " ok" if feide_registration.feide_registration_validated(field) else ""
             self.screen.addnstr(y, self.label_width + self.value_width, state, max(0, width - self.label_width - self.value_width - 1), curses.color_pair(3 if error else 4))
         field = self.fields[self.current]
         error = errors[field.key]
@@ -347,14 +350,16 @@ class Form:
         help_text = error if show_error else feide_registration.feide_registration_help(field)
         # A default that is still locked says how to open it; once the
         # user has opened the field the sentence is gone.
-        if not show_error and self.locked(field):
+        if field.key in unused:
+            help_text = feide_registration.FEIDE_REGISTRATION_UNUSED_HELP
+        elif not show_error and self.locked(field):
             help_text = (help_text + " " if help_text else "") + "Press ENTER to change it."
         help_lines = register_org_with_sikt_wrap(help_text or "", max(10, width - 3))
-        if field.warning and not show_error:
+        if field.warning and not show_error and field.key not in unused:
             help_lines.append([(field.warning, "bold")])
         help_y = height - 2 - REGISTER_ORG_WITH_SIKT_HELP_ROWS
         for row, line in enumerate(help_lines[:REGISTER_ORG_WITH_SIKT_HELP_ROWS]):
-            warning = bool(field.warning) and not show_error and row == len(help_lines) - 1
+            warning = bool(field.warning) and not show_error and field.key not in unused and row == len(help_lines) - 1
             x = 1
             for piece, bold in line:
                 if x >= width - 1:
@@ -463,7 +468,15 @@ class Form:
             key = self.read_key()
             field = self.fields[self.current]
             self.message = ""
-            if field.kind == "toggle" and key in ("\n", curses.KEY_ENTER, curses.KEY_LEFT, curses.KEY_RIGHT):
+            # A field the current "Boot from" value does not use takes no
+            # keys: ENTER moves on and the keys that move, leave or finish
+            # work as everywhere.
+            unused = field.key in feide_registration.feide_registration_unused(self.fields)
+            if unused and key in ("\n", curses.KEY_ENTER):
+                self.move(1)
+            elif unused and key not in (curses.KEY_DOWN, "\t", curses.KEY_UP, curses.KEY_BTAB, "\x1b", curses.KEY_F10, "\x04", curses.KEY_RESIZE):
+                self.message = feide_registration.FEIDE_REGISTRATION_UNUSED_HELP
+            elif field.kind == "toggle" and key in ("\n", curses.KEY_ENTER, curses.KEY_LEFT, curses.KEY_RIGHT):
                 field.value = "no" if field.value == "yes" else "yes"
             elif field.kind == "choice" and key in ("\n", curses.KEY_ENTER, curses.KEY_LEFT, curses.KEY_RIGHT):
                 # ENTER and right step forward through the choices, left
@@ -612,8 +625,13 @@ def register_org_with_sikt_main() -> int:
         return 1
     style = TerminalStyle(sys.stdout.isatty())
     values = feide_registration.feide_registration_values(fields)
-    pasted = feide_registration.feide_registration_pasted_key(values)
-    if pasted is None:
+    # A host that already runs Docker uses no SSH key and no HMAC key:
+    # neither file is written.
+    container = feide_registration.feide_registration_is_container(values)
+    pasted = None if container else feide_registration.feide_registration_pasted_key(values)
+    if container:
+        values["sshkey_file"] = ""
+    elif pasted is None:
         values["sshkey_file"] = feide_registration.feide_registration_key_path(values)
     else:
         values["sshkey_file"] = os.path.abspath(feide_registration.feide_registration_key_file_name(values))
@@ -623,7 +641,7 @@ def register_org_with_sikt_main() -> int:
         except OSError as error:
             print("%s: cannot write the SSH key file %s: %s" % (sys.argv[0], values["sshkey_file"], error), file=sys.stderr)
             return 1
-    if values["acme_eab_hmac"]:
+    if values["acme_eab_hmac"] and not container:
         values["acme_eab_hmac_file"] = os.path.abspath(feide_registration.feide_registration_hmac_file_name(values))
         try:
             with os.fdopen(os.open(values["acme_eab_hmac_file"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as hmac_file:
