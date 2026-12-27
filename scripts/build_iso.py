@@ -2,10 +2,10 @@
 # scripts/build_iso.py
 #
 # Builds AlmaLinux-<release>-feide-x86_64-boot.iso: the AlmaLinux boot ISO
-# of that release with the AD join addon, its D-Bus files, adcli and nmap
-# laid out inside the installer image, and a kickstart on the ISO that the
-# boot menu uses. Run it once for every new AlmaLinux release, and again when
-# the addon or the kickstart changes.
+# of that release with the AD join addon, its D-Bus files and adcli (with
+# --debug nmap too) laid out inside the installer image, and a kickstart on
+# the ISO that the boot menu uses. Run it once for every new AlmaLinux
+# release, and again when the addon or the kickstart changes.
 #
 # Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
 # Author: George Marselis <george.marselis@vetinst.no>
@@ -28,16 +28,17 @@
 #      signature of CHECKSUM against the AlmaLinux 9 key (fingerprint
 #      pinned below) and the SHA256 of the ISO against CHECKSUM
 #   2. downloads adcli, cyrus-sasl-gssapi (the SASL plugin adcli needs to
-#      bind to LDAP), krb5-workstation (klist), nmap and libpcap from
-#      BaseOS and AppStream of the same release and checks their
-#      signatures, so they fit the libraries of that installer; klist and
-#      nmap are there to test from the installer shell (Ctrl+B 2): klist
-#      reads a test keytab, nmap shows which ports of the domain
-#      controllers answer
+#      bind to LDAP) and krb5-workstation (klist), with --debug nmap and
+#      libpcap too, from BaseOS and AppStream of the same release and
+#      checks their signatures, so they fit the libraries of that
+#      installer; klist and nmap are there to test from the installer
+#      shell (Ctrl+B 2): klist reads a test keytab, nmap shows which ports
+#      of the domain controllers answer
 #   3. takes images/install.img out of the ISO and unpacks it; the root of
 #      the installer is either directly in it or in LiveOS/rootfs.img
-#   4. copies in the addon, its D-Bus files, adcli and nmap, and refuses to
-#      go on when adcli or nmap needs a library the installer lacks
+#   4. copies in the addon, its D-Bus files and adcli (with --debug nmap
+#      too), and refuses to go on when one of them needs a library the
+#      installer lacks
 #   5. packs install.img again with the compression of the original and
 #      puts it back into the ISO
 #   6. makes the first boot menu entry ("Install") the default with a 5 s
@@ -244,7 +245,9 @@
 #                              container starts; its TLS to AD then fails
 #                              until the real CA replaces it. Without
 #                              --debug the value is 'false' and feide-start
-#                              waits for the real CA. Optional
+#                              waits for the real CA. Only with --debug
+#                              the installer gets nmap and the host gets
+#                              nmap and parted. Optional
 #
 #   The values of the Organization, FEIDE, Limit, Mail and Testing
 #   options, of --allow-weak-dc-key and of --join-domain (as DOMAIN) are
@@ -308,9 +311,13 @@ BUILD_ISO_MOUNTED         = ""
 # Packages downloaded for the installer, the files taken from them and the
 # programs and plugins whose libraries are checked inside the installer.
 # A path may end in a glob; a file the installer already has is kept.
-BUILD_ISO_PACKAGES        = ["adcli", "cyrus-sasl-gssapi", "krb5-workstation", "nmap", "libpcap"]
-BUILD_ISO_FILES           = ["/usr/sbin/adcli", "/usr/lib64/sasl2/libgssapiv2.so*", "/usr/bin/klist", "/usr/bin/nmap", "/usr/share/nmap", "/usr/lib64/libpcap.so.1*"]
-BUILD_ISO_PROGRAMS        = ["/usr/sbin/adcli", "/usr/lib64/sasl2/libgssapiv2.so", "/usr/bin/klist", "/usr/bin/nmap"]
+# The DEBUG lists are added to the three lists only with --debug.
+BUILD_ISO_PACKAGES        = ["adcli", "cyrus-sasl-gssapi", "krb5-workstation"]
+BUILD_ISO_FILES           = ["/usr/sbin/adcli", "/usr/lib64/sasl2/libgssapiv2.so*", "/usr/bin/klist"]
+BUILD_ISO_PROGRAMS        = ["/usr/sbin/adcli", "/usr/lib64/sasl2/libgssapiv2.so", "/usr/bin/klist"]
+BUILD_ISO_DEBUG_PACKAGES  = ["nmap", "libpcap"]
+BUILD_ISO_DEBUG_FILES     = ["/usr/bin/nmap", "/usr/share/nmap", "/usr/lib64/libpcap.so.1*"]
+BUILD_ISO_DEBUG_PROGRAMS  = ["/usr/bin/nmap"]
 # Crypto policy for --add-rc4: lets Kerberos use RC4. Empty BUILD_ISO_ADD_RC4
 # leaves the installer at its own policy.
 BUILD_ISO_RC4_POLICY      = "DEFAULT:AD-SUPPORT-LEGACY"
@@ -1585,6 +1592,11 @@ def build_iso_main( arguments: List[str] ) -> None:
         BUILD_ISO_DEBUG = "yes"
     if BUILD_ISO_DEBUG:
         build_iso_log( "WARNING: --debug: the host answers FEIDE requests from any address and trusts a throwaway AD CA; never use this ISO in production" )
+        # nmap is for a test host only: with --debug it goes into the
+        # installer, next to adcli and klist.
+        BUILD_ISO_PACKAGES.extend( BUILD_ISO_DEBUG_PACKAGES )
+        BUILD_ISO_FILES.extend( BUILD_ISO_DEBUG_FILES )
+        BUILD_ISO_PROGRAMS.extend( BUILD_ISO_DEBUG_PROGRAMS )
     if BUILD_ISO_WEAK_KEY:
         build_iso_log( "WARNING: --allow-weak-dc-key: the proxy accepts a domain controller certificate with a key under 2048 bits; set AD_ALLOW_WEAK_KEY to false in /etc/feide/env when the domain controller has a new certificate" )
     build_iso_check_tools( )

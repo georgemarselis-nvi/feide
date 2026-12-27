@@ -33,7 +33,8 @@
 #   @BUILDOPTIONS@ the date of the build and the build_iso.py command line
 #                  as typed, in base64, without the values of
 #                  --join-password and --acme-eab-hmac-key
-#   @DEBUG@        yes with --debug, no without
+#   @DEBUG@        yes with --debug, no without; with yes the host also
+#                  gets nmap and parted
 # Build the ISO (this template goes inside it, filled in):
 # sudo scripts/build_iso.py --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no --org-mail feide@example.no --account-pattern 'ab[0-9]{4}'
 # Roll, on the hypervisor:
@@ -82,13 +83,10 @@ sshkey --username=alma @SSHKEY@
 %packages
 @^minimal-environment
 ## add
-xauth
 vim-enhanced
 ca-certificates
 curl
 gnupg2
-parted
-nmap
 dnf-plugins-core
 gnutls-utils
 openldap-clients
@@ -152,6 +150,11 @@ echo "%wheel ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/alma
 # declaring it in %packages will hang the installation.
 # Needed for several of the packages that follow it.
 /usr/bin/dnf install -y epel-release
+# --debug only: the tools to look around with on a test host. A host
+# built without --debug does not get them.
+if [[ '@DEBUG@' == yes ]]; then
+    /usr/bin/dnf install -y nmap parted
+fi
 
 ## firewall
 # firewall-cmd goes through the daemon, but the environment
