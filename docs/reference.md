@@ -200,7 +200,8 @@ the ISO. Set "Boot from" to `container`. Under step 5 the form then prints the
 `scripts/prefill_env.sh` command.
 
 After you set up your host and clone the repo, make sure you are joined to AD,
-because we need the Kerberos ticket. Then, run `scripts/prefill_env.sh` to write
+because we need the Kerberos ticket. The form prints the `scripts/join_domain.sh`
+command for the join. Then, run `scripts/prefill_env.sh` to write
 your values into `/etc/feide/env`.
 
 The fields the form does not need with `container` are grayed out.

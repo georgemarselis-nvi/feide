@@ -100,9 +100,9 @@ FEIDE_REGISTRATION_ISO_DIR = "/var/lib/libvirt/iso"
 FEIDE_REGISTRATION_BOOT_FROM = feide_checks.FEIDE_CHECKS_BOOT_FROM
 FEIDE_REGISTRATION_DEFAULT_BOOT_FROM = "KVM/QEMU"
 # The keys of the fields nothing reads when "Boot from" is container:
-# the values of the ISO, of the network of the host, of the join and of
-# the certificate automation. A front end greys them out.
-FEIDE_REGISTRATION_CONTAINER_UNUSED = ("acme_server", "acme_eab_kid", "acme_eab_hmac", "netmask", "gateway", "nameservers", "ntp", "sshkey", "join_user", "add_rc4", "release", "repo", "branch")
+# the values of the ISO, of the network of the host and of the
+# certificate automation. A front end greys them out.
+FEIDE_REGISTRATION_CONTAINER_UNUSED = ("acme_server", "acme_eab_kid", "acme_eab_hmac", "netmask", "gateway", "nameservers", "ntp", "sshkey", "release", "repo", "branch")
 FEIDE_REGISTRATION_UNUSED_HELP = "Not used when \"Boot from\" is container"
 FEIDE_REGISTRATION_EXAMPLE_PUBLIC = feide_checks.FEIDE_CHECKS_EXAMPLE_PUBLIC
 FEIDE_REGISTRATION_EXAMPLE_PREFIX = feide_checks.FEIDE_CHECKS_EXAMPLE_PREFIX
@@ -583,11 +583,22 @@ def feide_registration_is_container(values: Dict[str, str]) -> bool:
     return values.get("boot_from", FEIDE_REGISTRATION_DEFAULT_BOOT_FROM) == "container"
 
 
+def feide_registration_join_command(values: Dict[str, str]) -> str:
+    """Takes the form values; returns the join_domain.sh command on one
+    line, which joins a host that already runs Docker to Active
+    Directory. The password is never in it: the script asks for it."""
+    args = ["sudo", "scripts/join_domain.sh", "--join-user", values["join_user"]]
+    if values.get("add_rc4") == "yes":
+        args.append("--add-rc4")
+    args.append(values["domain"])
+    return " ".join(shlex.quote(arg) for arg in args)
+
+
 def feide_registration_prefill_command(values: Dict[str, str]) -> str:
     """Takes the form values; returns the prefill_env.sh command on one
     line, which writes the values into /etc/feide/env on a host that
-    already runs Docker. The values of the ISO, of the network of the
-    host and of the join are not in it."""
+    already runs Docker. The values of the ISO and of the network of the
+    host are not in it."""
     args = ["sudo", "scripts/prefill_env.sh", "--domain", values["domain"]]
     if values.get("orgnr"):
         args += ["--organization", values["orgnr"]]
@@ -879,10 +890,15 @@ def feide_registration_instructions(values: Dict[str, str], style: Optional[Styl
     lines += ["       IPv6:"]
     lines += ["         " + address for address in ipv6]
     if feide_registration_is_container(values):
-        last = "%s Here is the command you can use to write /etc/feide/env on the host:" % style.number("5.")
+        last = [
+            "%s Join the host to Active Directory. You will be asked for the password of %s:" % (style.number("5."), style.account(values["join_user"])),
+            "    " + feide_registration_join_command(values),
+            "",
+            "%s Here is the command you can use to write /etc/feide/env on the host:" % style.number("6."),
+        ]
     else:
-        last = "%s Here is the command you can use to build the iso:" % style.number("5.")
-    lines += [""] + certificates + ["", last]
+        last = ["%s Here is the command you can use to build the iso:" % style.number("5.")]
+    lines += [""] + certificates + [""] + last
     return "\n".join(lines)
 
 

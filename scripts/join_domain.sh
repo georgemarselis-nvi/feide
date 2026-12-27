@@ -23,6 +23,23 @@
 # Run this ONCE, by hand, before the container ever starts. It prompts
 # for a join password interactively and never writes that password
 # anywhere; realm join uses it only for the join operation itself.
+# --join-password gives the password on the command line instead, where
+# the shell history and the process list can show it.
+#
+# Options:
+#   --join-user <account>       the account that joins the host; without
+#                               it realm join uses Administrator
+#   --join-password <password>  the password of that account; without it
+#                               realm join asks for it
+#   --add-rc4                   set the crypto policy
+#                               DEFAULT:AD-SUPPORT-LEGACY for the join and
+#                               set it back afterwards, for a join account
+#                               that has only RC4 keys
+#   -h, --help                  print the options and exit
+# A long option takes its value after a space or after "=".
+#
+# scripts/register_org_with_sikt.py prints the command with --join-user
+# when "Boot from" is container.
 # The result is a machine keytab at /etc/krb5.keytab, which is what
 # the container mounts afterward. There is nothing here for the
 # container to run again on every start: rejoining recreates the
@@ -42,11 +59,24 @@
 set -eu
 
 JOIN_DOMAIN_KEYTAB="${JOIN_DOMAIN_KEYTAB:-/etc/krb5.keytab}"
+JOIN_DOMAIN_RC4_POLICY="DEFAULT:AD-SUPPORT-LEGACY"
+JOIN_DOMAIN_UPDATE_CRYPTO_POLICIES="/usr/bin/update-crypto-policies"
 
 join_domain_usage() {
-    echo "usage: $0 <domain>" >&2
-    echo "example: $0 dfo.no" >&2
-    return 2
+    echo "Usage: $0 [options] <domain>"
+    echo
+    echo "Options:"
+    echo "  --join-user <account>       Account that joins the host to the domain. Defaults to Administrator"
+    echo "  --join-password <password>  Password of the join account. If not set, you are asked for it"
+    echo "  --add-rc4                   Allow use of RC4 for the join. Set it when the join account has only RC4 keys"
+    echo "  -h, --help                  Print this help and exit"
+    echo
+    echo "Example:"
+    echo "    sudo $0 --join-user joinaccount example.no"
+}
+
+join_domain_log() {
+    echo "$0: $*" >&2
 }
 
 join_domain_require_root() {
@@ -56,17 +86,50 @@ join_domain_require_root() {
     fi
 }
 
-# Takes a domain. Joins it and verifies the keytab; returns 1 on failure.
+# Takes a domain, a join account, a password and true or false for RC4.
+# An empty account leaves the choice to realm join (Administrator); an
+# empty password makes realm join ask for it. Joins the domain and
+# verifies the keytab; returns 1 on failure.
 join_domain() {
     domain="$1"
+    user="${2:-}"
+    password="${3:-}"
+    add_rc4="${4:-false}"
 
     join_domain_require_root || return 1
 
     echo "Joining $domain via realmd (sssd backend)."
-    echo "You will be prompted for a domain join account and password."
-    echo "The password is used once, for this join, and is not stored by this script."
+    if [[ -z "$password" ]]; then
+        echo "You will be prompted for the password of the domain join account."
+        echo "The password is used once, for this join, and is not stored by this script."
+    fi
 
-    /usr/sbin/realm join --client-software=sssd "$domain" || return 1
+    arguments=(--client-software=sssd)
+    [[ -n "$user" ]] && arguments+=("--user=$user")
+
+    # A join account with only RC4 keys needs the legacy crypto policy
+    # for the join; the policy the host had is set back afterwards.
+    policy=""
+    if [[ "$add_rc4" == true ]]; then
+        if [[ ! -x "$JOIN_DOMAIN_UPDATE_CRYPTO_POLICIES" ]]; then
+            join_domain_log "--add-rc4 needs $JOIN_DOMAIN_UPDATE_CRYPTO_POLICIES (package crypto-policies-scripts)"
+            return 1
+        fi
+        policy=$("$JOIN_DOMAIN_UPDATE_CRYPTO_POLICIES" --show) || { join_domain_log "cannot read the crypto policy of this host"; return 1; }
+        "$JOIN_DOMAIN_UPDATE_CRYPTO_POLICIES" --set "$JOIN_DOMAIN_RC4_POLICY" >/dev/null || { join_domain_log "cannot set the crypto policy $JOIN_DOMAIN_RC4_POLICY for the join"; return 1; }
+    fi
+
+    joined=0
+    if [[ -n "$password" ]]; then
+        /usr/bin/printf '%s\n' "$password" | /usr/sbin/realm join "${arguments[@]}" "$domain" || joined=1
+    else
+        /usr/sbin/realm join "${arguments[@]}" "$domain" || joined=1
+    fi
+
+    if [[ -n "$policy" ]]; then
+        "$JOIN_DOMAIN_UPDATE_CRYPTO_POLICIES" --set "$policy" >/dev/null || { join_domain_log "cannot set the crypto policy of this host back to $policy"; return 1; }
+    fi
+    [[ "$joined" -eq 0 ]] || return 1
 
     if [[ ! -f "$JOIN_DOMAIN_KEYTAB" ]]; then
         echo "$0: realm join reported success but $JOIN_DOMAIN_KEYTAB is missing" >&2
@@ -85,8 +148,44 @@ join_domain() {
 }
 
 join_domain_main() {
-    [[ $# -eq 1 ]] || { join_domain_usage; exit 2; }
-    join_domain "$1" || exit 1
+    domain=""
+    user=""
+    password=""
+    add_rc4=false
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -h|--help) join_domain_usage; exit 0 ;;
+            --add-rc4) add_rc4=true; shift ;;
+            --join-user=*) user="${1#*=}"; shift ;;
+            --join-password=*) password="${1#*=}"; shift ;;
+            --join-user|--join-password)
+                if [[ $# -lt 2 ]]; then
+                    join_domain_log "$1 needs a value"
+                    exit 2
+                fi
+                if [[ "$1" == --join-user ]]; then user="$2"; else password="$2"; fi
+                shift 2
+                ;;
+            -*)
+                join_domain_log "unknown option ${1%%=*}"
+                join_domain_usage >&2
+                exit 2
+                ;;
+            *)
+                if [[ -n "$domain" ]]; then
+                    join_domain_log "more than one domain: $domain and $1"
+                    exit 2
+                fi
+                domain="$1"
+                shift
+                ;;
+        esac
+    done
+    if [[ -z "$domain" ]]; then
+        join_domain_usage >&2
+        exit 2
+    fi
+    join_domain "$domain" "$user" "$password" "$add_rc4" || exit 1
 }
 
 # Run main only when executed, not when sourced.
