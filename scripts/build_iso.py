@@ -1087,7 +1087,7 @@ def build_iso( release: str, kickstart: str, cmdline: str, join_domain: str, joi
         if BUILD_ISO_ADD_RC4:
             build_iso_log( "WARNING: --add-rc4: the installer and the join use RC4, a weak Kerberos encryption type; give the join user AES keys in Active Directory and drop --add-rc4" )
         build_iso_run( ["/usr/bin/mkksiso", "--ks", iso_kickstart, "-c", BUILD_ISO_CMDLINE + ( " " + cmdline if cmdline else "" ), "-r", "rd.live.check", os.path.join( BUILD_ISO_STAGE, "stage.iso" ), out] )
-        os.chmod( out, 0o644 )
+        os.chmod( out, 0o600 )
         build_iso_log( "written: %s" % out )
     finally:
         build_iso_cleanup( )

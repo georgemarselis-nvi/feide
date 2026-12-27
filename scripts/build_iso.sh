@@ -1092,7 +1092,7 @@ build_iso() {
         build_iso_log "WARNING: --add-rc4: the installer and the join use RC4, a weak Kerberos encryption type; give the join user AES keys in Active Directory and drop --add-rc4"
     fi
     /usr/bin/mkksiso --ks "$iso_kickstart" -c "$BUILD_ISO_CMDLINE${cmdline:+ $cmdline}" -r "rd.live.check" "$BUILD_ISO_STAGE/stage.iso" "$out"
-    /usr/bin/chmod 0644 "$out"
+    /usr/bin/chmod 0600 "$out"
     build_iso_log "written: $out"
 }
 
