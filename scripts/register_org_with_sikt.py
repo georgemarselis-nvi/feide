@@ -334,12 +334,8 @@ class Form:
         for index in range(self.top, min(len(self.fields), self.top + self.rows)):
             field = self.fields[index]
             y = self.field_y(index)
-            # A field that is not used shows a grey dash in place of the
-            # red star.
-            if field.key in unused:
-                self.screen.addnstr(y, 1, "-", 1, curses.A_DIM)
-            else:
-                self.screen.addnstr(y, 1, "*" if field.required else " ", 1, curses.color_pair(3) | curses.A_BOLD)
+            marker = "*" if field.required and field.key not in unused else " "
+            self.screen.addnstr(y, 1, marker, 1, curses.color_pair(3) | curses.A_BOLD)
             self.screen.addnstr(y, 3, field.label, self.label_width - 3)
             error = errors[field.key]
             attribute = curses.color_pair(2) if index == self.current else curses.A_UNDERLINE
@@ -347,9 +343,10 @@ class Form:
             if field.key in unused or (field.default and field.value == field.default):
                 attribute |= curses.A_DIM
             self.screen.addnstr(y, self.label_width, self.shown_value(index).ljust(self.value_width), self.value_width, attribute)
-            # ok only for a value that passed its check.
-            state = "" if field.key in unused else " !" if error else " ok" if feide_registration.feide_registration_validated(field) else ""
-            self.screen.addnstr(y, self.label_width + self.value_width, state, max(0, width - self.label_width - self.value_width - 1), curses.color_pair(3 if error else 4))
+            # ok only for a value that passed its check. A field that is
+            # not used shows a grey dash there.
+            state = " -" if field.key in unused else " !" if error else " ok" if feide_registration.feide_registration_validated(field) else ""
+            self.screen.addnstr(y, self.label_width + self.value_width, state, max(0, width - self.label_width - self.value_width - 1), curses.A_DIM if field.key in unused else curses.color_pair(3 if error else 4))
         field = self.fields[self.current]
         error = errors[field.key]
         # A fixed field shows its help in every state. Any other field
