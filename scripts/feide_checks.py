@@ -41,7 +41,7 @@
 import ipaddress
 import os
 import re
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 FEIDE_CHECKS_MINIMUM_MINOR       = 8
 FEIDE_CHECKS_DEFAULT_AFFILIATION = "member employee"
@@ -292,16 +292,18 @@ def feide_checks_split_patterns( value: str ) -> List[str]:
 
 
 ########################################################################
-# feide_checks_regex_braces
+# feide_checks_brace_fault
 ########################################################################
 
-def feide_checks_regex_braces( value: str ) -> Optional[str]:
+def feide_checks_brace_fault( value: str ) -> Optional[Tuple[str, int]]:
     """
-    Takes a regular expression that compiles; returns a sentence when
-    it holds a brace that is not a whole repeat count, None otherwise.
+    Takes a regular expression; returns None when every brace in it is a
+    whole repeat count, a brace written as \\{ or a brace inside [...].
+    Otherwise returns the first fault and its position, counted from 1:
+    ( "open", position ) for a { that is not a whole repeat count and
+    ( "close", position ) for a } with no opening {.
     Python compiles an unclosed { as a literal brace, so "vi[0-9]{" and
-    "vi[0-9]{4" pass re.compile and then match no account. A brace
-    written as \\{ or inside [...] is a literal one and is allowed.
+    "vi[0-9]{4" pass re.compile and then match no account.
     """
     position = 0
     in_class = False
@@ -329,13 +331,31 @@ def feide_checks_regex_braces( value: str ) -> Optional[str]:
         if character == "{":
             count = re.match( r"\{(\d+(,\d*)?|,\d+)\}", value[position:] )
             if count is None:
-                return "Unfinished { at position %d. Write {4}, {2,}, {2,4} or {,4}. Write \\{ for a literal brace" % ( position + 1 )
+                return ( "open", position + 1 )
             position += len( count.group( 0 ) )
             continue
         if character == "}":
-            return "The } at position %d has no opening {. Write \\} for a literal brace" % ( position + 1 )
+            return ( "close", position + 1 )
         position += 1
     return None
+
+
+########################################################################
+# feide_checks_regex_braces
+########################################################################
+
+def feide_checks_regex_braces( value: str ) -> Optional[str]:
+    """
+    Takes a regular expression that compiles; returns a sentence when
+    it holds a brace that is not a whole repeat count, None otherwise.
+    A brace written as \\{ or inside [...] is a literal one and is allowed.
+    """
+    fault = feide_checks_brace_fault( value )
+    if fault is None:
+        return None
+    if fault[0] == "open":
+        return "Unfinished { at position %d. Write {4}, {2,}, {2,4} or {,4}. Write \\{ for a literal brace" % fault[1]
+    return "The } at position %d has no opening {. Write \\} for a literal brace" % fault[1]
 
 
 ########################################################################
@@ -439,6 +459,102 @@ def feide_checks_eab( value: str ) -> Optional[str]:
 def feide_checks_account( value: str ) -> Optional[str]:
     if not re.fullmatch( r"[A-Za-z0-9._-]+", value ):
         return "An account name holds only letters, digits, dot, underscore and hyphen"
+    return None
+
+
+########################################################################
+# feide_checks_on_off
+########################################################################
+
+def feide_checks_on_off( value: str ) -> Optional[str]:
+    if value not in ("on", "off"):
+        return "Insert on or off"
+    return None
+
+
+########################################################################
+# feide_checks_prefix
+########################################################################
+
+def feide_checks_prefix( value: str ) -> Optional[str]:
+    """
+    Takes the prefix length of an IPv4 address, the 23 of 192.0.2.10/23.
+    """
+    if not re.fullmatch( r"[0-9]{1,2}", value ) or not 1 <= int( value ) <= 32:
+        return "Insert a prefix from 1 to 32"
+    return None
+
+
+########################################################################
+# feide_checks_netmask_from_prefix
+########################################################################
+
+def feide_checks_netmask_from_prefix( prefix: int ) -> str:
+    """
+    Takes a prefix length from 1 to 32; returns its netmask, such as
+    255.255.254.0 for 23.
+    """
+    bits = ( 0xFFFFFFFF << ( 32 - prefix ) ) & 0xFFFFFFFF
+    return "%d.%d.%d.%d" % ( bits >> 24 & 255, bits >> 16 & 255, bits >> 8 & 255, bits & 255 )
+
+
+########################################################################
+# feide_checks_seconds
+########################################################################
+
+def feide_checks_seconds( value: str ) -> Optional[str]:
+    if not re.fullmatch( r"[0-9]+", value ):
+        return "Insert a number of seconds, 0 or more"
+    return None
+
+
+########################################################################
+# feide_checks_connection_limit
+########################################################################
+
+def feide_checks_connection_limit( value: str ) -> Optional[str]:
+    if not re.fullmatch( r"[1-9][0-9]*", value ):
+        return "Insert a number of connections, 1 or more"
+    return None
+
+
+########################################################################
+# feide_checks_contact
+########################################################################
+
+def feide_checks_contact( value: str ) -> Optional[str]:
+    """
+    Takes a contact; accepts a full name followed by one address in angle
+    brackets.
+    """
+    if not re.fullmatch( r"[^<>@ \t\n\v\f\r][^<>@]* <[^<>@ \t\n\v\f\r]+@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+>", value ):
+        return "Insert the contact as \"Full Name <address@org>\""
+    return None
+
+
+########################################################################
+# feide_checks_ignore_blank
+########################################################################
+
+def feide_checks_ignore_blank( line: str ) -> bool:
+    """
+    Takes one line of an ignore file; returns True for an empty line and
+    for a comment, which hold no rule.
+    """
+    return re.fullmatch( r"[ \t\n\v\f\r]*(#.*)?", line, re.DOTALL ) is not None
+
+
+########################################################################
+# feide_checks_ignore_rule
+########################################################################
+
+def feide_checks_ignore_rule( line: str ) -> Optional[str]:
+    """
+    Takes one line of an ignore file that is not blank; accepts
+    attribute:pattern. The proxy reads the same lines in feide_people.py.
+    """
+    if not re.match( r"[ \t\n\v\f\r]*[A-Za-z][A-Za-z0-9-]*[ \t\n\v\f\r]*:[ \t\n\v\f\r]*[^ \t\n\v\f\r]", line ):
+        return "This line is not attribute:pattern"
     return None
 
 
