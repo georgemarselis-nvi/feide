@@ -540,7 +540,13 @@ def build_iso_fetch_packages( release: str ) -> None:
     build_iso_run( ["/usr/bin/dnf", "download", "--repofrompath=almabase,%s/%s/BaseOS/x86_64/os/" % ( BUILD_ISO_MIRROR, release ), "--repofrompath=almaapp,%s/%s/AppStream/x86_64/os/" % ( BUILD_ISO_MIRROR, release ), "--repo=almabase", "--repo=almaapp", "--destdir=" + rpms] + BUILD_ISO_PACKAGES )
     build_iso_run( ["/usr/bin/rpmkeys", "--dbpath=" + rpmdb, "--import", os.path.join( BUILD_ISO_STAGE, "key" )] )
     for rpm in sorted( glob.glob( os.path.join( glob.escape( rpms ), "*.rpm" ) ) ) or [os.path.join( rpms, "*.rpm" )]:
-        if subprocess.run( ["/usr/bin/rpmkeys", "--dbpath=" + rpmdb, "--checksig", rpm] ).returncode != 0:
+        # rpmkeys ends with 0 for a package that carries no signature at
+        # all ("digests OK"), so the word "signatures" must be in its
+        # verdict: "digests signatures OK".
+        checked = subprocess.run( ["/usr/bin/rpmkeys", "--dbpath=" + rpmdb, "--checksig", rpm], stdout = subprocess.PIPE ).stdout.decode( "utf-8", "replace" ).rstrip( "\n" )
+        print( checked )
+        sys.stdout.flush( )
+        if not re.search( r"\ssignatures OK$", checked ):
             build_iso_log( "signature check failed for %s" % rpm )
             raise BuildIsoStop( 1 )
         # rpm2cpio <rpm> | cpio -idm --quiet, inside the extract directory.
