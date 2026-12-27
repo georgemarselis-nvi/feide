@@ -196,7 +196,7 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
 ## What if I have my own docker host set up?
 
 The form also serves a host that already runs Docker, without needing to build
-the ISO. Set "Boot from" to `container`. Under step 5 the form then prints the
+the ISO. Set "Boot from" to `container`. Under step 6 the form then prints the
 `scripts/prefill_env.sh` command.
 
 After you set up your host and clone the repo, make sure you are joined to AD,
@@ -205,6 +205,146 @@ command for the join. Then, run `scripts/prefill_env.sh` to write
 your values into `/etc/feide/env`.
 
 The fields the form does not need with `container` are grayed out.
+
+### The steps in order
+
+These are the steps the ISO does for you, for a host of the Red Hat family
+that already runs Docker with the Compose plugin. Run them in this order.
+
+1. Install the packages the scripts need:
+
+```
+sudo dnf install -y git realmd sssd-ad sssd-tools adcli krb5-workstation gssproxy udica bind-utils jq gnutls-utils
+```
+
+2. Clone the repository into `/opt/feide`:
+
+```
+sudo git clone https://github.com/georgemarselis-nvi/feide /opt/feide
+```
+
+```
+cd /opt/feide
+```
+
+3. Create the two users the container runs as, with the same numbers on the
+host. slapd runs as `ldap` (55) and the proxy as `feide-in-a-box` (636):
+
+```
+sudo groupadd -r -g 55 ldap
+```
+
+```
+sudo useradd -r -u 55 -g 55 -d /var/lib/ldap -s /sbin/nologin -c "LDAP User" ldap
+```
+
+```
+sudo groupadd -r -g 636 feide-in-a-box
+```
+
+```
+sudo useradd -r -u 636 -g 636 -d / -s /sbin/nologin -c "FEIDE-in-a-box proxy" feide-in-a-box
+```
+
+```
+sudo mkdir -p /etc/feide
+```
+
+4. Join the host to Active Directory with the `scripts/join_domain.sh` command
+the form printed. The join leaves the machine keytab at `/etc/krb5.keytab`.
+
+5. Set up gssproxy, which does the Kerberos work for the container so the
+keytab stays on the host:
+
+```
+sudo install -o root -g root -m 0644 config/gssproxy.conf /etc/gssproxy/80-feide.conf
+```
+
+```
+sudo mkdir -p /var/lib/gssproxy/feide
+```
+
+```
+sudo restorecon -R /etc/gssproxy /var/lib/gssproxy
+```
+
+```
+sudo systemctl enable gssproxy.service
+```
+
+```
+sudo systemctl restart gssproxy.service
+```
+
+6. Turn SELinux on in Docker and load the policy of the container. If you
+already have an `/etc/docker/daemon.json`, add `"selinux-enabled": true` to it
+and skip the first command:
+
+```
+sudo install -D -o root -g root -m 0644 config/docker_daemon.json /etc/docker/daemon.json
+```
+
+```
+sudo semodule -i config/feide_container.cil /usr/share/udica/templates/base_container.cil /usr/share/udica/templates/net_container.cil
+```
+
+```
+sudo systemctl restart docker.service
+```
+
+7. Record every use of Docker in the audit log, so shell access to the
+container is visible:
+
+```
+sudo install -o root -g root -m 0600 config/feide_audit.rules /etc/audit/rules.d/feide.rules
+```
+
+```
+sudo restorecon -R /etc/audit/rules.d
+```
+
+```
+sudo augenrules --load
+```
+
+8. Write your values into `/etc/feide/env` with the `scripts/prefill_env.sh`
+command the form printed.
+
+9. Put the certificate of the public name and its key in place. The key is
+owned by `ldap` and only `ldap` reads it. To start with a test certificate,
+follow [test_certificate.md](test_certificate.md).
+
+```
+/etc/pki/tls/certs/feide.crt
+/etc/pki/tls/private/feide.key
+```
+
+```
+sudo chown ldap:ldap /etc/pki/tls/private/feide.key
+```
+
+```
+sudo chmod 0400 /etc/pki/tls/private/feide.key
+```
+
+10. Build the image:
+
+```
+sudo docker compose build
+```
+
+11. Let `scripts/orchestrator.sh` look up the rest of the values in Active
+Directory and fetch the certificate of its certificate authority:
+
+```
+sudo scripts/orchestrator.sh /etc/feide/env
+```
+
+12. Start the container:
+
+```
+sudo docker compose up -d
+```
 
 ## After the installation
 
