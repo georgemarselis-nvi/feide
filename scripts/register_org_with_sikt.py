@@ -579,11 +579,14 @@ def register_org_with_sikt_wrap_line(line: str, width: int = REGISTER_ORG_WITH_S
     indent or after a "1." or "-" marker. A word longer than a line is
     cut. A "Label:  value" line of the summary (two spaces or more after
     the colon) is returned whole, so a long path or URL stays in one
-    piece."""
+    piece. A command (a line that starts with "sudo " after its indent)
+    is returned whole too, so a paste runs all of it."""
     if register_org_with_sikt_visible(line) <= width:
         return [line]
     lead = len(line) - len(line.lstrip(" "))
     rest = line[lead:]
+    if rest.startswith("sudo "):
+        return [line]
     plain = REGISTER_ORG_WITH_SIKT_ANSI.sub("", rest)
     label = re.match(r"([^\s:-][^:]*:)( {2,})(?=\S)", rest) if lead else None
     if label is not None:

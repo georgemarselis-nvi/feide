@@ -857,9 +857,21 @@ def feide_registration_instructions(values: Dict[str, str], style: Optional[Styl
     addresses = feide_registration_discover_sikt_addresses()
     ipv4 = [address for address in addresses if ":" not in address]
     ipv6 = [address for address in addresses if ":" in address]
+    # The commands that put a certificate in place by hand: the first two
+    # are what the certbot deploy hook of the kickstart runs, so both
+    # paths leave the files in the same place.
+    manual = [
+        "       sudo install -o root -g root -m 0644 <certificate> /etc/pki/tls/certs/feide.crt",
+        "       sudo install -o ldap -g ldap -m 0400 <key> /etc/pki/tls/private/feide.key",
+        "   Only when orchestrator.sh could not fetch the certificate of your AD certificate authority:",
+        "       sudo install -o root -g root -m 0644 <AD CA certificate> /etc/pki/tls/certs/ad-ca.crt",
+        "   Then restart the container:",
+    ]
     if feide_registration_is_container(values):
         certificates = [
-            "%s Apply your certificates manually on the host." % style.number("4."),
+            "%s Apply your certificates manually on the host. Replace the names in < > with your files:" % style.number("4."),
+        ] + manual + [
+            "       sudo docker compose restart",
         ]
     elif values.get("acme_eab_hmac"):
         certificates = [
@@ -872,7 +884,9 @@ def feide_registration_instructions(values: Dict[str, str], style: Optional[Styl
         certificates = [
             "%s You provided no HMAC, so the certificates are not automated. You will have to" % style.number("4."),
             "       ssh %s@%s" % (FEIDE_REGISTRATION_SSH_ACCOUNT, values["hostname"]),
-            "   and apply your certificates manually.",
+            "   and apply your certificates manually. Replace the names in < > with your files:",
+        ] + manual + [
+            "       sudo systemctl restart feide-start.service",
         ]
     lines = [
         "%s Create the account %s in your Active Directory." % (style.number("2."), style.account(values["sikt_account"])),
