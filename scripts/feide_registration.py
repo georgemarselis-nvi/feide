@@ -94,7 +94,9 @@ FEIDE_REGISTRATION_ACME_KEYS = ("acme_server", "acme_eab_kid", "acme_eab_hmac")
 FEIDE_REGISTRATION_ISO_DIR = "/var/lib/libvirt/iso"
 # The values of the "Boot from" field: where the ISO boots. Each one gets
 # its own commands from feide_registration_boot_commands; host is a
-# physical machine and gets none.
+# physical machine and gets none. container is a host that already runs
+# Docker: no ISO is built, the form prints the prefill_env.sh command
+# that writes /etc/feide/env.
 FEIDE_REGISTRATION_BOOT_FROM = feide_checks.FEIDE_CHECKS_BOOT_FROM
 FEIDE_REGISTRATION_DEFAULT_BOOT_FROM = "KVM/QEMU"
 FEIDE_REGISTRATION_EXAMPLE_PUBLIC = feide_checks.FEIDE_CHECKS_EXAMPLE_PUBLIC
@@ -398,7 +400,7 @@ def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) 
         Field("repo", "Repository", FEIDE_REGISTRATION_DEFAULT_REPO, True, "The repository the host clones __feide-in-a-box__ from, as an https URL.\nChange it only when you install from your own copy.", feide_checks.feide_checks_repo, default=FEIDE_REGISTRATION_DEFAULT_REPO),
         Field("branch", "Branch", FEIDE_REGISTRATION_DEFAULT_BRANCH, False, "Optional. The branch of the repository the host clones, when you experiment with new features.", feide_checks.feide_checks_branch, warning="SETTING THE BRANCH VALUE TURNS DEBUG ON", default=FEIDE_REGISTRATION_DEFAULT_BRANCH),
         Field("debug", "Debug build", "no", True, "Enter changes value. Setting this to yes:\n- enables feide-in-a-box to answer an LDAP/LDAPS request from any IP address.\n- creates a throw-away certificate for testing purposes\n- starts without the feide account in Active Directory", feide_checks.feide_checks_yes_no, "toggle", "NEVER ENABLE DEBUGGING IN PRODUCTION", fixed=True),
-        Field("boot_from", "Boot from", FEIDE_REGISTRATION_DEFAULT_BOOT_FROM, True, "Enter changes value. Where the ISO boots:\n- host: a physical machine. No command is printed.\n- KVM/QEMU: prints the virt-install command.\n- VMware: prints the PowerCLI commands.\n- VirtualBox: prints the VBoxManage commands.", feide_checks.feide_checks_boot_from, kind="choice", fixed=True, choices=FEIDE_REGISTRATION_BOOT_FROM),
+        Field("boot_from", "Boot from", FEIDE_REGISTRATION_DEFAULT_BOOT_FROM, True, "Enter changes value. Where the ISO boots:\n- host: a physical machine. No command is printed.\n- KVM/QEMU: prints the virt-install command.\n- VMware: prints the PowerCLI commands.\n- VirtualBox: prints the VBoxManage commands.\n- container: a host that already runs Docker. Prints the prefill_env.sh command.", feide_checks.feide_checks_boot_from, kind="choice", fixed=True, choices=FEIDE_REGISTRATION_BOOT_FROM),
     ]
 
 
@@ -543,10 +545,45 @@ def feide_registration_iso(values: Dict[str, str]) -> str:
     return os.path.join(FEIDE_REGISTRATION_ISO_DIR, "AlmaLinux-%s-feide-x86_64-boot.iso" % values["release"])
 
 
+def feide_registration_is_container(values: Dict[str, str]) -> bool:
+    """Takes the form values; returns True when "Boot from" is container:
+    a host that already runs Docker, for which no ISO is built."""
+    return values.get("boot_from", FEIDE_REGISTRATION_DEFAULT_BOOT_FROM) == "container"
+
+
+def feide_registration_prefill_command(values: Dict[str, str]) -> str:
+    """Takes the form values; returns the prefill_env.sh command on one
+    line, which writes the values into /etc/feide/env on a host that
+    already runs Docker. The values of the ISO, of the network of the
+    host and of the join are not in it."""
+    args = ["sudo", "scripts/prefill_env.sh", "--domain", values["domain"]]
+    if values.get("orgnr"):
+        args += ["--organization", values["orgnr"]]
+    if values.get("name"):
+        args += ["--org-name", values["name"]]
+    args += ["--org-mail", values["org_mail"], "--account-pattern", values["account_pattern"], "--public-name", values["ldap_hostname"]]
+    if values.get("affiliation", FEIDE_REGISTRATION_DEFAULT_AFFILIATION) != FEIDE_REGISTRATION_DEFAULT_AFFILIATION:
+        args += ["--affiliation", values["affiliation"]]
+    if values["sikt_account"] != "feide":
+        args += ["--sikt-account", values["sikt_account"]]
+    if values.get("smtp_host"):
+        args += ["--smtp-host", values["smtp_host"]]
+    if values.get("two_factor", "yes") == "no":
+        args += ["--two-factor", "off"]
+    if values.get("ad_allow_weak_key") == "yes":
+        args.append("--allow-weak-dc-key")
+    if values["debug"] == "yes":
+        args.append("--debug")
+    return " ".join(shlex.quote(arg) for arg in args)
+
+
 def feide_registration_build_command(values: Dict[str, str]) -> str:
     """Takes the form values, with sshkey_file set and acme_eab_hmac_file
     when the certificate fields are filled in; returns the build_iso.py
-    command on one line. The netmask goes in as the prefix of --ip."""
+    command on one line. The netmask goes in as the prefix of --ip. When
+    "Boot from" is container it returns the prefill_env.sh command."""
+    if feide_registration_is_container(values):
+        return feide_registration_prefill_command(values)
     args = ["sudo", "scripts/build_iso.py",
             "--release", values["release"],
             "--kickstart", "config/feide.ks.template",
@@ -774,7 +811,11 @@ def feide_registration_instructions(values: Dict[str, str], style: Optional[Styl
     addresses = feide_registration_discover_sikt_addresses()
     ipv4 = [address for address in addresses if ":" not in address]
     ipv6 = [address for address in addresses if ":" in address]
-    if values.get("acme_eab_hmac"):
+    if feide_registration_is_container(values):
+        certificates = [
+            "%s Apply your certificates manually on the host." % style.number("4."),
+        ]
+    elif values.get("acme_eab_hmac"):
         certificates = [
             "%s We have tried to automate the certificates with the HMAC you provided." % style.number("4."),
             "   If this does not work, you will have to",
@@ -802,10 +843,11 @@ def feide_registration_instructions(values: Dict[str, str], style: Optional[Styl
     lines += ["         " + address for address in ipv4]
     lines += ["       IPv6:"]
     lines += ["         " + address for address in ipv6]
-    lines += [""] + certificates + [
-        "",
-        "%s Here is the command you can use to build the iso:" % style.number("5."),
-    ]
+    if feide_registration_is_container(values):
+        last = "%s Here is the command you can use to write /etc/feide/env on the host:" % style.number("5.")
+    else:
+        last = "%s Here is the command you can use to build the iso:" % style.number("5.")
+    lines += [""] + certificates + ["", last]
     return "\n".join(lines)
 
 

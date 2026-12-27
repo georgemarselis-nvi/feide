@@ -658,6 +658,9 @@ def register_org_with_sikt_main() -> int:
     register_org_with_sikt_print()
     register_org_with_sikt_print(feide_registration.feide_registration_instructions(values, style))
     print("    " + feide_registration.feide_registration_build_command(values))
+    # A host that already runs Docker boots no ISO: nothing more to show.
+    if feide_registration.feide_registration_is_container(values):
+        return 0
     register_org_with_sikt_print()
     register_org_with_sikt_print(REGISTER_ORG_WITH_SIKT_RULE)
     register_org_with_sikt_print()
