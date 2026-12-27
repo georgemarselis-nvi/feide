@@ -5,7 +5,7 @@
 # already there, so copy this file to /etc/feide/env, set the values
 # marked "set by hand" and run orchestrator.sh for the rest.
 # scripts/prefill_env.sh sets the values marked "set by hand" from the
-# command line; scripts/build_iso.sh runs it at install time.
+# command line; scripts/build_iso.py runs it at install time.
 #
 # Values are single quoted and on one line each; orchestrator.sh refuses
 # line breaks. An empty value means "not set". Where a default is given, an
@@ -75,18 +75,18 @@ AD_CLIENT_ACCOUNT=''
 # every start while it is true. Default false. Set it back to false when
 # the domain controller has a new certificate.
 AD_ALLOW_WEAK_KEY='false'
-# Set by hand, or by build_iso.sh --two-factor: false disables FEIDE
+# Set by hand, or by build_iso.py --two-factor: false disables FEIDE
 # second factor authentication. Default true.
 TWO_FACTOR='true'
-# Set by hand, or by build_iso.sh --slapd-idle-timeout: slapd closes a
+# Set by hand, or by build_iso.py --slapd-idle-timeout: slapd closes a
 # connection that has sent nothing for this many seconds. 0 turns it
 # off. Default 30.
 SLAPD_IDLE_TIMEOUT='30'
-# Set by hand, or by build_iso.sh --slapd-write-timeout: slapd closes a
+# Set by hand, or by build_iso.py --slapd-write-timeout: slapd closes a
 # connection whose client has not read the answer for this many
 # seconds. 0 turns it off. Default 30.
 SLAPD_WRITE_TIMEOUT='30'
-# Set by hand, or by build_iso.sh --connection-limit: how many new
+# Set by hand, or by build_iso.py --connection-limit: how many new
 # connections a second reach 636. The rest are dropped while the flood
 # lasts, with a WARNING line in the log. 1 or more; the limit cannot be
 # turned off. Default 100.

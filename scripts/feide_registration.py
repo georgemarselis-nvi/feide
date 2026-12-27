@@ -2,7 +2,7 @@
 #
 # Library behind the registration of a new FEIDE-in-a-box organisation:
 # discovery, the form fields, the registration email to
-# Sikt, the next steps for the operator, the build_iso.sh command and the
+# Sikt, the next steps for the operator, the build_iso.py command and the
 # commands that boot the ISO (virt-install, PowerCLI or VBoxManage, by
 # the "Boot from" field). No user interface: register_org_with_sikt.py is
 # the terminal front end and a web front end can import the same module.
@@ -76,9 +76,9 @@ FEIDE_REGISTRATION_SIKT_TO = "kontakt@sikt.no"
 FEIDE_REGISTRATION_SUBJECT = "[feide-in-a-box] New org registration"
 FEIDE_REGISTRATION_DEFAULT_RELEASE = "9.8"
 FEIDE_REGISTRATION_MINIMUM_MINOR = feide_checks.FEIDE_CHECKS_MINIMUM_MINOR
-# The account build_iso.sh installs the SSH key for.
+# The account build_iso.py installs the SSH key for.
 FEIDE_REGISTRATION_SSH_ACCOUNT = "alma"
-# The same two defaults are in orchestrator.sh and in build_iso.sh. A
+# The same two defaults are in orchestrator.sh and in build_iso.py. A
 # value equal to its default is left out of the build command.
 FEIDE_REGISTRATION_DEFAULT_AFFILIATION = feide_checks.FEIDE_CHECKS_DEFAULT_AFFILIATION
 FEIDE_REGISTRATION_DEFAULT_REPO = feide_checks.FEIDE_CHECKS_DEFAULT_REPO
@@ -510,7 +510,7 @@ def feide_registration_values(fields: List[Field]) -> Dict[str, str]:
 def feide_registration_pasted_key(values: Dict[str, str]) -> Optional[str]:
     """Takes the form values; returns the key line when the SSH key field
     holds a pasted key. Returns None when it holds a file. A pasted key goes in
-    a file before build_iso.sh, which takes key files only."""
+    a file before build_iso.py, which takes key files only."""
     if feide_checks.feide_checks_key_type(values["sshkey"]) is not None:
         return values["sshkey"] + "\n"
     return None
@@ -545,7 +545,7 @@ def feide_registration_iso(values: Dict[str, str]) -> str:
 
 def feide_registration_build_command(values: Dict[str, str]) -> str:
     """Takes the form values, with sshkey_file set and acme_eab_hmac_file
-    when the certificate fields are filled in; returns the build_iso.sh
+    when the certificate fields are filled in; returns the build_iso.py
     command on one line. The netmask goes in as the prefix of --ip."""
     args = ["sudo", "scripts/build_iso.py",
             "--release", values["release"],
@@ -746,7 +746,7 @@ def feide_registration_boot_step(style: Optional[Style] = None) -> str:
 
 def feide_registration_instructions(values: Dict[str, str], style: Optional[Style] = None) -> str:
     """Takes the form values and a Style; returns what the operator does
-    after sending the email, from step 2 on. The build_iso.sh and
+    after sending the email, from step 2 on. The build_iso.py and
     virt-install commands are not in it: a front end shows the build
     command right under the last step."""
     style = style or Style()

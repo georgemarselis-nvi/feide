@@ -170,7 +170,7 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
 ### Implementation
 
 - The public certificates of NVI come from TrustZone over ACME, issued by GlobalSign.
-- Two-factor authentication is on by default. `build_iso.sh --two-factor off`, or
+- Two-factor authentication is on by default. `build_iso.py --two-factor off`, or
   TWO_FACTOR='false' in the env file, turns it off.
 - Some attributes have no source in Active Directory. eduPersonAffiliation is one:
   every NVI employee carries the same two values, member and employee, so nothing
@@ -178,7 +178,7 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
   written into the configuration template at startup.
   Roles stack: an employee is "member employee", an office worker
   "member employee staff", a teacher "member employee faculty".
-  `build_iso.sh --affiliation` sets the list for everybody. Defaults to
+  `build_iso.py --affiliation` sets the list for everybody. Defaults to
   "member employee". Read more:
   https://docs.feide.no/developer_saml/attributes/edupersonaffiliation.html
 - The norEdu schema file states no version of its own, so norEduOrgSchemaVersion
@@ -197,7 +197,7 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
 
 The virtual machine keeps the installer ISO attached as a CD-ROM after the
 installation. Detach it on the hypervisor and delete the ISO, which is no
-longer needed and holds the values given to build_iso.sh, the join password
+longer needed and holds the values given to build_iso.py, the join password
 included when it was given. `<vm>` is the name of the virtual machine,
 `<target>` is the CD-ROM device the first command lists (for example sda) and
 `<release>` is the AlmaLinux release the ISO was built for.
@@ -367,7 +367,7 @@ attribute:pattern: an account is left out of FEIDE when any value of that
 Active Directory attribute contains the pattern, a regular expression, with
 case ignored. Another organisation writes its own file, one
 'attribute:pattern' per line, e.g. 'description:external user', and gives
-it to `build_iso.sh --ignore-account-file <file>`. The rules are used on
+it to `build_iso.py --ignore-account-file <file>`. The rules are used on
 top of `--account-pattern`: an account the pattern allows is still hidden
 when a rule matches it. The host then holds the file as /etc/feide/ignore,
 owned by root, and /opt/feide/compose.override.yaml mounts it over the one

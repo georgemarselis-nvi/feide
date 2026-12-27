@@ -3,7 +3,7 @@
 # password the spoke sends, and hands them to the join task at the end of
 # the installation.
 #
-# A password that came with the ISO (build_iso.sh --join-password) does
+# A password that came with the ISO (build_iso.py --join-password) does
 # not count as set until Active Directory has accepted it. The spoke asks
 # for that test before the installation starts. A refused user or
 # password is dropped; a test that could not run (DNS, network) keeps the

@@ -37,13 +37,13 @@
 #      open in a mail client
 #   4. prints the values, then step 1 (send the email) with the email,
 #      then the path of the .eml file and the next steps from 2 on, then
-#      the build_iso.sh command, the boot commands for the value of
+#      the build_iso.py command, the boot commands for the value of
 #      "Boot from" (virt-install, PowerCLI or VBoxManage) and the note
 #      about booting the ISO last
 #
 # Nothing is sent and nothing on the system is changed apart from the
 # .eml file, the feide_sshkey_<domain>.pub file when an SSH key is pasted
-# into the form (build_iso.sh takes key files only) and the
+# into the form (build_iso.py takes key files only) and the
 # feide_eab_hmac_<domain>.key file when the certificate fields are filled
 # in (mode 0600, so the HMAC key is on no command line and is never
 # printed). All go in the current directory. The AD join password is
@@ -83,7 +83,7 @@
 # user of the machine could plant compiled code for this script to run.
 #
 # Everything printed after the form is wrapped at 74 columns, except the
-# build_iso.sh command and the boot commands, which stay on one line each so
+# build_iso.py command and the boot commands, which stay on one line each so
 # they can be copied and pasted.
 #
 # Requires: python3 (standard library only), feide_registration.py in the

@@ -187,7 +187,7 @@ def feide_checks_smtp_host( value: str ) -> Optional[str]:
     """
     Takes the SMTP host; accepts a host name or an IPv4 address, alone
     or followed by :port with a port from 1 to 65535. The same rule is in
-    build_iso.sh, prefill_env.sh and feide_scanner.py.
+    build_iso.py, prefill_env.sh and feide_scanner.py.
     """
     match = re.fullmatch( r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}))?", value )
     if match is None or ( match.group( 5 ) and not 1 <= int( match.group( 5 ) ) <= 65535 ):
@@ -391,7 +391,7 @@ def feide_checks_affiliation( value: str ) -> Optional[str]:
 ########################################################################
 
 def feide_checks_repo( value: str ) -> Optional[str]:
-    # The same rule is in build_iso.sh.
+    # The same rule is in build_iso.py.
     if not re.fullmatch( r"https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+", value.strip( ) ):
         return "This is not an https URL with no spaces or quotes, e.g. %s" % FEIDE_CHECKS_DEFAULT_REPO
     return None
@@ -402,7 +402,7 @@ def feide_checks_repo( value: str ) -> Optional[str]:
 ########################################################################
 
 def feide_checks_branch( value: str ) -> Optional[str]:
-    # The same rule is in build_iso.sh.
+    # The same rule is in build_iso.py.
     if not re.fullmatch( r"[A-Za-z0-9][A-Za-z0-9._/-]*", value ):
         return "A branch name holds only letters, digits, dot, dash, underscore and slash"
     return None

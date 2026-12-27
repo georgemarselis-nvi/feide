@@ -1,9 +1,9 @@
 # anaconda/org_nvi_ad_join/check.py
 # Tests the join password in the installer, before the installation
 # starts, so a wrong password can be typed again. A password typed in the
-# spoke and a password that came with the ISO (build_iso.sh
+# spoke and a password that came with the ISO (build_iso.py
 # --join-password) go through the same test. adcli is laid out in the
-# installer by anaconda/build_iso.sh.
+# installer by scripts/build_iso.py.
 #
 # The test changes nothing in Active Directory: adcli info finds a domain
 # controller without logging in, then adcli show-computer logs in as the

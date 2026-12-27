@@ -463,7 +463,7 @@ def feide_people_regex_braces(value: str) -> Optional[str]:
     Python compiles an unclosed { as a literal brace, so "vi[0-9]{" and
     "vi[0-9]{4" pass re.compile and then match no account. A brace
     written as \\{ or inside [...] is a literal one and is allowed. The
-    same rule is in feide_registration.py and in build_iso.sh."""
+    same rule is in feide_registration.py and in build_iso.py."""
     position = 0
     in_class = False
     while position < len(value):

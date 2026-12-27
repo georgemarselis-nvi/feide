@@ -25,11 +25,11 @@ FEIDE, ready to bake, takes 15 minutes, makes one host. Ingredients:
 - `git`, to get the code
 - `python3`, for the form
 - `dig` (bind-utils), the form does some lookups
-- `sudo` or root, for `build_iso.sh`
+- `sudo` or root, for `build_iso.py`
 - `curl`, `gnupg2`, `cpio`, `mtools`, `xorriso`, `squashfs-tools`, `rpm`, `dnf` and `lorax` (for `mkksiso`)
 - `virt-install` with libvirt, to boot the ISO on KVM
 
-`build_iso.sh` checks these itself and prints the `dnf install` line for what is missing.
+`build_iso.py` checks these itself and prints the `dnf install` line for what is missing.
 
 ## Install
 
@@ -63,7 +63,7 @@ Afterwards, grab a coffee: the host installs itself, joins Active Directory,
 builds the container and starts answering requests from FEIDE, once you tell
 Sikt to activate the service on their side.
 
-[^1]: `scripts/build_iso.sh` has a `--help` option for more advanced handling. Reading
+[^1]: `scripts/build_iso.py` has a `--help` option for more advanced handling. Reading
 through it will allow you to fully automate the installation.
 
 ## The scanner

@@ -20,8 +20,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 #
-# scripts/build_iso.sh puts a call to this script in the kickstart, with
-# the values given to build_iso.sh; the installer runs it at the end of the
+# scripts/build_iso.py puts a call to this script in the kickstart, with
+# the values given to build_iso.py; the installer runs it at the end of the
 # installation. It can also be run by hand on the host.
 #
 # Each option sets one value; a value not given is left as it is in the
@@ -162,7 +162,7 @@ prefill_env_check() {
             ;;
         SMTP_HOST)
             # A host name or an IPv4 address, alone or followed by :port.
-            # The same rule is in build_iso.sh, feide_registration.py and
+            # The same rule is in build_iso.py, feide_registration.py and
             # feide_scanner.py.
             if [[ ! "$2" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:([0-9]{1,5}))?$ ]] || { [[ -n "${BASH_REMATCH[5]}" ]] && (( 10#${BASH_REMATCH[5]} < 1 || 10#${BASH_REMATCH[5]} > 65535 )); }; then
                 prefill_env_log "--smtp-host must be host or host:port in lower case with a port from 1 to 65535, such as smtp.example.no:587, got '$2'"

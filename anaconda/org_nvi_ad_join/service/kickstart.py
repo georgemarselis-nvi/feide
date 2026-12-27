@@ -3,8 +3,8 @@
 # the AD join on. The text-mode spoke asks at install time for whatever
 # the section does not give: --domain, --user and --password are optional
 # and are normally left out, so none of them is in the repository.
-# anaconda/build_iso.sh writes them in when it is given --join-domain,
-# --join-user or --join-password. --add-rc4 (build_iso.sh --add-rc4) lets
+# scripts/build_iso.py writes them in when it is given --join-domain,
+# --join-user or --join-password. --add-rc4 (build_iso.py --add-rc4) lets
 # Kerberos use RC4 for the join, for a join user with no AES keys in
 # Active Directory.
 #

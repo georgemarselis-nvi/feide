@@ -9,7 +9,7 @@
 # drives the rest of the installation. After 3 failed tries the field is
 # locked and the installation cannot continue.
 #
-# A password that came with the ISO (build_iso.sh --join-password) is
+# A password that came with the ISO (build_iso.py --join-password) is
 # tested the same way, once, before Anaconda decides whether the spoke is
 # complete. When Active Directory accepts it the installation runs
 # without a keypress. When it is refused, or the test cannot run, the

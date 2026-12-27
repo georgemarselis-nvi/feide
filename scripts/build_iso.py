@@ -7,11 +7,6 @@
 # boot menu uses. Run it once for every new AlmaLinux release, and again when
 # the addon or the kickstart changes.
 #
-# This is scripts/build_iso.sh in Python: the same options, the same help
-# screen, the same messages and the same ISO. The two live side by side
-# until a host rolled from this one passes; scripts/build_iso.sh holds the
-# long description of every option.
-#
 # Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
 # Author: George Marselis <george.marselis@vetinst.no>
 #
@@ -32,9 +27,13 @@
 #   1. downloads the boot ISO and CHECKSUM of the release, checks the
 #      signature of CHECKSUM against the AlmaLinux 9 key (fingerprint
 #      pinned below) and the SHA256 of the ISO against CHECKSUM
-#   2. downloads adcli, cyrus-sasl-gssapi, krb5-workstation, nmap and
-#      libpcap from BaseOS and AppStream of the same release and checks
-#      their signatures
+#   2. downloads adcli, cyrus-sasl-gssapi (the SASL plugin adcli needs to
+#      bind to LDAP), krb5-workstation (klist), nmap and libpcap from
+#      BaseOS and AppStream of the same release and checks their
+#      signatures, so they fit the libraries of that installer; klist and
+#      nmap are there to test from the installer shell (Ctrl+B 2): klist
+#      reads a test keytab, nmap shows which ports of the domain
+#      controllers answer
 #   3. takes images/install.img out of the ISO and unpacks it; the root of
 #      the installer is either directly in it or in LiveOS/rootfs.img
 #   4. copies in the addon, its D-Bus files, adcli and nmap, and refuses to
@@ -42,34 +41,238 @@
 #   5. packs install.img again with the compression of the original and
 #      puts it back into the ISO
 #   6. makes the first boot menu entry ("Install") the default with a 5 s
-#      timeout in grub.cfg, isolinux.cfg and the copy of grub.cfg inside
-#      efiboot.img
+#      timeout, in place of "Test this media" after 60 s, in grub.cfg,
+#      isolinux.cfg and the copy of grub.cfg inside efiboot.img
 #   7. fills in the kickstart template when the kickstart has @NAME@
-#      values (config/feide.ks.template)
-#   8. adds the kickstart with mkksiso
+#      values (config/feide.ks.template), so the repository holds no host
+#      names, addresses or keys; the values for /etc/feide/env go on the
+#      prefill_env.sh line of %post, and the values for certbot
+#      (--acme-server, --acme-eab-kid, --acme-eab-hmac-key) go into
+#      /etc/feide/acme on the host
+#   8. adds the kickstart with mkksiso, which also points the boot menu at
+#      it (inst.ks=hd:LABEL=...) and rewrites the MD5 sum of the ISO
+#
+# The packages of the installed system still come from the mirrors in the
+# kickstart, and the kickstart clones the FEIDE repository (--repo) into
+# /opt/feide at the end of the installation. The ISO carries no password:
+# the addon asks for it at install time.
 #
 # Needs root to run: unpacking install.img must keep file ownership, the
 # ext4 rootfs.img is loop-mounted and mkksiso rebuilds efiboot.img. The
 # host must be x86_64.
 #
+# Requires: python3 (standard library only) and feide_checks.py in the
+# same directory; curl, gnupg2, rpm (rpmkeys, rpm2cpio), cpio, dnf, xorriso,
+# squashfs-tools, lorax (mkksiso), mtools, util-linux (mount). The script
+# checks for the programs first and, when any is missing, prints the dnf
+# line that installs them.
+#
+# Options:
+#
+#  ISO options:
+#   --release <release>        AlmaLinux release to build from, such as 9.8;
+#                              the boot ISO and the packages laid out
+#                              in it all come from it
+#   --kickstart <file>         kickstart or kickstart template to put on the
+#                              ISO; it must hold the %addon org_nvi_ad_join
+#                              section (no options: domain, user and
+#                              password are asked at install time). A
+#                              template (values marked @NAME@) needs all of
+#                              --hostname, --ip, --netmask, --gateway,
+#                              --nameserver and --sshkey; a plain kickstart
+#                              takes none of them
+#   --cmdline <arguments>      more kernel arguments for the boot menu,
+#                              added after the ones the boot menu always
+#                              gets: "console=ttyS0,115200n8 inst.text"
+#                              (installer in text mode on the serial
+#                              console, as on a VM with no screen). Optional
+#   --help                     print the options and exit
+#
+#  Host options:
+#   --hostname <name>          full host name, fills @HOSTNAME@
+#   --ip <address>             IPv4 address of the host, fills @IP@. With a
+#                              prefix, such as 192.0.2.10/23, the prefix
+#                              gives the netmask and --netmask is ignored
+#   --netmask <mask>           IPv4 netmask, such as 255.255.255.0, fills
+#                              @NETMASK@. Needed when --ip has no prefix
+#   --gateway <address>        IPv4 gateway, fills @GATEWAY@
+#   --nameserver <addresses>   one or more IPv4 DNS servers separated by
+#                              commas, fills @NAMESERVERS@
+#   --ntp-server <host>        NTP server for the host, such as a domain
+#                              controller, filling @NTPSERVER@; give it more
+#                              than once for more servers. Without it the
+#                              host keeps the public NTP pool, which a
+#                              firewall may block. Optional
+#   --sshkey <file>            public key file for the alma user; give it
+#                              more than once for more files. Every key in
+#                              every file gets its own sshkey line
+#
+#  Active Directory options:
+#   --join-domain <domain>     written as --domain on the %addon
+#                              org_nvi_ad_join line, so the installer does
+#                              not ask for the domain. Optional
+#   --join-user <user>         written as --user on that line, so the
+#                              installer does not ask for the join user.
+#                              Optional
+#   --join-password <password> written as --password on that line, so the
+#                              installer does not ask for it. The password
+#                              then sits in plain text in the ISO, readable
+#                              by anyone who has the ISO. Optional
+#   --add-rc4                  lets Kerberos use RC4, for a join user that
+#                              has no AES keys in Active Directory (the
+#                              password check then fails with "KDC has no
+#                              support for encryption type"). The installer
+#                              gets the crypto policy
+#                              DEFAULT:AD-SUPPORT-LEGACY, and --add-rc4 is
+#                              written on the %addon org_nvi_ad_join line,
+#                              so the installed system gets that policy for
+#                              the join only. The lasting fix is on the AD
+#                              side: AES for the join user and a new
+#                              password. Optional
+#   --allow-weak-dc-key        the host gets AD_ALLOW_WEAK_KEY='true': the
+#                              proxy accepts a domain controller certificate
+#                              with a key under 2048 bits. Without the
+#                              option the value is 'false'. Optional
+#
+#  Organization options:
+#   --organization <number>    organization number, nine digits; with
+#                              --org-name it skips the Brønnøysund lookup,
+#                              whose menu cannot be answered at boot.
+#                              Optional
+#   --org-name <name>          legal name (NAVN). Optional
+#   --ad-ou-dn <dn>            the OU whose name is the acronym. Without it
+#                              orchestrator.sh takes the one OU under the
+#                              base DN. Optional
+#   --org-mail <addresses>     FEIDE contact addresses (ORG_MAIL), comma
+#                              separated. Without it orchestrator.sh stops
+#                              at boot
+#   --contact-email <contact>  the person who registers the organization
+#                              with FEIDE, as "Full Name <address@org>";
+#                              give it more than once for more people. The
+#                              value is checked and then dropped: it goes
+#                              nowhere today and is kept for a future Sikt
+#                              API. Optional
+#   --account-pattern <list>   which account names are people
+#                              (FEIDE_PEOPLE_ACCOUNT_PATTERN), a comma
+#                              separated list of regular expressions such as
+#                              ab[0-9]{4},13jane. Without it orchestrator.sh
+#                              stops at boot
+#   --ignore-account-file <file>
+#                              file of attribute:pattern rules for accounts
+#                              to hide from FEIDE on top of
+#                              --account-pattern. The host gets it as
+#                              /etc/feide/ignore, mounted over the rules of
+#                              NVI in the image. Optional
+#   --affiliation <list>       affiliations every person gets, space
+#                              separated; default "member employee".
+#                              Optional
+#
+#  FEIDE options:
+#   --sikt-account <account>   the AD account Sikt logs in with; default
+#                              feide. Optional
+#   --public-name <name>       the public name of the proxy, the one Sikt
+#                              connects to (LDAP_HOSTNAME), such as
+#                              feide.example.no. Without it orchestrator.sh
+#                              takes feide.<domain>. Optional
+#   --two-factor <on|off>      off: Disable FEIDE second factor
+#                              authentication (TWO_FACTOR='false' on the
+#                              host). Default on. Optional
+#
+#  Certificate automation options:
+#   --acme-server <url>        https URL of the ACME directory of the
+#                              certificate authority. Give it with
+#                              --acme-eab-kid and --acme-eab-hmac-key, all
+#                              three or none. With them the host runs
+#                              certbot at first boot
+#                              (feide-certificate.service) and requests the
+#                              certificate of the public name, puts it in
+#                              place for the proxy and renews it. Without
+#                              them the host keeps its self-signed test
+#                              certificate until one is put in place by
+#                              hand. Optional
+#   --acme-eab-kid <id>        the External Account Binding key ID from the
+#                              certificate authority. Optional
+#   --acme-eab-hmac-key <key>  the External Account Binding HMAC key. It
+#                              then sits in plain text in the ISO, readable
+#                              by anyone who has the ISO; the host removes
+#                              its own copy once the certificate is issued.
+#                              Optional
+#   --acme-eab-hmac-key-file <file>
+#                              a file whose first line is the HMAC key, in
+#                              place of --acme-eab-hmac-key, so the key is
+#                              on no command line. Optional
+#
+#  Limit options:
+#   --slapd-idle-timeout <seconds>
+#                              slapd closes a connection that has sent
+#                              nothing for this many seconds
+#                              (SLAPD_IDLE_TIMEOUT). 0 turns it off. Default
+#                              30. Optional
+#   --slapd-write-timeout <seconds>
+#                              slapd closes a connection whose client has
+#                              not read the answer for this many seconds
+#                              (SLAPD_WRITE_TIMEOUT). 0 turns it off.
+#                              Default 30. Optional
+#   --connection-limit <number>
+#                              how many new connections a second reach 636,
+#                              the rest are dropped (CONNECTION_LIMIT). 1 or
+#                              more. Default 100. Optional
+#
+#  Mail options:
+#   --smtp-host <host[:port]>  the mail relay of the organization
+#                              (SMTP_HOST), as host or host:port, such as
+#                              smtp.example.no:587. The port is 25 when it
+#                              is left out. Nothing reads SMTP_HOST yet.
+#                              Optional
+#
+#  Code options:
+#   --repo <url>               https URL of the FEIDE repository the
+#                              installed host clones into /opt/feide,
+#                              filling @REPO@. Without it the host clones
+#                              https://github.com/georgemarselis-nvi/feide.
+#                              Optional
+#   --branch <name>            branch of that repository the installed host
+#                              clones, filling @BRANCH@. Without it the host
+#                              clones the default branch. Optional
+#
+#  Testing options:
+#   --debug                    the host gets
+#                              DISABLE_SIKT_ADDRESS_CHECKING='true' (any
+#                              address may query the proxy) and a throwaway
+#                              self-signed AD CA certificate at
+#                              /etc/pki/tls/certs/ad-ca.crt, so the
+#                              container starts; its TLS to AD then fails
+#                              until the real CA replaces it. Without
+#                              --debug the value is 'false' and feide-start
+#                              waits for the real CA. Optional
+#
+#   The values of the Organization, FEIDE, Limit, Mail and Testing
+#   options, of --allow-weak-dc-key and of --join-domain (as DOMAIN) are
+#   written to /etc/feide/env by scripts/prefill_env.sh in %post. The
+#   three --acme values go into /etc/feide/acme (root only): the
+#   container reads /etc/feide/env and has no use for them
+#
+# A long option takes its value after a space or after "=".
+#
 # Runs on the Python of the system (3.9 on AlmaLinux 9). The checks of the
 # values come from feide_checks.py, the file the registration form uses.
-# Where build_iso.sh has a rule of its own that differs from the form
-# (IPv4 addresses, the netmask, the release, the account pattern and the
-# SSH key lines), the rule of build_iso.sh is kept here, marked "rule of
-# build_iso.sh", until the two are made one.
+# Five rules here differ from the form: IPv4 addresses, the netmask, the
+# release, the account pattern and the SSH key lines. They are marked
+# "own rule" in the code, until the two are made one.
 #
-# The shebang carries -B and no cache directory: the script runs as root,
-# and compiled files in a directory others can write to would be code
-# that root runs.
+# The first line carries -B and no cache directory: the script runs as
+# root, and compiled files in a directory others can write to would be
+# code that root runs.
 #
 # Usage:
-#   sudo scripts/build_iso.py --release 9.8 --kickstart config/feide.ks.template --ip 192.0.2.10/24 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no
+#   sudo scripts/build_iso.py --release 9.9 --kickstart config/feide.ks.template --ip 192.0.2.10/24 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no
+#   sudo scripts/build_iso.py --release 9.9 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53,192.0.2.54 --sshkey ~/.ssh/id_ed25519.pub --sshkey /tmp/colleague.pub --join-domain example.no --join-user joinuser
+#   sudo scripts/build_iso.py --release 9.9 --kickstart config/feide.ks.template --ip 192.0.2.10/24 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no --organization 123456789 --org-name 'Example' --org-mail feide@example.no --account-pattern 'ab[0-9]{4}' --debug
 #
 # The ISO is written to /var/lib/libvirt/iso/AlmaLinux-<release>-feide-x86_64-boot.iso
-# (BUILD_ISO_OUTDIR changes the directory). All work happens in
-# anaconda/build, which is removed when the script ends, whether it worked
-# or not.
+# with mode 0600 (BUILD_ISO_OUTDIR changes the directory). All work happens
+# in anaconda/build, which is removed when the script ends, whether it
+# worked or not.
 #
 # Usable two ways:
 #   - executed directly: builds the ISO, exit 1 on failure
@@ -138,7 +341,7 @@ BUILD_ISO_OPTIONS         = ""
 # The file of --ignore-account-file in base64, on one line; empty leaves
 # the host with the ignore rules built into the image.
 BUILD_ISO_IGNORE_FILE     = ""
-# The characters POSIX calls space, for the rules of build_iso.sh.
+# The characters POSIX calls space.
 BUILD_ISO_SPACE           = " \t\n\v\f\r"
 
 # The options that take a value, and those among them whose option and
@@ -251,8 +454,8 @@ BUILD_ISO_TOOLS = [
 
 class BuildIsoStop( Exception ):
     """
-    Raised where build_iso.sh returns 1 after its message: the build ends
-    with that exit code, after the work directory is removed.
+    Raised after a message that ends the build: the script exits with
+    that code, after the work directory is removed.
     """
 
     def __init__( self, code: int = 1 ) -> None:
@@ -284,8 +487,8 @@ def build_iso_log( text: str ) -> None:
 
 def build_iso_run( argv: List[str], quiet: bool = False, cwd: Optional[str] = None ) -> None:
     """
-    Takes a command; runs it and stops the build when it fails, as set -e
-    does in build_iso.sh. quiet sends its standard output nowhere.
+    Takes a command; runs it and stops the build when it fails. quiet
+    sends its standard output nowhere.
     """
     sys.stdout.flush( )
     sys.stderr.flush( )
@@ -424,7 +627,7 @@ def build_iso_require_root( ) -> None:
 def build_iso_check_release( release: str ) -> None:
     """
     Takes a release such as 9.8. Stops unless it is 9 followed by a point
-    release. Rule of build_iso.sh: the form also asks for 9.8 or later.
+    release. Own rule: the form also asks for 9.8 or later.
     """
     if not re.fullmatch( r"9\.[0-9]+", release ):
         build_iso_log( "release must look like 9.8, got '%s'" % release )
@@ -762,9 +965,9 @@ def build_iso_quote( value: str ) -> str:
 def build_iso_check_ipv4( name: str, value: str ) -> None:
     """
     Takes a name for the message and a value. Stops unless the value is
-    four numbers from 0 to 255 with dots between them. Rule of
-    build_iso.sh: it lets 010.1.1.1 through and checks a netmask as an
-    address only, where the form does neither.
+    four numbers from 0 to 255 with dots between them. Own rule: it lets
+    010.1.1.1 through and checks a netmask as an address only, where the
+    form does neither.
     """
     match = re.fullmatch( r"([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})", value )
     if match is None or any( int( octet ) > 255 for octet in match.groups( ) ):
@@ -794,9 +997,9 @@ def build_iso_check_smtp_host( value: str ) -> None:
 def build_iso_check_account_pattern( pattern: str ) -> None:
     """
     Takes the value of --account-pattern. Stops when it holds a brace that
-    is not a whole repeat count such as {4}, {2,}, {2,4} or {,4}. Rule of
-    build_iso.sh: the braces of the whole value are checked and nothing
-    else, where the form also compiles every entry of the list.
+    is not a whole repeat count such as {4}, {2,}, {2,4} or {,4}. Own
+    rule: the braces of the whole value are checked and nothing else,
+    where the form also compiles every entry of the list.
     """
     fault = feide_checks.feide_checks_brace_fault( pattern )
     if fault is None:
@@ -944,7 +1147,7 @@ def build_iso_fill_kickstart( kickstart: str, release: str, hostname: str, ip: s
         if feide_checks.feide_checks_eab( BUILD_ISO_ACME_EAB_HMAC_KEY ) is not None:
             build_iso_log( "--acme-eab-hmac-key may hold letters, digits and + / _ = . - only" )
             raise BuildIsoStop( 1 )
-    # Rule of build_iso.sh: every line of every key file is a key, where
+    # Own rule: every line of every key file is a key, where
     # the form reads the first line of one file.
     key_pattern = r'(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+=*( [^"]*)?'
     keys: List[str] = []
