@@ -684,6 +684,26 @@ def feide_registration_boot_heading(values: Dict[str, str]) -> str:
     return ""
 
 
+def feide_registration_cleanup_heading(values: Dict[str, str]) -> str:
+    """Takes the form values; returns the line a front end shows above
+    the commands of feide_registration_cleanup_commands."""
+    why = "The ISO can hold the join password and the EAB HMAC key in plain text:"
+    if values.get("boot_from", FEIDE_REGISTRATION_DEFAULT_BOOT_FROM) == "KVM/QEMU":
+        return "When the host is up, remove the ISO and refresh the pool. Replace <pool> with the pool of %s. %s" % (FEIDE_REGISTRATION_ISO_DIR, why)
+    return "When the host is up, remove the ISO. %s" % why
+
+
+def feide_registration_cleanup_commands(values: Dict[str, str]) -> List[str]:
+    """Takes the form values; returns the commands that remove the ISO
+    once the host is built, one per line. With libvirt the pool that
+    holds the ISO is refreshed after it; virt-install has emptied the
+    CD drive of the host by then, so nothing is ejected."""
+    commands = ["sudo /usr/bin/rm %s" % shlex.quote(feide_registration_iso(values))]
+    if values.get("boot_from", FEIDE_REGISTRATION_DEFAULT_BOOT_FROM) == "KVM/QEMU":
+        commands.append("sudo virsh pool-refresh <pool>")
+    return commands
+
+
 def feide_registration_base_dn(domain: str) -> str:
     return ",".join("dc=" + label for label in domain.split("."))
 

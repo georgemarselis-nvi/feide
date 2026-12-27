@@ -38,8 +38,8 @@
 #   4. prints the values, then step 1 (send the email) with the email,
 #      then the path of the .eml file and the next steps from 2 on, then
 #      the build_iso.py command, the boot commands for the value of
-#      "Boot from" (virt-install, PowerCLI or VBoxManage) and the note
-#      about booting the ISO last
+#      "Boot from" (virt-install, PowerCLI or VBoxManage), the note
+#      about booting the ISO and the commands that remove the ISO last
 #
 # Nothing is sent and nothing on the system is changed apart from the
 # .eml file, the feide_sshkey_<domain>.pub file when an SSH key is pasted
@@ -83,8 +83,8 @@
 # user of the machine could plant compiled code for this script to run.
 #
 # Everything printed after the form is wrapped at 74 columns, except the
-# build_iso.py command and the boot commands, which stay on one line each so
-# they can be copied and pasted.
+# build_iso.py command, the boot commands and the commands that remove the
+# ISO, which stay on one line each so they can be copied and pasted.
 #
 # Requires: python3 (standard library only), feide_registration.py in the
 # same directory, bind-utils (dig), curl and jq (for discover_domain.sh
@@ -668,6 +668,10 @@ def register_org_with_sikt_main() -> int:
             print("    " + command)
         register_org_with_sikt_print()
     register_org_with_sikt_print(feide_registration.feide_registration_boot_step(style))
+    register_org_with_sikt_print()
+    register_org_with_sikt_print(style.strong(feide_registration.feide_registration_cleanup_heading(values)))
+    for command in feide_registration.feide_registration_cleanup_commands(values):
+        print("    " + command)
     return 0
 
 
