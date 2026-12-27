@@ -193,6 +193,20 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
   sent, since Active Directory has to check it.
 
 
+## What if I have my own docker host set up?
+
+The form also serves a host that already runs Docker, without needing to build
+the ISO. Set "Boot from" to `container`. Under step 5 the form then prints the
+`scripts/prefill_env.sh` command.
+
+After you set up your host and clone the repo, make sure you are joined to AD,
+because we need the Kerberos ticket. Then, run `scripts/prefill_env.sh` to write
+your values into `/etc/feide/env`.
+
+The form will still ask you for the IPv4 address, netmask, gateway, DNS servers,
+the SSH public key and the AD join user. You can ignore these fields as they are
+ignored with `container`
+
 ## After the installation
 
 The virtual machine keeps the installer ISO attached as a CD-ROM after the
