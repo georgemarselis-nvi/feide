@@ -378,6 +378,10 @@ class Form:
         # shows the error in place of the help.
         show_error = bool(error) and not field.fixed
         help_text = error if show_error else feide_registration.feide_registration_help(field)
+        # A default that is still locked says how to open it; once the
+        # user has opened the field the sentence is gone.
+        if not show_error and self.locked(field):
+            help_text = (help_text + " " if help_text else "") + "Press ENTER to change it."
         help_lines = register_org_with_sikt_wrap(help_text or "", max(10, width - 3))
         if field.warning and not show_error:
             help_lines.append([(field.warning, "bold")])
