@@ -269,6 +269,10 @@ class Form:
         self.host_gateway = feide_registration.feide_registration_discover_gateway()
         self.filled_gateway = ""
         self.filled_netmask = ""
+        # The address of this host, looked up the first time "Boot from"
+        # turns to container, and what was filled into the IP field then.
+        self.host_address: Optional[str] = None
+        self.filled_address = ""
         self.flashed = ""
         # Keys of the fields with a default that the user chose to edit.
         self.unlocked: set = set()
@@ -330,8 +334,12 @@ class Form:
         for index in range(self.top, min(len(self.fields), self.top + self.rows)):
             field = self.fields[index]
             y = self.field_y(index)
-            marker = "*" if field.required and field.key not in unused else " "
-            self.screen.addnstr(y, 1, marker, 1, curses.color_pair(3) | curses.A_BOLD)
+            # A field that is not used shows a grey dash in place of the
+            # red star.
+            if field.key in unused:
+                self.screen.addnstr(y, 1, "-", 1, curses.A_DIM)
+            else:
+                self.screen.addnstr(y, 1, "*" if field.required else " ", 1, curses.color_pair(3) | curses.A_BOLD)
             self.screen.addnstr(y, 3, field.label, self.label_width - 3)
             error = errors[field.key]
             attribute = curses.color_pair(2) if index == self.current else curses.A_UNDERLINE
@@ -458,6 +466,22 @@ class Form:
                 gateway.value = found or ""
                 self.filled_gateway = found or ""
 
+    def boot_from_changed(self) -> None:
+        """Runs after every change of "Boot from". With container an empty
+        IP field gets the address of this host, where the form most likely
+        runs. With any other value the field is emptied again when it
+        still holds what was filled in."""
+        address = self.field("ip")
+        if self.field("boot_from").value == "container":
+            if not address.value.strip():
+                if self.host_address is None:
+                    self.host_address = feide_registration.feide_registration_discover_address()
+                address.value = self.host_address
+                self.filled_address = self.host_address
+        elif self.filled_address and address.value.strip() == self.filled_address:
+            address.value = ""
+            self.filled_address = ""
+
     def run(self) -> bool:
         """Returns True when the form is done with every value valid, False
         when the user quits."""
@@ -484,6 +508,8 @@ class Form:
                 step = -1 if key == curses.KEY_LEFT else 1
                 position = field.choices.index(field.value) if field.value in field.choices else 0
                 field.value = field.choices[(position + step) % len(field.choices)]
+                if field.key == "boot_from":
+                    self.boot_from_changed()
             elif field.kind == "sshkey" and key in ("\n", curses.KEY_ENTER):
                 picked = register_org_with_sikt_pick_file(self.screen, register_org_with_sikt_start(field.value))
                 if picked is not None:

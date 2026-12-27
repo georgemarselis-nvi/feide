@@ -247,6 +247,18 @@ def feide_registration_discover_gateway() -> str:
     return ""
 
 
+def feide_registration_discover_address() -> str:
+    """Returns the IPv4 address of this host, the one its default route
+    sends from, from "ip route get". Returns an empty string when it has
+    none."""
+    out = feide_registration_run(["/usr/sbin/ip", "-4", "route", "get", "1.1.1.1"])
+    parts = (out or "").split()
+    for position, part in enumerate(parts[:-1]):
+        if part == "src" and feide_checks.feide_checks_ipv4(parts[position + 1]) is None:
+            return parts[position + 1]
+    return ""
+
+
 def feide_registration_discover_release() -> str:
     """Returns the AlmaLinux release of this host, such as 9.8. Returns the
     default when this host is not AlmaLinux 9."""
