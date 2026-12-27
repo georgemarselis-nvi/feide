@@ -46,6 +46,7 @@ from typing import List, Optional
 FEIDE_CHECKS_MINIMUM_MINOR       = 8
 FEIDE_CHECKS_DEFAULT_AFFILIATION = "member employee"
 FEIDE_CHECKS_DEFAULT_REPO        = "https://github.com/georgemarselis-nvi/feide"
+FEIDE_CHECKS_DEFAULT_BRANCH      = "main"
 FEIDE_CHECKS_BOOT_FROM           = ("host", "KVM/QEMU", "VMware", "VirtualBox")
 FEIDE_CHECKS_KEY_TYPES           = ("ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com")
 FEIDE_CHECKS_EXAMPLE_PUBLIC      = "203.0.113.10"
@@ -373,6 +374,17 @@ def feide_checks_repo( value: str ) -> Optional[str]:
     # The same rule is in build_iso.sh.
     if not re.fullmatch( r"https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._~/-]+", value.strip( ) ):
         return "This is not an https URL with no spaces or quotes, e.g. %s" % FEIDE_CHECKS_DEFAULT_REPO
+    return None
+
+
+########################################################################
+# feide_checks_branch
+########################################################################
+
+def feide_checks_branch( value: str ) -> Optional[str]:
+    # The same rule is in build_iso.sh.
+    if not re.fullmatch( r"[A-Za-z0-9][A-Za-z0-9._/-]*", value ):
+        return "A branch name holds only letters, digits, dot, dash, underscore and slash"
     return None
 
 

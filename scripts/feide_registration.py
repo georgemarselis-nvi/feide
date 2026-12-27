@@ -38,6 +38,9 @@
 #   import feide_registration
 #   fields = feide_registration.feide_registration_fields()
 #   ... the front end fills field.value for each field ...
+#   ... when the user leaves the Repository or the Branch field, and
+#       before the last check of the form:
+#   feide_registration.feide_registration_lookup_branch(fields)
 #   errors = feide_registration.feide_registration_errors(fields)
 #   values = feide_registration.feide_registration_values(fields)
 #   key = feide_registration.feide_registration_pasted_key(values)
@@ -79,6 +82,14 @@ FEIDE_REGISTRATION_SSH_ACCOUNT = "alma"
 # value equal to its default is left out of the build command.
 FEIDE_REGISTRATION_DEFAULT_AFFILIATION = feide_checks.FEIDE_CHECKS_DEFAULT_AFFILIATION
 FEIDE_REGISTRATION_DEFAULT_REPO = feide_checks.FEIDE_CHECKS_DEFAULT_REPO
+FEIDE_REGISTRATION_DEFAULT_BRANCH = feide_checks.FEIDE_CHECKS_DEFAULT_BRANCH
+# What the repositories answered about their branches, by (repository,
+# branch): True for a branch that exists, False for one that does not
+# and None when the repository could not be asked. Filled by
+# feide_registration_lookup_branch and read by feide_registration_errors.
+FEIDE_REGISTRATION_BRANCHES: Dict[Tuple[str, str], Optional[bool]] = {}
+# Seconds git gets to ask a repository for a branch.
+FEIDE_REGISTRATION_BRANCH_TIMEOUT = 10
 FEIDE_REGISTRATION_ACME_KEYS = ("acme_server", "acme_eab_kid", "acme_eab_hmac")
 FEIDE_REGISTRATION_ISO_DIR = "/var/lib/libvirt/iso"
 # The values of the "Boot from" field: where the ISO boots. Each one gets
@@ -267,6 +278,57 @@ def feide_registration_discover_sshkey() -> str:
     return keys[0] if keys else ""
 
 
+def feide_registration_branch_exists(repo: str, branch: str) -> Optional[bool]:
+    """Takes a repository and a branch name; asks the repository with
+    git ls-remote. Returns True when the branch exists and False when it
+    does not. Returns None when the repository cannot be asked: no git,
+    no network, no answer in FEIDE_REGISTRATION_BRANCH_TIMEOUT seconds or
+    a repository that wants a password. git never asks for one here."""
+    environment = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="/usr/bin/true", SSH_ASKPASS="/usr/bin/true")
+    try:
+        result = subprocess.run(["git", "ls-remote", "--exit-code", "--heads", repo, "refs/heads/" + branch], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=FEIDE_REGISTRATION_BRANCH_TIMEOUT, env=environment)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    # git ls-remote --exit-code ends with 2 when no branch matches.
+    if result.returncode == 0:
+        return True
+    if result.returncode == 2:
+        return False
+    return None
+
+
+def feide_registration_branch_key(fields: List["Field"]) -> Optional[Tuple[str, str]]:
+    """Takes the fields; returns the (repository, branch) pair to look
+    up. Returns None when there is nothing to look up: an empty branch, a
+    repository or a branch that fails its own check, or both still at
+    their defaults, a pair that is known to exist."""
+    by_key = {field.key: field.value.strip() for field in fields}
+    repo = by_key.get("repo", "")
+    branch = by_key.get("branch", "")
+    if not branch or feide_checks.feide_checks_branch(branch) is not None or feide_checks.feide_checks_repo(repo) is not None:
+        return None
+    if repo == FEIDE_REGISTRATION_DEFAULT_REPO and branch == FEIDE_REGISTRATION_DEFAULT_BRANCH:
+        return None
+    return (repo, branch)
+
+
+def feide_registration_branch_lookup_needed(fields: List["Field"]) -> bool:
+    """Takes the fields; returns True when feide_registration_lookup_branch
+    would ask a repository, so a front end can say that it is waiting."""
+    key = feide_registration_branch_key(fields)
+    return key is not None and key not in FEIDE_REGISTRATION_BRANCHES
+
+
+def feide_registration_lookup_branch(fields: List["Field"]) -> None:
+    """Takes the fields; asks the repository of the Repository field
+    whether the branch of the Branch field exists and remembers the
+    answer, once for every pair. feide_registration_errors reports a
+    branch that does not exist."""
+    key = feide_registration_branch_key(fields)
+    if key is not None and key not in FEIDE_REGISTRATION_BRANCHES:
+        FEIDE_REGISTRATION_BRANCHES[key] = feide_registration_branch_exists(key[0], key[1])
+
+
 def feide_registration_discover_sikt_addresses() -> List[str]:
     """Returns the addresses Sikt connects from, as orchestrator.sh lists
     them."""
@@ -334,6 +396,7 @@ def feide_registration_fields(progress: Optional[Callable[[str], None]] = None) 
         Field("two_factor", "Two-factor authentication", "yes", True, "Yes: FEIDE asks for a code every time a user uses a service.\nNo: Disable 2FA\nNOTE: In order to activate 2FA you need to get in contact with Sikt.", feide_checks.feide_checks_yes_no, "toggle", fixed=True),
         Field("release", "AlmaLinux release", feide_registration_discover_release(), True, "Currently we are supporting AlmaLinux 9.%d, minimum." % FEIDE_REGISTRATION_MINIMUM_MINOR, feide_checks.feide_checks_release, fixed=True),
         Field("repo", "Repository", FEIDE_REGISTRATION_DEFAULT_REPO, True, "The repository the host clones __feide-in-a-box__ from, as an https URL.\nChange it only when you install from your own copy. Press ENTER to change it.", feide_checks.feide_checks_repo, default=FEIDE_REGISTRATION_DEFAULT_REPO),
+        Field("branch", "Branch", FEIDE_REGISTRATION_DEFAULT_BRANCH, False, "Optional. The branch of the repository the host clones, when you experiment with new features.", feide_checks.feide_checks_branch, warning="SETTING THE BRANCH VALUE TURNS DEBUG ON", default=FEIDE_REGISTRATION_DEFAULT_BRANCH),
         Field("debug", "Debug build", "no", True, "Enter changes value. Setting this to yes:\n- enables feide-in-a-box to answer an LDAP/LDAPS request from any IP address.\n- creates a throw-away certificate for testing purposes\n- starts without the feide account in Active Directory", feide_checks.feide_checks_yes_no, "toggle", "NEVER ENABLE DEBUGGING IN PRODUCTION", fixed=True),
         Field("boot_from", "Boot from", FEIDE_REGISTRATION_DEFAULT_BOOT_FROM, True, "Enter changes value. Where the ISO boots:\n- host: a physical machine. No command is printed.\n- KVM/QEMU: prints the virt-install command.\n- VMware: prints the PowerCLI commands.\n- VirtualBox: prints the VBoxManage commands.", feide_checks.feide_checks_boot_from, kind="choice", fixed=True, choices=FEIDE_REGISTRATION_BOOT_FROM),
     ]
@@ -356,13 +419,17 @@ def feide_registration_errors(fields: List[Field]) -> Dict[str, Optional[str]]:
     """Takes the fields; returns what is wrong with each value, by key.
     The value is None for a good one. On top of the check of each field:
     the three certificate fields go together, so with one filled in, an
-    empty one is an error."""
+    empty one is an error. A branch that its repository does not have is
+    an error, once feide_registration_lookup_branch has asked."""
     errors = {field.key: feide_registration_error(field) for field in fields}
     acme = [field for field in fields if field.key in FEIDE_REGISTRATION_ACME_KEYS]
     if any(field.value.strip() for field in acme):
         for field in acme:
             if not field.value.strip():
                 errors[field.key] = "Fill in all three certificate values or none"
+    key = feide_registration_branch_key(fields)
+    if key is not None and FEIDE_REGISTRATION_BRANCHES.get(key) is False:
+        errors["branch"] = "The branch '%s' does not exist in %s" % (key[1], key[0])
     return errors
 
 
@@ -509,6 +576,8 @@ def feide_registration_build_command(values: Dict[str, str]) -> str:
         args += ["--affiliation", values["affiliation"]]
     if values.get("repo", FEIDE_REGISTRATION_DEFAULT_REPO) != FEIDE_REGISTRATION_DEFAULT_REPO:
         args += ["--repo", values["repo"]]
+    if values.get("branch", FEIDE_REGISTRATION_DEFAULT_BRANCH) not in ("", FEIDE_REGISTRATION_DEFAULT_BRANCH):
+        args += ["--branch", values["branch"]]
     if values["sikt_account"] != "feide":
         args += ["--sikt-account", values["sikt_account"]]
     if values.get("smtp_host"):

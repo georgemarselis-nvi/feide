@@ -66,6 +66,10 @@
 #                              the field or in the current directory.
 #                              On any other field: next field
 #   F10 or Ctrl+D              done
+#
+# Leaving the Repository or the Branch field, with ENTER or by moving
+# out of it, asks the repository whether the branch exists; a branch it
+# does not have marks the Branch field as wrong. F10 asks once more.
 #   Esc                        quit without output
 #
 # File picker keys:
@@ -440,7 +444,18 @@ class Form:
             self.draw()
         return self.screen.get_wch()
 
+    def check_branch(self) -> None:
+        """Asks the repository whether the branch exists, when that pair
+        has not been asked about yet, and says so while it waits."""
+        if feide_registration.feide_registration_branch_lookup_needed(self.fields):
+            self.message = "Checking the branch..."
+            self.draw()
+            feide_registration.feide_registration_lookup_branch(self.fields)
+            self.message = ""
+
     def move(self, step: int) -> None:
+        if self.fields[self.current].key in ("repo", "branch"):
+            self.check_branch()
         self.current = (self.current + step) % len(self.fields)
         self.cursor = len(self.fields[self.current].value)
 
@@ -505,6 +520,7 @@ class Form:
             elif key == "\x1b":
                 return False
             elif key in (curses.KEY_F10, "\x04"):
+                self.check_branch()
                 errors = feide_registration.feide_registration_errors(self.fields)
                 bad = [index for index, item in enumerate(self.fields) if errors[item.key]]
                 if not bad:
