@@ -1,4 +1,4 @@
-#!/usr/bin/python3 -Xpycache_prefix=/tmp/feide-pycache
+#!/usr/bin/python3 -B
 # scripts/register_org_with_sikt.py
 #
 # Registration form for a new FEIDE-in-a-box organisation, in the
@@ -78,10 +78,9 @@
 #   Backspace                                 up one directory
 #   Esc                                       back to the form
 #
-# The compiled modules go to feide-pycache-<uid> in the temp directory of
-# the system (/tmp unless TMPDIR says otherwise), never to
-# scripts/__pycache__. Nothing is cached when that directory is not owned
-# by the user or can be written by others.
+# The first line carries -B: Python writes no compiled modules, not to
+# scripts/__pycache__ and not to a directory in /tmp, where another
+# user of the machine could plant compiled code for this script to run.
 #
 # Everything printed after the form is wrapped at 74 columns, except the
 # build_iso.sh command and the boot commands, which stay on one line each so
@@ -98,45 +97,13 @@
 import curses
 import os
 import re
-import stat
 import sys
-import tempfile
 import textwrap
 from typing import List, Optional, Tuple
 
-
-def register_org_with_sikt_cache() -> None:
-    """Sends the compiled modules to a directory of its own in the temp
-    directory of the system, not to scripts/__pycache__. The directory is
-    named after the user id and nothing else, so no input reaches the
-    path. It holds at most one file per imported module and Python
-    version. When the directory belongs to someone else, is a link or can
-    be written by others, nothing is cached at all: another user could
-    otherwise plant compiled code there."""
-    cache = os.path.join(tempfile.gettempdir(), "feide-pycache-%d" % os.getuid())
-    try:
-        os.mkdir(cache, 0o700)
-    except FileExistsError:
-        pass
-    except OSError:
-        sys.dont_write_bytecode = True
-        return
-    try:
-        info = os.lstat(cache)
-    except OSError:
-        sys.dont_write_bytecode = True
-        return
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        sys.dont_write_bytecode = True
-        return
-    sys.pycache_prefix = cache
-
-
-register_org_with_sikt_cache()
-
-import feide_checks  # noqa: E402
-import feide_registration  # noqa: E402
-from feide_registration import Field  # noqa: E402
+import feide_checks
+import feide_registration
+from feide_registration import Field
 
 REGISTER_ORG_WITH_SIKT_RULE = "-" * 72
 # Width of everything printed after the form, except the two commands.
