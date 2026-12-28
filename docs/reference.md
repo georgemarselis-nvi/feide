@@ -8,7 +8,7 @@ with the norEdu schema.
   on 389 as well when AD_BIND_METHOD is certificate.
 - A join account with the right to add a computer object, used once by
   join_domain.sh and not stored.
-- DNS: the domain of the organisation should resolve, the domain
+- DNS: the domain of the organisation must resolve, the domain
   controllers are published in the _ldap._tcp.dc._msdcs SRV record
   and the egress address of the virtual machine has a PTR record; or
   the resolver has a resolvable name.
@@ -147,13 +147,16 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
 - The mail attribute in Active Directory is the source of a person's email
   address. NVI runs hybrid Exchange and the sync only goes one way, from Active
   Directory to Entra ID, so an address added in the cloud never reaches Active
-  Directory. FEIDE gets only what Active Directory holds, so employees use their
-  viXXXX@vetinst.no address unless aliases can be mirrored:
-  george.marselis@vetinst.no cannot be used as a FEIDE sign-in address today.
+  Directory. FEIDE gets only what Active Directory holds, so employees sign in
+  with their viXXXX@vetinst.no address. george.marselis@vetinst.no cannot be
+  used as a FEIDE sign-in address.
 - The mobile and telephoneNumber attributes are both filled in when an account
   is created, in international format with no spaces: +47 and eight digits for
   a Norwegian number, + and the country code for a foreign one. Secondary
   numbers go in otherMobile, in the same format.
+- In a stock Active Directory the owner of an account can change its own info,
+  mobile and telephoneNumber. The ignore rules and the SMS second factor rest
+  on those three attributes, so check who can write them in your directory.
 - Data that breaks the validator rules is fixed in Active Directory, never worked
   around in the proxy.
 - Active Directory carries no eduPerson or inetOrgPerson classes. In the Active
@@ -346,29 +349,119 @@ sudo scripts/orchestrator.sh /etc/feide/env
 sudo docker compose up -d
 ```
 
+## During the installation
+
+An ISO that asks for anything at install time makes the installer treat the
+installation as interactive. That is the case when the AD join password, the
+domain or the join user was not given to build_iso.py. The installer then
+waits for 'b' to begin and for ENTER at the end, and the host reboots only
+after that ENTER.
+
+An ISO built with `--join-domain`, `--join-user` and `--join-password` runs
+through and reboots on its own. The password is then in plain text in the ISO.
+
 ## After the installation
 
-The virtual machine keeps the installer ISO attached as a CD-ROM after the
-installation. Detach it on the hypervisor and delete the ISO, which is no
-longer needed and holds the values given to build_iso.py, the join password
-included when it was given. `<vm>` is the name of the virtual machine,
-`<target>` is the CD-ROM device the first command lists (for example sda) and
-`<release>` is the AlmaLinux release the ISO was built for.
+Be mindful of the ISOs you build. An ISO holds every value given to
+build_iso.py in plain text, the join password and the EAB HMAC key included.
+build_iso.py writes it readable by root only. Keep it that way, do not copy
+it to shared storage and delete it when the host is up.
+
+With KVM/QEMU, `virt-install` empties the CD drive of the virtual machine when
+the installation ends, so nothing has to be detached. Delete the ISO and
+refresh the pool it was in. The form prints both commands with the name of
+the pool; `<release>` is the AlmaLinux release the ISO was built for and
+`<pool>` the pool of `/var/lib/libvirt/iso`.
 
 ```
-virsh domblklist <vm>
+sudo /usr/bin/rm /var/lib/libvirt/iso/AlmaLinux-<release>-feide-x86_64-boot.iso
 ```
 
 ```
-virsh detach-disk <vm> <target> --config
+sudo virsh pool-refresh <pool>
+```
+
+On another hypervisor, or on a physical machine, take the ISO out of the
+drive yourself before you delete it.
+
+
+## The maintenance account
+
+`alma` is the only account that can log in to the host. It logs in over SSH
+with the keys given to `build_iso.py --sshkey` and has no password; sshd
+accepts no passwords at all. root is locked and cannot log in.
+
+`alma` administers the host with `sudo` and is in the `docker` group, so it
+manages the container.
+
+## Connections from other addresses
+
+Only the addresses of Sikt reach port 636. A connection from any other
+address is dropped and does not get a reply. The client is not told
+"connection refused": it waits until its own TCP timeout, about two minutes
+on Linux, and then reports that it cannot contact the LDAP server.
+
+A test from your own machine therefore hangs. That is the rule at work. A
+host built with `--debug` answers every address.
+
+## Upgrading
+
+To upgrade, reroll the image or upgrade and reboot the host.
+
+Reroll: build a new ISO with `scripts/build_iso.py` and install the host
+again. It gets the current AlmaLinux packages and the current code of the
+repository.
+
+Upgrade and reboot:
+
+```
+sudo dnf upgrade
 ```
 
 ```
-rm /var/lib/libvirt/iso/AlmaLinux-<release>-feide-x86_64-boot.iso
+sudo reboot
 ```
 
-The detach applies from the next start of the virtual machine.
+The container starts by itself after the reboot. `dnf upgrade` updates the
+packages of the host, Docker included. It does not change the code in
+`/opt/feide`; a reroll does.
 
+## Teardown
+
+Take a host out of service in this order. `<domain>` is the AD domain,
+`<join user>` the join account and `<vm>` the name of the virtual machine.
+
+1. On the host, stop the container:
+
+```
+sudo systemctl stop feide-start.service
+```
+
+2. On the host, remove its computer object from Active Directory:
+
+```
+sudo adcli delete-computer --domain=<domain> --login-user=<join user>
+```
+
+3. On the hypervisor, stop the virtual machine:
+
+```
+virsh destroy <vm>
+```
+
+4. On the hypervisor, remove it with its disk:
+
+```
+virsh undefine <vm> --nvram --remove-all-storage
+```
+
+When step 2, or any other `adcli` call with the join user, fails with "KDC
+has no support for encryption type", the join user has only RC4 keys. Allow
+RC4 on the host and run the command again:
+
+```
+sudo update-crypto-policies --set DEFAULT:AD-SUPPORT-LEGACY
+```
 
 ## Operation
 

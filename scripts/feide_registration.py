@@ -67,6 +67,7 @@ import pwd
 import re
 import shlex
 import subprocess
+import xml.etree.ElementTree
 from typing import Callable, Dict, List, Optional, Tuple
 
 import feide_checks
@@ -764,11 +765,48 @@ def feide_registration_boot_heading(values: Dict[str, str]) -> str:
     return ""
 
 
+# What feide_registration_pool found, per directory, so libvirt is asked
+# once and the heading and the commands name the same pool.
+FEIDE_REGISTRATION_POOLS: Dict[str, str] = {}
+
+
+def feide_registration_discover_pool(directory: str) -> str:
+    """Takes a directory; returns the name of the libvirt storage pool of
+    this machine whose target path is that directory. Returns an empty
+    string when there is none or libvirt cannot be asked. The connection
+    is read-only, which needs no root."""
+    virsh = ["/usr/bin/virsh", "--readonly", "--connect", "qemu:///system"]
+    names = feide_registration_run(virsh + ["pool-list", "--all", "--name"])
+    for name in (names or "").split():
+        described = feide_registration_run(virsh + ["pool-dumpxml", name])
+        if not described:
+            continue
+        try:
+            path = xml.etree.ElementTree.fromstring(described).findtext("target/path") or ""
+        except xml.etree.ElementTree.ParseError:
+            continue
+        if path and os.path.normpath(path) == os.path.normpath(directory):
+            return name
+    return ""
+
+
+def feide_registration_pool() -> str:
+    """Returns the libvirt storage pool of the directory the ISO is
+    written to, or an empty string. Asks libvirt the first time only."""
+    if FEIDE_REGISTRATION_ISO_DIR not in FEIDE_REGISTRATION_POOLS:
+        FEIDE_REGISTRATION_POOLS[FEIDE_REGISTRATION_ISO_DIR] = feide_registration_discover_pool(FEIDE_REGISTRATION_ISO_DIR)
+    return FEIDE_REGISTRATION_POOLS[FEIDE_REGISTRATION_ISO_DIR]
+
+
 def feide_registration_cleanup_heading(values: Dict[str, str]) -> str:
     """Takes the form values; returns the line a front end shows above
-    the commands of feide_registration_cleanup_commands."""
+    the commands of feide_registration_cleanup_commands. With libvirt it
+    names the pool of the ISO when this machine has one."""
     why = "The ISO can hold the join password and the EAB HMAC key in plain text:"
     if values.get("boot_from", FEIDE_REGISTRATION_DEFAULT_BOOT_FROM) == "KVM/QEMU":
+        pool = feide_registration_pool()
+        if pool:
+            return "The ISO %s belongs to the libvirt storage pool '%s'. Once the host is up, remove the ISO and refresh the pool. %s" % (feide_registration_iso(values), pool, why)
         return "When the host is up, remove the ISO and refresh the pool. Replace <pool> with the pool of %s. %s" % (FEIDE_REGISTRATION_ISO_DIR, why)
     return "When the host is up, remove the ISO. %s" % why
 
@@ -776,11 +814,13 @@ def feide_registration_cleanup_heading(values: Dict[str, str]) -> str:
 def feide_registration_cleanup_commands(values: Dict[str, str]) -> List[str]:
     """Takes the form values; returns the commands that remove the ISO
     once the host is built, one per line. With libvirt the pool that
-    holds the ISO is refreshed after it; virt-install has emptied the
+    holds the ISO is refreshed after it, by name when this machine has
+    it and as <pool> otherwise; virt-install has emptied the
     CD drive of the host by then, so nothing is ejected."""
     commands = ["sudo /usr/bin/rm %s" % shlex.quote(feide_registration_iso(values))]
     if values.get("boot_from", FEIDE_REGISTRATION_DEFAULT_BOOT_FROM) == "KVM/QEMU":
-        commands.append("sudo virsh pool-refresh <pool>")
+        pool = feide_registration_pool()
+        commands.append("sudo virsh pool-refresh %s" % (shlex.quote(pool) if pool else "<pool>"))
     return commands
 
 
