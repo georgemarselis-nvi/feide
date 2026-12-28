@@ -426,6 +426,39 @@ loaded for firewalld and fail2ban. The two rule sets of FEIDE-in-a-box are
 native nftables: the packet filter of AlmaLinux 9, loaded in one step and
 with rate limits and address sets built in.
 
+## Security recommendations
+
+What FEIDE-in-a-box cannot do for you, because it happens outside the box:
+
+1. Put the host behind a real firewall and allow port 636 only from the
+   addresses of Sikt there. The rules inside the container are the second
+   line of defence, not the first. I prefer the Juniper SRX line, because
+   its operating system has half the vulnerabilities exploited in real
+   attacks of the next large firewall vendor: 7 for Junos OS against 14
+   for PAN-OS, 15 for FortiOS and 19 for Cisco ASA and FTD, counted in the
+   CISA catalog of known exploited vulnerabilities of 2026-12-23.
+2. Run intrusion detection on that firewall, with detection of SYN floods.
+3. Allow SSH only from the address or network you manage the host from.
+4. Limit who has root on the hypervisor. Root there can read the memory of
+   the host.
+5. Remove the ISO after the installation, see
+   [After the installation](#after-the-installation).
+6. Never build a production host with `--debug`, `--repo` or `--branch`.
+7. Set `--account-pattern` to the account pattern you use. With the default
+   `'.*'` every account in your Active Directory can log in to FEIDE, apart
+   from anything you might have set in the ignore file.
+8. Give the two Active Directory accounts the fewest rights: the account of
+   `--sikt-account` only reads, the account of `--join-user` only joins
+   computers.
+9. Keep two-factor on. Do a risk analysis of which second factor fits you:
+   the SMS code FEIDE sends, BankID or your own multi-factor service.
+10. Collect the journal of the host on a log server.
+11. Keep the host upgraded, see [Upgrading](#upgrading).
+12. Check who can write the attributes `info`, `mobile` and
+    `telephoneNumber` in your Active Directory. The default of Microsoft
+    lets every person change them on their own account, and the SMS code
+    goes to the number in `mobile`.
+
 ## Upgrading
 
 To upgrade, reroll the image or upgrade and reboot the host.
