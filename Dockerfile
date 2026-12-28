@@ -30,7 +30,7 @@
 #   /etc/pki/tls/certs/ad-ca.crt     CA of the Active Directory LDAPS certificate
 #   /dev/log                         syslog socket of the host
 #
-# The ignore file (config/ignore, the rules of NVI) is built into the image
+# The ignore file (config/ignore) is built into the image
 # at /etc/feide/ignore, owned by root; another organisation gives its own
 # to build_iso.py --ignore-account-file, which mounts it over this one.
 #

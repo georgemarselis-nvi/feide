@@ -40,7 +40,7 @@ all:
 	cd $(STAGE)/extract && for rpm in $(STAGE)/rpms/*.rpm; do rpm2cpio $$rpm | cpio -idm --quiet; done
 	cp -p $(STAGE)/extract/usr/sbin/adcli $(STAGE)/root/usr/sbin/adcli
 	for path in $(EXTRA_FILES); do mkdir -p $(STAGE)/root/$$(dirname $$path); cp -pP $(STAGE)/extract/$$path $(STAGE)/root/$$path; done
-	cp -pr org_nvi_ad_join $(STAGE)/root/usr/share/anaconda/addons/
+	cp -pr org_join_ad $(STAGE)/root/usr/share/anaconda/addons/
 	find $(STAGE)/root -name __pycache__ -prune -exec rm -rf {} +
 	cp -p data/org.fedoraproject.Anaconda.Addons.AdJoin.service $(STAGE)/root/usr/share/anaconda/dbus/services/
 	cp -p data/org.fedoraproject.Anaconda.Addons.AdJoin.conf $(STAGE)/root/usr/share/anaconda/dbus/confs/

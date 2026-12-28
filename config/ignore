@@ -7,7 +7,7 @@
 # attribute may be named. Blank lines and lines starting with # are
 # skipped. A bad line is refused with an ALARM naming it.
 #
-# These are the rules of NVI, built into the image. Another organisation
+# These rules are built into the image. An organisation
 # gives its own file to build_iso.py --ignore-account-file; the host then
 # mounts that file over /etc/feide/ignore.
 

@@ -75,7 +75,7 @@
 #                              the boot ISO and the packages laid out
 #                              in it all come from it
 #   --kickstart <file>         kickstart or kickstart template to put on the
-#                              ISO; it must hold the %addon org_nvi_ad_join
+#                              ISO; it must hold the %addon org_join_ad
 #                              section (no options: domain, user and
 #                              password are asked at install time). A
 #                              template (values marked @NAME@) needs all of
@@ -110,7 +110,7 @@
 #
 #  Active Directory options:
 #   --join-domain <domain>     written as --domain on the %addon
-#                              org_nvi_ad_join line, so the installer does
+#                              org_join_ad line, so the installer does
 #                              not ask for the domain. Optional
 #   --join-user <user>         written as --user on that line, so the
 #                              installer does not ask for the join user.
@@ -125,7 +125,7 @@
 #                              support for encryption type"). The installer
 #                              gets the crypto policy
 #                              DEFAULT:AD-SUPPORT-LEGACY, and --add-rc4 is
-#                              written on the %addon org_nvi_ad_join line,
+#                              written on the %addon org_join_ad line,
 #                              so the installed system gets that policy for
 #                              the join only. The lasting fix is on the AD
 #                              side: AES for the join user and a new
@@ -306,7 +306,7 @@ BUILD_ISO_KEY_URL         = BUILD_ISO_MIRROR + "/RPM-GPG-KEY-AlmaLinux-9"
 # Fingerprint of "AlmaLinux OS 9 <packager@almalinux.org>", as published
 # in the AlmaLinux installation guide.
 BUILD_ISO_KEY_FINGERPRINT = "BF18AC2876178908D6E71267D36CB86CB86B3716"
-BUILD_ISO_ADDON           = "org_nvi_ad_join"
+BUILD_ISO_ADDON           = "org_join_ad"
 BUILD_ISO_DBUS_NAME       = "org.fedoraproject.Anaconda.Addons.AdJoin"
 BUILD_ISO_MOUNTED         = ""
 # Packages downloaded for the installer, the files taken from them and the
@@ -1243,7 +1243,7 @@ def build_iso_join_kickstart( kickstart: str, domain: str, user: str, password: 
     empty) and "yes" or "" for --add-rc4. Returns the path of the kickstart
     to put on the ISO: the original when all four are empty, otherwise a
     copy in the work directory, with the same file name, whose
-    %addon org_nvi_ad_join line carries them.
+    %addon org_join_ad line carries them.
     """
     if not domain and not user and not password and not add_rc4:
         return kickstart

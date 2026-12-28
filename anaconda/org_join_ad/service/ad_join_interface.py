@@ -1,4 +1,4 @@
-# anaconda/org_nvi_ad_join/service/ad_join_interface.py
+# anaconda/org_join_ad/service/ad_join_interface.py
 # What the spoke may ask the service over D-Bus: read and set the domain
 # and the user, see whether a password is set, set the password, have the
 # password from the kickstart tested and see whether RC4 is allowed. There
@@ -26,7 +26,7 @@ from dasbus.typing import *  # pylint: disable=wildcard-import,unused-wildcard-i
 
 from pyanaconda.modules.common.base import KickstartModuleInterface
 
-from org_nvi_ad_join.constants import AD_JOIN
+from org_join_ad.constants import AD_JOIN
 
 
 @dbus_interface(AD_JOIN.interface_name)

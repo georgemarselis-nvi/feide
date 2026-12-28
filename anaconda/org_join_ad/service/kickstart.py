@@ -1,5 +1,5 @@
-# anaconda/org_nvi_ad_join/service/kickstart.py
-# The %addon org_nvi_ad_join section of the kickstart. Its presence turns
+# anaconda/org_join_ad/service/kickstart.py
+# The %addon org_join_ad section of the kickstart. Its presence turns
 # the AD join on. The text-mode spoke asks at install time for whatever
 # the section does not give: --domain, --user and --password are optional
 # and are normally left out, so none of them is in the repository.
@@ -8,7 +8,7 @@
 # Kerberos use RC4 for the join, for a join user with no AES keys in
 # Active Directory.
 #
-#   %addon org_nvi_ad_join
+#   %addon org_join_ad
 #   %end
 #
 # Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
@@ -34,7 +34,7 @@ from pyanaconda.core.kickstart.addon import AddonData
 
 
 class AdJoinData(AddonData):
-    """The %addon org_nvi_ad_join section: present or not, plus the
+    """The %addon org_join_ad section: present or not, plus the
     optional domain, user and password."""
 
     def __init__(self):
@@ -48,7 +48,7 @@ class AdJoinData(AddonData):
     def handle_header(self, args, line_number=None):
         """Takes the arguments on the %addon line: the optional --domain,
         --user, --password and --add-rc4."""
-        op = KSOptionParser(prog="%addon org_nvi_ad_join", version=VERSION, description="Join the machine to Active Directory for its keytab; what is not given here is asked at install time.")
+        op = KSOptionParser(prog="%addon org_join_ad", version=VERSION, description="Join the machine to Active Directory for its keytab; what is not given here is asked at install time.")
         op.add_argument("--domain", version=VERSION, dest="domain", default="", help="The Active Directory domain, for example vetinst.no.")
         op.add_argument("--user", version=VERSION, dest="user", default="", help="The Active Directory user allowed to join machines.")
         op.add_argument("--password", version=VERSION, dest="password", default="", help="The password of that user, in plain text.")
@@ -70,13 +70,13 @@ class AdJoinData(AddonData):
         or the password."""
         if not self.seen:
             return ""
-        return "\n%%addon org_nvi_ad_join%s\n%%end\n" % (" --add-rc4" if self.add_rc4 else "")
+        return "\n%%addon org_join_ad%s\n%%end\n" % (" --add-rc4" if self.add_rc4 else "")
 
 
 class AdJoinKickstartSpecification(KickstartSpecification):
-    """Registers the %addon org_nvi_ad_join section."""
+    """Registers the %addon org_join_ad section."""
 
     version = VERSION
     addons = {
-        "org_nvi_ad_join": AdJoinData
+        "org_join_ad": AdJoinData
     }

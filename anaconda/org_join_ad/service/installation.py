@@ -1,4 +1,4 @@
-# anaconda/org_nvi_ad_join/service/installation.py
+# anaconda/org_join_ad/service/installation.py
 # The task that joins the installed machine to Active Directory at the
 # end of the installation, so it has a machine keytab at /etc/krb5.keytab.
 #
@@ -42,8 +42,8 @@ from pyanaconda.core.util import startProgram
 from pyanaconda.modules.common.errors.installation import InstallationError
 from pyanaconda.modules.common.task import Task
 
-from org_nvi_ad_join.check import ad_join_reason
-from org_nvi_ad_join.constants import AD_JOIN_KEYTAB, AD_JOIN_RC4_POLICY, AD_JOIN_UPDATE_CRYPTO_POLICIES
+from org_join_ad.check import ad_join_reason
+from org_join_ad.constants import AD_JOIN_KEYTAB, AD_JOIN_RC4_POLICY, AD_JOIN_UPDATE_CRYPTO_POLICIES
 
 log = logging.getLogger(__name__)
 

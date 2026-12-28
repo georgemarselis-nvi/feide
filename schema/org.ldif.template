@@ -22,7 +22,8 @@
 #
 # Mandatory organisation attributes per the FEIDE higher-education
 # information model: eduOrgLegalName, norEduOrgNIN, norEduOrgSchemaVersion,
-# o and mail. norEduOrgAcronym is what NVI's OU structure calls itself.
+# o and mail. norEduOrgAcronym is the name of the OU of the organisation
+# in Active Directory.
 # The organisation number must match Brønnøysundregisteret exactly.
 # ORG_MAIL_LINES is one "mail: address" line per address in ORG_MAIL,
 # built by entrypoint.sh, since mail is multi-valued.

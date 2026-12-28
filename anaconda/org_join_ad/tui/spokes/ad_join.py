@@ -1,4 +1,4 @@
-# anaconda/org_nvi_ad_join/tui/spokes/ad_join.py
+# anaconda/org_join_ad/tui/spokes/ad_join.py
 # The text-mode spoke: three fields, "Enter Active Directory domain",
 # "Enter Active Directory join user" and the masked "Enter Active Directory
 # join password". The password is tested against Active Directory, with
@@ -42,8 +42,8 @@ from simpleline.render.widgets import EntryWidget, TextWidget
 from pyanaconda.ui.categories.system import SystemCategory
 from pyanaconda.ui.tui.spokes import NormalTUISpoke
 
-from org_nvi_ad_join.check import ad_join_check
-from org_nvi_ad_join.constants import AD_JOIN
+from org_join_ad.check import ad_join_check
+from org_join_ad.constants import AD_JOIN
 
 __all__ = ["AdJoinSpoke"]
 
@@ -155,7 +155,7 @@ class AdJoinSpoke(NormalTUISpoke):
 
     @property
     def showable(self):
-        """Shown only when the kickstart holds the %addon org_nvi_ad_join section."""
+        """Shown only when the kickstart holds the %addon org_join_ad section."""
         return self._ad_join.Requested
 
     @property

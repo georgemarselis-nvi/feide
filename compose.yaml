@@ -19,9 +19,9 @@
 #   /etc/pki/tls/certs/ad-ca.crt     CA of the Active Directory LDAPS certificate
 #   /dev/log                         syslog socket of the host, which slapd logs to
 #
-# The ignore file (/etc/feide/ignore) is built into the image with the
-# rules of NVI. Another organisation mounts its own over it by adding a
-# line like the others below.
+# The ignore file (/etc/feide/ignore) is built into the image. An
+# organisation gives its own to build_iso.py --ignore-account-file, which
+# mounts it over the one in the image from compose.override.yaml.
 #
 # AD_BIND_METHOD=certificate needs the client certificate and key mounted
 # instead of the gssproxy directory; this file covers the keytab method

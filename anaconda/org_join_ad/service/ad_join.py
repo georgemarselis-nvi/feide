@@ -1,4 +1,4 @@
-# anaconda/org_nvi_ad_join/service/ad_join.py
+# anaconda/org_join_ad/service/ad_join.py
 # The D-Bus service of the addon: holds the domain, the join user and the
 # password the spoke sends, and hands them to the join task at the end of
 # the installation.
@@ -33,11 +33,11 @@ from pyanaconda.core.signal import Signal
 from pyanaconda.modules.common.base import KickstartService
 from pyanaconda.modules.common.containers import TaskContainer
 
-from org_nvi_ad_join.check import AD_JOIN_KICKSTART_TIMEOUT, ad_join_check
-from org_nvi_ad_join.constants import AD_JOIN
-from org_nvi_ad_join.service.ad_join_interface import AdJoinInterface
-from org_nvi_ad_join.service.installation import AdJoinInstallationTask
-from org_nvi_ad_join.service.kickstart import AdJoinKickstartSpecification
+from org_join_ad.check import AD_JOIN_KICKSTART_TIMEOUT, ad_join_check
+from org_join_ad.constants import AD_JOIN
+from org_join_ad.service.ad_join_interface import AdJoinInterface
+from org_join_ad.service.installation import AdJoinInstallationTask
+from org_join_ad.service.kickstart import AdJoinKickstartSpecification
 
 log = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ class AdJoin(KickstartService):
     def process_kickstart(self, data):
         """Takes the parsed kickstart; notes whether the section is there
         and keeps the domain, user and password it gives, if any."""
-        section = data.addons.org_nvi_ad_join
+        section = data.addons.org_join_ad
         self._seen = section.seen
         self._domain = section.domain
         self._user = section.user
@@ -86,12 +86,12 @@ class AdJoin(KickstartService):
 
     def setup_kickstart(self, data):
         """Writes the bare section back for /root/anaconda-ks.cfg."""
-        data.addons.org_nvi_ad_join.seen = self._seen
-        data.addons.org_nvi_ad_join.add_rc4 = self._add_rc4
+        data.addons.org_join_ad.seen = self._seen
+        data.addons.org_join_ad.add_rc4 = self._add_rc4
 
     @property
     def requested(self):
-        """True when the kickstart holds the %addon org_nvi_ad_join section."""
+        """True when the kickstart holds the %addon org_join_ad section."""
         return self._seen
 
     @property

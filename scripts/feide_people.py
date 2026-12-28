@@ -415,7 +415,7 @@ def feide_people_split_patterns(value: str) -> list[str]:
     """Takes a comma separated list of regular expressions; returns the
     entries with the spaces around them removed. A comma splits only
     outside [...], {...} and (...) and when no backslash stands before it,
-    so vi[0-9]{2,4} stays one entry. The same rule is in feide_registration.py and in
+    so ab[0-9]{2,4} stays one entry. The same rule is in feide_registration.py and in
     feide_scanner.py."""
     entries: list[str] = []
     current = ""
@@ -461,8 +461,8 @@ def feide_people_split_patterns(value: str) -> list[str]:
 def feide_people_regex_braces(value: str) -> Optional[str]:
     """Takes a regular expression that compiles; returns a sentence when
     it holds a brace that is not a whole repeat count, None otherwise.
-    Python compiles an unclosed { as a literal brace, so "vi[0-9]{" and
-    "vi[0-9]{4" pass re.compile and then match no account. A brace
+    Python compiles an unclosed { as a literal brace, so "ab[0-9]{" and
+    "ab[0-9]{4" pass re.compile and then match no account. A brace
     written as \\{ or inside [...] is a literal one and is allowed. The
     same rule is in feide_registration.py and in build_iso.py."""
     position = 0

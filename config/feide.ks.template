@@ -125,9 +125,9 @@ jq
 %end
 
 # AD join: the installer asks for the domain, the join user and the
-# password, and joins the machine for its keytab (anaconda/org_nvi_ad_join,
+# password, and joins the machine for its keytab (anaconda/org_join_ad,
 # built into the ISO)
-%addon org_nvi_ad_join
+%addon org_join_ad
 %end
 
 # Post-install
@@ -350,7 +350,7 @@ EOF
 # The ignore file of the organization, from --ignore-account-file: the
 # rules go to /etc/feide/ignore on the host, and compose.override.yaml,
 # which Docker reads next to compose.yaml, mounts that file over the
-# rules of NVI in the image. Change the rules on the host and restart
+# rules in the image. Change the rules on the host and restart
 # feide-start.service. Without the option the image keeps its own rules.
 if [[ -n '@IGNOREFILE@' ]]; then
     /usr/bin/printf '%s' '@IGNOREFILE@' | /usr/bin/base64 -d > /etc/feide/ignore

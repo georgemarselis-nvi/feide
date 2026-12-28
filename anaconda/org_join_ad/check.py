@@ -1,4 +1,4 @@
-# anaconda/org_nvi_ad_join/check.py
+# anaconda/org_join_ad/check.py
 # Tests the join password in the installer, before the installation
 # starts, so a wrong password can be typed again. A password typed in the
 # spoke and a password that came with the ISO (build_iso.py

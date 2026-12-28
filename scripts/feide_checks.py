@@ -247,7 +247,7 @@ def feide_checks_split_patterns( value: str ) -> List[str]:
     Takes a comma separated list of regular expressions; returns the
     entries with the spaces around them removed. A comma splits only
     outside [...], {...} and (...) and when no backslash stands before it,
-    so vi[0-9]{2,4} stays one entry. The same rule is in feide_people.py and in
+    so ab[0-9]{2,4} stays one entry. The same rule is in feide_people.py and in
     feide_scanner.py.
     """
     entries: List[str] = []
@@ -302,8 +302,8 @@ def feide_checks_brace_fault( value: str ) -> Optional[Tuple[str, int]]:
     Otherwise returns the first fault and its position, counted from 1:
     ( "open", position ) for a { that is not a whole repeat count and
     ( "close", position ) for a } with no opening {.
-    Python compiles an unclosed { as a literal brace, so "vi[0-9]{" and
-    "vi[0-9]{4" pass re.compile and then match no account.
+    Python compiles an unclosed { as a literal brace, so "ab[0-9]{" and
+    "ab[0-9]{4" pass re.compile and then match no account.
     """
     position = 0
     in_class = False

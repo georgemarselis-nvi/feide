@@ -1,4 +1,4 @@
-# anaconda/org_nvi_ad_join/service/__main__.py
+# anaconda/org_join_ad/service/__main__.py
 # Starts the D-Bus service; anaconda/data/org.fedoraproject.Anaconda.Addons.AdJoin.service
 # runs it.
 #
@@ -22,6 +22,6 @@ from pyanaconda.modules.common import init
 init()  # must run before the service code is imported
 
 # pylint: disable=wrong-import-position
-from org_nvi_ad_join.service.ad_join import AdJoin
+from org_join_ad.service.ad_join import AdJoin
 service = AdJoin()
 service.run()

@@ -493,7 +493,7 @@ def feide_check_split_patterns(value: str) -> list[str]:
     """Takes a comma separated list of regular expressions; returns the
     entries with the spaces around them removed. A comma splits only
     outside [...], {...} and (...) and when no backslash stands before it,
-    so vi[0-9]{2,4} stays one entry. The same rule is in feide_people.py and in
+    so ab[0-9]{2,4} stays one entry. The same rule is in feide_people.py and in
     feide_registration.py."""
     entries: list[str] = []
     current = ""
