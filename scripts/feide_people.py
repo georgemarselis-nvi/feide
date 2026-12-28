@@ -75,8 +75,9 @@
 #   accounts the ignore file matches (below).
 #
 # Ignore file: /etc/feide/ignore, or the path in FEIDE_PEOPLE_IGNORE_FILE.
-# The image carries config/ignore there, with the rules of NVI; another
-# organisation mounts its own over it in compose.yaml. It must exist (it
+# The image carries config/ignore there; an organisation gives its own
+# file to build_iso.py --ignore-account-file, which mounts it over the one
+# in the image. It must exist (it
 # may be empty), be owned by root and be writable by nobody else;
 # otherwise the program stops. One rule per line, attribute:pattern, split on the first colon.
 # Blank lines and lines starting with # are skipped. An account is ignored

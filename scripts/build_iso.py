@@ -230,8 +230,8 @@
 #   --repo <url>               https URL of the FEIDE repository the
 #                              installed host clones into /opt/feide,
 #                              filling @REPO@. Without it the host clones
-#                              https://github.com/georgemarselis-nvi/feide.
-#                              Optional
+#                              FEIDE_CHECKS_DEFAULT_REPO of
+#                              feide_checks.py. Optional
 #   --branch <name>            branch of that repository the installed host
 #                              clones, filling @BRANCH@. Without it the host
 #                              clones the default branch. Optional
