@@ -188,4 +188,6 @@ report also gives exit code 2; the report is still on stdout.
   lets only the Sikt system user search, so the scanner cannot read the
   proxy until it is given a way in.
 - Searches are paged, since Active Directory stops an unpaged search at
-  1000 entries. Paging through the proxy (back-sock) has not been tested.
+  1000 entries. The proxy does not page. A search with the paging control
+  returns every entry in one reply, and a search that marks the control as
+  critical is refused with "Critical extension is unavailable" (12).

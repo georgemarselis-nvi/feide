@@ -418,6 +418,14 @@ on Linux, and then reports that it cannot contact the LDAP server.
 A test from your own machine therefore hangs. That is the rule at work. A
 host built with `--debug` answers every address.
 
+At boot the console shows "Deprecated Driver is detected: nft_compat", the
+same for ip_set, and "bridge: filtering via arp/ip/ip6tables is no longer
+available". They are not faults. Docker writes its own rules through the
+iptables compatibility layer, which is what nft_compat is, and ip_set is
+loaded for firewalld and fail2ban. The two rule sets of FEIDE-in-a-box are
+native nftables: the packet filter of AlmaLinux 9, loaded in one step and
+with rate limits and address sets built in.
+
 ## Upgrading
 
 To upgrade, reroll the image or upgrade and reboot the host.
