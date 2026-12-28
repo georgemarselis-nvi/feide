@@ -149,6 +149,10 @@ echo "%wheel ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/alma
 # Nothing on this host uses network teaming, the nmtui screens or
 # Bluetooth.
 /usr/bin/dnf remove -y --noautoremove NetworkManager-team NetworkManager-tui teamd bluez
+# kdump is disabled above, so the tools that load a crash kernel are not
+# used. rpm -e refuses a package that another one still needs, where dnf
+# would remove both; a refusal is logged and the installation goes on.
+/usr/bin/rpm -e kexec-tools || true
 # A virtual machine uses no hardware firmware, cannot load CPU microcode
 # (the hypervisor does that) and has too few cores for irqbalance to
 # matter. A physical machine keeps all three. fwupd stays installed on
@@ -156,6 +160,13 @@ echo "%wheel ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/alma
 if /usr/bin/systemd-detect-virt --quiet --vm; then
     /usr/bin/dnf remove -y --noautoremove linux-firmware microcode_ctl
     /usr/bin/systemctl disable irqbalance.service
+    # Tools that list and tune hardware, and the leftover of
+    # linux-firmware. Each line is refused when something still needs it.
+    /usr/bin/rpm -e linux-firmware-whence || true
+    /usr/bin/rpm -e lshw || true
+    /usr/bin/rpm -e lsscsi || true
+    /usr/bin/rpm -e sg3_utils sg3_utils-libs || true
+    /usr/bin/rpm -e kernel-tools kernel-tools-libs || true
 fi
 # anaconda does not know about epel-release. If you need it, put it here
 # declaring it in %packages will hang the installation.
@@ -268,7 +279,9 @@ EOF
 /usr/bin/dnf upgrade -y --refresh
 
 # install epel-release packages that could not be installed before the repo was configured;
-/usr/bin/dnf install -y etckeeper fail2ban fail2ban-firewalld
+# fail2ban-server and not the fail2ban meta package, which also brings
+# the mail actions and esmtp; fail2ban sends no mail here.
+/usr/bin/dnf install -y etckeeper fail2ban-server fail2ban-firewalld
 
 # fail2ban: enables no jail by default; turn on the sshd jail.
 # fail2ban-firewalld makes the bans go through firewalld.
@@ -581,6 +594,10 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 EOF
+
+# Last dnf command of the installation: the downloaded packages are
+# installed, so the copies in /var/cache/dnf go.
+/usr/bin/dnf clean all
 
 /usr/bin/systemctl enable feide-build.service feide-orchestrator.service feide-certificate.service feide-start.service feide-exec-log.service
 
