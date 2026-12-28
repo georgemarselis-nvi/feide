@@ -162,8 +162,8 @@
 #                              file of attribute:pattern rules for accounts
 #                              to hide from FEIDE on top of
 #                              --account-pattern. The host gets it as
-#                              /etc/feide/ignore, mounted over the rules of
-#                              NVI in the image. Optional
+#                              /etc/feide/ignore, mounted over the rules
+#                              built into the image. Optional
 #   --affiliation <list>       affiliations every person gets, space
 #                              separated; default "member employee".
 #                              Optional
