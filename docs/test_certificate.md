@@ -4,6 +4,9 @@ A self-signed certificate for feide.vetinst.no, for testing the container
 before the real certificate is issued. FEIDE will not accept it; it is
 only for starting and testing the proxy locally.
 
+A host installed from the ISO without the ACME options creates this
+certificate by itself. The steps below are for a host you set up yourself.
+
 The certificate and key go where AlmaLinux keeps them, and the
 container expects them there:
 

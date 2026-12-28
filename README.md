@@ -53,6 +53,7 @@ receive instructions on what to do afterwards:
    * Whether your certificates are automated or you apply them by hand
    * A command that will build your installer ISO
    * The virt-install command that boots said ISO
+   * The commands that remove the ISO afterwards
 
 Use the text to copy-and-paste, as needed.
 

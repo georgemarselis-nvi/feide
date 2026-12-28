@@ -39,7 +39,10 @@
 #      then the path of the .eml file and the next steps from 2 on, then
 #      the build_iso.py command, the boot commands for the value of
 #      "Boot from" (virt-install, PowerCLI or VBoxManage), the note
-#      about booting the ISO and the commands that remove the ISO last
+#      about booting the ISO and the commands that remove the ISO last.
+#      With "Boot from" at container, a host that already runs Docker,
+#      it prints the join_domain.sh and prefill_env.sh commands in their
+#      place: no ISO is built
 #
 # Nothing is sent and nothing on the system is changed apart from the
 # .eml file, the feide_sshkey_<domain>.pub file when an SSH key is pasted
@@ -54,6 +57,10 @@
 # path typed by hand or a pasted key. An address typed with its prefix
 # fills the netmask. The gateway of this host is filled in when it is in
 # the subnet of that address.
+#
+# With "Boot from" at container the fields nothing reads are greyed out,
+# marked with a dash and take no keys, and an empty IPv4 field gets the
+# address of this machine.
 #
 # Form keys:
 #   Up, Down, Tab, Shift+Tab   move between fields

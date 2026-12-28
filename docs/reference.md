@@ -4,10 +4,12 @@ with the norEdu schema.
 
 ## Prerequisites
 
-- Active Directory, reachable from the virtual machine on LDAPS (636), and
-  on 389 as well when AD_BIND_METHOD is certificate.
-- A join account with the right to add a computer object, used once by
-  join_domain.sh and not stored.
+- Active Directory, reachable from the virtual machine on LDAPS (636), or on
+  389 with StartTLS when the domain controllers do not answer on 636. On both
+  when AD_BIND_METHOD is certificate.
+- A join account with the right to add a computer object, used once for the
+  join and stored nowhere on the host. An ISO built with `--join-password`
+  holds the password.
 - DNS: the domain of the organisation must resolve, the domain
   controllers are published in the _ldap._tcp.dc._msdcs SRV record
   and the egress address of the virtual machine has a PTR record; or
@@ -113,10 +115,12 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
 - Active Directory on premises is required. The proxy reads it over LDAP and
   binds either with Kerberos or with a client certificate; Entra ID speaks
   Graph, OIDC and SAML and offers neither.
-- The proxy connects to Active Directory over LDAPS (636) only; StartTLS
-  cannot be chosen. The one exception is AD_BIND_METHOD=certificate, which
-  falls back to StartTLS on 389 with SASL EXTERNAL when LDAPS fails, so 389
-  must also be open from the virtual machine to the domain controllers.
+- The proxy connects to Active Directory over LDAPS (636), or over StartTLS
+  on 389 when AD_TLS in the env file is starttls. orchestrator.sh sets AD_TLS:
+  ldaps when the domain controller answers on 636, starttls otherwise. With
+  AD_BIND_METHOD=certificate the proxy falls back to StartTLS on 389 with
+  SASL EXTERNAL when LDAPS fails, so 389 must also be open from the virtual
+  machine to the domain controllers.
 - Usernames are never reused: a VI number belongs to one person forever. FEIDE
   identities depend on the username, so a reused username silently grants a new
   person the old person's access. The four-digit VI pool holds 10000 numbers and
@@ -465,8 +469,11 @@ sudo update-crypto-policies --set DEFAULT:AD-SUPPORT-LEGACY
 
 ## Operation
 
-The logs stay in the journal of the virtual machine. The certificate and key are
-placed on the virtual machine by hand and mounted into the container.
+The logs stay in the journal of the virtual machine. The certificate and key
+are files on the virtual machine, mounted into the container. With the ACME
+options of build_iso.py, certbot requests the certificate at first boot and
+renews it. Without them the host starts with a self-signed test certificate,
+which you replace by hand; the form prints the commands.
 
 Start the proxy with `docker compose up` in the repository. compose.yaml
 builds the image, drops every capability except NET_ADMIN, SETUID and
@@ -625,8 +632,8 @@ one IGNORED line with the number of accounts each rule left out.
 
 Everything the container logs ends up in the journal of the virtual machine
 with readable timestamps:
-journalctl -t slapd for slapd, journalctl CONTAINER_NAME=<name> for the
-rest.
+journalctl -t slapd for slapd, journalctl CONTAINER_NAME=feide-in-a-box for
+the rest.
 
 At start, feide_people.py looks up SIKT_ACCOUNT in Active Directory with the
 credentials and the CA the requests use. It stops when the account is not
@@ -636,7 +643,9 @@ reachable (keytab, client certificate, CA, network), the lookup is one ALARM
 line and the proxy keeps running.
 
 For testing from a machine that is not a Sikt server, set
-DISABLE_SIKT_ADDRESS_CHECKING=true in the env file. feide_people.py then
+DISABLE_SIKT_ADDRESS_CHECKING=true in the env file; `build_iso.py --debug`
+does that. The container then does not load the rule that drops other
+addresses on 636, and feide_people.py
 answers requests from any address, logs each one from outside
 FEIDE_PEOPLE_SIKT_ADDRESSES as an ALARM line and logs one ALARM line at start.
 Only the system user in SIKT_BIND_DN may still search. Set it back to false,

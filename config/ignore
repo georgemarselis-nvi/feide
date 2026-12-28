@@ -8,7 +8,8 @@
 # skipped. A bad line is refused with an ALARM naming it.
 #
 # These are the rules of NVI, built into the image. Another organisation
-# mounts its own file over /etc/feide/ignore in compose.yaml.
+# gives its own file to build_iso.py --ignore-account-file; the host then
+# mounts that file over /etc/feide/ignore.
 
 # The Active Directory administrator writes "skjulmeg" ("hide me") in
 # Notes on accounts that must not reach FEIDE.
