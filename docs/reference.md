@@ -397,7 +397,7 @@ so even 500 connections a second will never eat through 4 GB of memory. If
 they do, increase the memory. An idle host uses about 700 MB.
 
 The disk is 10 GB: 512 MB for /boot/efi, 1 GB for /boot and the rest for /.
-A new host uses 2.8 GB of /.
+A new host uses 2.6 GB of /.
 
 ## The maintenance account
 
