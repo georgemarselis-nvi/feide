@@ -93,6 +93,16 @@ FEIDE_REGISTRATION_BRANCHES: Dict[Tuple[str, str], Optional[bool]] = {}
 FEIDE_REGISTRATION_BRANCH_TIMEOUT = 10
 FEIDE_REGISTRATION_ACME_KEYS = ("acme_server", "acme_eab_kid", "acme_eab_hmac")
 FEIDE_REGISTRATION_ISO_DIR = "/var/lib/libvirt/iso"
+# Where the kernel of a KVM hypervisor with an AMD processor says whether
+# it offers SEV, the memory encryption of virtual machines: Y or 1 when
+# it does.
+FEIDE_REGISTRATION_SEV_FILE = "/sys/module/kvm_amd/parameters/sev"
+FEIDE_REGISTRATION_CPUINFO_FILE = "/proc/cpuinfo"
+# What virt-install gets when the hypervisor offers SEV. The policy 0x03
+# asks for plain SEV, which starts whether SEV-ES is on or off. SEV pins
+# all memory of the host, and with a hard limit libvirt lets QEMU lock
+# that much: 5 GB in KiB, the 4 GB of the host and 1 GB for QEMU itself.
+FEIDE_REGISTRATION_SEV_OPTIONS = ["--launchSecurity", "sev,policy=0x03", "--memtune", "hard_limit=5242880"]
 # The values of the "Boot from" field: where the ISO boots. Each one gets
 # its own commands from feide_registration_boot_commands; host is a
 # physical machine and gets none. container is a host that already runs
@@ -258,6 +268,43 @@ def feide_registration_discover_address() -> str:
         if part == "src" and feide_checks.feide_checks_ipv4(parts[position + 1]) is None:
             return parts[position + 1]
     return ""
+
+
+def feide_registration_read(path: str) -> str:
+    """Takes the path of a file; returns its text. Returns an empty string
+    when the file does not exist or cannot be read."""
+    try:
+        with open(path, "r", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def feide_registration_discover_sev() -> str:
+    """Returns what this machine says about AMD SEV, the encryption of
+    the memory of a virtual machine against its hypervisor: "on" when
+    KVM offers it, "off" when the processor is an AMD EPYC and KVM does
+    not offer it, which is the case with memory encryption switched off
+    in the BIOS, and an empty string on any other machine."""
+    if feide_registration_read(FEIDE_REGISTRATION_SEV_FILE).strip() in ("Y", "1"):
+        return "on"
+    for line in feide_registration_read(FEIDE_REGISTRATION_CPUINFO_FILE).splitlines():
+        if line.startswith("model name") and "AMD EPYC" in line:
+            return "off"
+    return ""
+
+
+# What feide_registration_sev found, so the machine is read once and the
+# heading and the command agree.
+FEIDE_REGISTRATION_SEV: List[str] = []
+
+
+def feide_registration_sev() -> str:
+    """Returns feide_registration_discover_sev of this machine. Reads the
+    machine the first time only."""
+    if not FEIDE_REGISTRATION_SEV:
+        FEIDE_REGISTRATION_SEV.append(feide_registration_discover_sev())
+    return FEIDE_REGISTRATION_SEV[0]
 
 
 def feide_registration_discover_release() -> str:
@@ -677,7 +724,8 @@ def feide_registration_virt_install_command(values: Dict[str, str]) -> str:
     that creates the VM and boots it from the ISO, as in the comment of
     config/feide.ks.template: 4096 MB, 2 CPUs, a 10 GB qcow2 disk in the
     default pool, UEFI, bridge br0 and the installer on the serial console
-    of the terminal it runs in."""
+    of the terminal it runs in. When this machine offers AMD SEV the
+    command also encrypts the memory of the VM."""
     args = ["sudo", "/usr/bin/virt-install",
             "--name", values["hostname"],
             "--memory", "4096",
@@ -690,6 +738,8 @@ def feide_registration_virt_install_command(values: Dict[str, str]) -> str:
             "--graphics", "none",
             "--console", "pty,target_type=serial",
             "--wait=-1"]
+    if feide_registration_sev() == "on":
+        args += FEIDE_REGISTRATION_SEV_OPTIONS
     return " ".join(shlex.quote(arg) for arg in args)
 
 
@@ -754,10 +804,18 @@ def feide_registration_boot_commands(values: Dict[str, str]) -> List[str]:
 def feide_registration_boot_heading(values: Dict[str, str]) -> str:
     """Takes the form values; returns the line a front end shows above
     the commands of feide_registration_boot_commands, or an empty string
-    when there are none."""
+    when there are none. With libvirt it says first what this machine
+    does about AMD SEV: that the command encrypts the memory of the
+    host, or how to switch that on."""
     boot_from = values.get("boot_from", FEIDE_REGISTRATION_DEFAULT_BOOT_FROM)
     if boot_from == "KVM/QEMU":
-        return "If you use libvirt, copy and paste the following command to create the host:"
+        paste = "If you use libvirt, copy and paste the following command to create the host:"
+        sev = feide_registration_sev()
+        if sev == "on":
+            return "This hypervisor has AMD SEV switched on, so the command encrypts the memory of the host. %s" % paste
+        if sev == "off":
+            return "This hypervisor has an AMD EPYC processor with memory encryption switched off. To hide the memory of the host from the hypervisor, switch on Secure Memory Encryption in its BIOS and run this form again. %s" % paste
+        return paste
     if boot_from == "VMware":
         return "In a PowerCLI session connected to your vCenter or ESXi, run the following commands to create the host. Replace the names in < > with yours:"
     if boot_from == "VirtualBox":

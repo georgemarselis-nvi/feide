@@ -40,6 +40,10 @@
 #      the build_iso.py command, the boot commands for the value of
 #      "Boot from" (virt-install, PowerCLI or VBoxManage), the note
 #      about booting the ISO and the commands that remove the ISO last.
+#      On a KVM hypervisor that offers AMD SEV the virt-install command
+#      encrypts the memory of the host; on one with an AMD EPYC
+#      processor that does not, the line above the command says how to
+#      switch it on
 #      With "Boot from" at container, a host that already runs Docker,
 #      it prints the join_domain.sh and prefill_env.sh commands in their
 #      place: no ISO is built

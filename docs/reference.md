@@ -440,7 +440,11 @@ What FEIDE-in-a-box cannot do for you, because it happens outside the box:
 2. Run intrusion detection on that firewall, with detection of SYN floods.
 3. Allow SSH only from the address or network you manage the host from.
 4. Limit who has root on the hypervisor. Root there can read the memory of
-   the host.
+   the host. On a hypervisor with an AMD EPYC processor, encrypt the memory
+   of the host with SEV: switch on Secure Memory Encryption in the BIOS of
+   the hypervisor. The form then adds
+   `--launchSecurity sev,policy=0x03 --memtune hard_limit=5242880` to the
+   `virt-install` line it prints.
 5. Remove the ISO after the installation, see
    [After the installation](#after-the-installation).
 6. Never build a production host with `--debug`, `--repo` or `--branch`.
