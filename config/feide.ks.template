@@ -145,8 +145,19 @@ echo "%wheel ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/alma
 /usr/bin/hostnamectl --pretty feide
 # disable services
 /usr/bin/systemctl disable fwupd.service
-/usr/bin/systemctl mask fwupd.service
+/usr/bin/systemctl mask fwupd.service fwupd-refresh.timer
 /usr/bin/dnf remove -y iwl100-firmware iwl1000-firmware iwl105-firmware iwl135-firmware iwl2000-firmware iwl2030-firmware iwl3160-firmware iwl5000-firmware iwl5150-firmware iwl6000g2a-firmware iwl6050-firmware iwl7260-firmware
+# Nothing on this host uses network teaming, the nmtui screens or
+# Bluetooth.
+/usr/bin/dnf remove -y --noautoremove NetworkManager-team NetworkManager-tui teamd bluez
+# A virtual machine uses no hardware firmware, cannot load CPU microcode
+# (the hypervisor does that) and has too few cores for irqbalance to
+# matter. A physical machine keeps all three. fwupd stays installed on
+# both: shim-x64 requires the dbxtool it provides.
+if /usr/bin/systemd-detect-virt --quiet --vm; then
+    /usr/bin/dnf remove -y --noautoremove linux-firmware microcode_ctl
+    /usr/bin/systemctl disable irqbalance.service
+fi
 # anaconda does not know about epel-release. If you need it, put it here
 # declaring it in %packages will hang the installation.
 # Needed for several of the packages that follow it.
@@ -229,6 +240,8 @@ EOF
 # Docker CE: not in AlmaLinux, comes from download.docker.com
 /usr/bin/dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
 /usr/bin/dnf install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+# Rootless Docker is not used here; the package comes along with docker-ce.
+/usr/bin/dnf remove -y --noautoremove docker-ce-rootless-extras
 /usr/bin/systemctl enable docker.service
 /usr/sbin/usermod -aG docker alma
 
