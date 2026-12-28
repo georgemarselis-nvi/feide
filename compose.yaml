@@ -60,6 +60,11 @@ services:
     security_opt:
       - no-new-privileges:true
       - label=type:feide_container.process
+    # No core dumps: slapd and feide_people.py hold passwords in memory,
+    # and a dump would write that memory to the disk of the host. The
+    # limit of 0 holds on any host, whatever its own setting for dumps.
+    ulimits:
+      core: 0
     ports:
       - "636:636"
     logging:

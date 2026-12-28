@@ -396,6 +396,53 @@ The host has no swap. slapd needs about 2 kB of memory per open connection,
 so even 500 connections a second will never eat through 4 GB of memory. If
 they do, increase the memory. An idle host uses about 700 MB.
 
+Core dumps are off, on the host and in the container: a process that
+crashes leaves no copy of its memory on disk.
+
+### Turning core dumps on
+
+To investigate a crash you can turn them on by hand, on the host:
+
+1. Remove the kernel setting:
+
+```
+sudo rm /etc/sysctl.d/90-feide-coredump.conf
+```
+
+2. Load the settings of AlmaLinux again, which hand a dump to systemd:
+
+```
+sudo sysctl --system
+```
+
+3. Remove the systemd setting:
+
+```
+sudo rm /etc/systemd/coredump.conf.d/00-feide.conf
+```
+
+4. Lift the limit of the container:
+
+```
+sudo sed -i 's/core: 0/core: -1/' /opt/feide/compose.yaml
+```
+
+5. Start the container again:
+
+```
+sudo systemctl restart feide-start.service
+```
+
+6. After a crash, list the dumps:
+
+```
+sudo coredumpctl list
+```
+
+A dump holds what was in the memory of the process. systemd keeps the
+dumps in /var/lib/systemd/coredump: remove them when you are done. A
+rerolled host has core dumps off again.
+
 The disk is 10 GB: 512 MB for /boot/efi, 1 GB for /boot and the rest for /.
 A new host uses 2.5 GB of /.
 

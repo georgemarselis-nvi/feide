@@ -247,6 +247,24 @@ EOF
 /usr/bin/chmod 0600 /etc/ssh/sshd_config.d/00-feide.conf
 
 #
+# No core dumps. The memory of a process that crashes would land on
+# disk, and on this host that memory can hold passwords and Kerberos
+# keys. The kernel hands every dump to a program that throws it away,
+# and a program that changes its user leaves none either.
+/usr/bin/cat > /etc/sysctl.d/90-feide-coredump.conf << 'EOF'
+kernel.core_pattern=|/bin/false
+fs.suid_dumpable=0
+EOF
+# The second line of defence: with the setting above undone, systemd
+# still stores nothing and reads nothing of a dump.
+/usr/bin/mkdir -p /etc/systemd/coredump.conf.d
+/usr/bin/cat > /etc/systemd/coredump.conf.d/00-feide.conf << 'EOF'
+[Coredump]
+Storage=none
+ProcessSizeMax=0
+EOF
+
+#
 # Docker CE: not in AlmaLinux, comes from download.docker.com
 /usr/bin/dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
 /usr/bin/dnf install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
