@@ -34,7 +34,8 @@
 #                  as typed, in base64, without the values of
 #                  --join-password and --acme-eab-hmac-key
 #   @DEBUG@        yes with --debug, no without; with yes the host also
-#                  gets nmap and parted
+#                  gets nmap, with no it loses parted, udisks2, mdadm
+#                  and gdisk
 # Build the ISO (this template goes inside it, filled in):
 # sudo scripts/build_iso.py --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no --org-mail feide@example.no --account-pattern 'ab[0-9]{4}'
 # Roll, on the hypervisor:
@@ -150,10 +151,14 @@ echo "%wheel ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/alma
 # declaring it in %packages will hang the installation.
 # Needed for several of the packages that follow it.
 /usr/bin/dnf install -y epel-release
-# --debug only: the tools to look around with on a test host. A host
-# built without --debug does not get them.
+# --debug only: nmap, to look around with on a test host. A host built
+# without --debug does not get it, and loses the disk tools that come
+# with the minimal environment and that nothing on this host uses:
+# parted, udisks2 (which needs parted), mdadm and gdisk.
 if [[ '@DEBUG@' == yes ]]; then
-    /usr/bin/dnf install -y nmap parted
+    /usr/bin/dnf install -y nmap
+else
+    /usr/bin/dnf remove -y --noautoremove parted udisks2 mdadm gdisk
 fi
 
 ## firewall
@@ -353,7 +358,7 @@ if [[ -n '@IGNOREFILE@' ]]; then
     /usr/bin/chmod 0644 /etc/feide/ignore
     /usr/bin/cat > /opt/feide/compose.override.yaml << 'EOF'
 services:
-  feide:
+  feide-in-a-box:
     volumes:
       - type: bind
         source: /etc/feide/ignore
@@ -557,7 +562,7 @@ Requires=docker.service
 After=docker.service
 
 [Service]
-ExecStart=/usr/bin/docker events --filter container=feide --filter event=exec_create --filter event=exec_start
+ExecStart=/usr/bin/docker events --filter container=feide-in-a-box --filter event=exec_create --filter event=exec_start
 Restart=always
 RestartSec=5
 

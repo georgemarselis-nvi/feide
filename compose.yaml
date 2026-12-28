@@ -28,11 +28,11 @@
 # only.
 
 services:
-  feide:
+  feide-in-a-box:
     build: .
     image: localhost/feide-in-a-box
     pull_policy: build
-    container_name: feide
+    container_name: feide-in-a-box
     # The entrypoint stops the container when slapd or feide_people.py
     # ends. Docker then starts the container again, and keeps doing so
     # with a growing pause, one minute at most, until it stays up. A

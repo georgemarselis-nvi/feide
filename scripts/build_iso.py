@@ -246,8 +246,9 @@
 #                              until the real CA replaces it. Without
 #                              --debug the value is 'false' and feide-start
 #                              waits for the real CA. Only with --debug
-#                              the installer gets nmap and the host gets
-#                              nmap and parted. Optional
+#                              the installer and the host get nmap;
+#                              without it the host loses parted, udisks2,
+#                              mdadm and gdisk. Optional
 #
 #   The values of the Organization, FEIDE, Limit, Mail and Testing
 #   options, of --allow-weak-dc-key and of --join-domain (as DOMAIN) are

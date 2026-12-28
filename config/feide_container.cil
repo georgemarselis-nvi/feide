@@ -4,7 +4,7 @@
 ; processes of the container run confined as feide_container.process
 ; and may touch only what is listed here.
 ;
-; Made with udica from "docker inspect feide" and corrected by hand: the
+; Made with udica from "docker inspect feide-in-a-box" and corrected by hand: the
 ; gssproxy lines name the types of the system service, the lines udica
 ; wrote for /dev/logibm (a mouse device it mistook for /dev/log) are
 ; gone, and the capabilities are listed. The connection to Active
