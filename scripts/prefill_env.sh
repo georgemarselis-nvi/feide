@@ -29,7 +29,7 @@
 # (orchestrator_set), single quoted, one line each.
 #
 # Options:
-#   --domain <domain>          DOMAIN, such as vetinst.no
+#   --domain <domain>          DOMAIN, such as example.no
 #   --organization <number>    ORGANISASJONSNUMMER, nine digits; give it
 #                              with --org-name to skip the Brønnøysund
 #                              lookup and its menu
@@ -76,7 +76,7 @@
 #
 # Usage:
 #   sudo scripts/prefill_env.sh [options] [env-file]
-#   sudo scripts/prefill_env.sh --domain vetinst.no --org-mail ctlr@vetinst.no --account-pattern 'ab[0-9]{4}' --debug
+#   sudo scripts/prefill_env.sh --domain example.no --org-mail feide@example.no --account-pattern 'ab[0-9]{4}' --debug
 #
 # The env file defaults to /etc/feide/env. Runs as root only.
 #
@@ -109,7 +109,7 @@ prefill_env_usage() {
     echo "  --allow-weak-dc-key        AD_ALLOW_WEAK_KEY='true' (default 'false')" >&2
     echo "  --debug                    DISABLE_SIKT_ADDRESS_CHECKING='true' (default 'false')" >&2
     echo "  -h, --help                 print this and exit" >&2
-    echo "example: $0 --domain vetinst.no --org-mail ctlr@vetinst.no --account-pattern 'ab[0-9]{4}' /etc/feide/env" >&2
+    echo "example: $0 --domain example.no --org-mail feide@example.no --account-pattern 'ab[0-9]{4}' /etc/feide/env" >&2
 }
 
 prefill_env_log() {
@@ -144,7 +144,7 @@ prefill_env_check() {
     case "$1" in
         DOMAIN)
             if [[ ! "$2" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
-                prefill_env_log "--domain must be a domain in lower case, such as vetinst.no, got '$2'"
+                prefill_env_log "--domain must be a domain in lower case, such as example.no, got '$2'"
                 return 1
             fi
             ;;
