@@ -23,7 +23,8 @@ with the norEdu schema.
 - The CA certificate that issued the LDAPS
   certificates, obtained from the Active Directory administrators, not
   from the domain controllers over the network.
-- An AlmaLinux 9 virtual machine with Docker and the Compose plugin to run the container: a
+- An AlmaLinux 9 virtual machine with Docker and the Compose plugin to run the container:
+  4 GB of memory, 2 CPUs and a 10 GB disk, a
   network address the domain controllers can reach,
   outbound internet to brreg and the egress-IP services, inbound port 636
   open to the Sikt servers below:
@@ -388,6 +389,15 @@ sudo virsh pool-refresh <pool>
 On another hypervisor, or on a physical machine, take the ISO out of the
 drive yourself before you delete it.
 
+
+## Memory and disk
+
+The host has no swap. slapd needs about 2 kB of memory per open connection,
+so even 500 connections a second will never eat through 4 GB of memory. If
+they do, increase the memory. An idle host uses about 700 MB.
+
+The disk is 10 GB: 512 MB for /boot/efi, 1 GB for /boot and the rest for /.
+A new host uses 2.8 GB of /.
 
 ## The maintenance account
 

@@ -675,14 +675,14 @@ def feide_registration_build_command(values: Dict[str, str]) -> str:
 def feide_registration_virt_install_command(values: Dict[str, str]) -> str:
     """Takes the form values; returns the virt-install command on one line
     that creates the VM and boots it from the ISO, as in the comment of
-    config/feide.ks.template: 4096 MB, 2 CPUs, a 40 GB qcow2 disk in the
+    config/feide.ks.template: 4096 MB, 2 CPUs, a 10 GB qcow2 disk in the
     default pool, UEFI, bridge br0 and the installer on the serial console
     of the terminal it runs in."""
     args = ["sudo", "/usr/bin/virt-install",
             "--name", values["hostname"],
             "--memory", "4096",
             "--vcpus", "2",
-            "--disk", "pool=default,size=40,format=qcow2",
+            "--disk", "pool=default,size=10,format=qcow2",
             "--cdrom", feide_registration_iso(values),
             "--os-variant", "almalinux9",
             "--boot", "uefi",
@@ -696,7 +696,7 @@ def feide_registration_virt_install_command(values: Dict[str, str]) -> str:
 def feide_registration_powercli_commands(values: Dict[str, str]) -> List[str]:
     """Takes the form values; returns the PowerCLI commands, one per
     line, that create the VM on vSphere or ESXi with the characteristics
-    of the virt-install command (4 GB, 2 CPUs, a 40 GB disk, UEFI) and
+    of the virt-install command (4 GB, 2 CPUs, a 10 GB disk, UEFI) and
     boot it from the ISO. They run in a PowerCLI session that is already
     connected (Connect-VIServer). <vmhost>, <datacenter>, <datastore> and
     <network> stand for names of the site, which the form does not ask
@@ -705,7 +705,7 @@ def feide_registration_powercli_commands(values: Dict[str, str]) -> List[str]:
     iso = feide_registration_iso(values)
     return [
         "Copy-DatastoreItem -Item '%s' -Destination 'vmstore:\\<datacenter>\\<datastore>\\iso\\'" % iso,
-        "$vm = New-VM -Name '%s' -VMHost '<vmhost>' -Datastore '<datastore>' -NumCpu 2 -MemoryGB 4 -DiskGB 40 -DiskStorageFormat Thin -NetworkName '<network>' -GuestId rhel9_64Guest" % name,
+        "$vm = New-VM -Name '%s' -VMHost '<vmhost>' -Datastore '<datastore>' -NumCpu 2 -MemoryGB 4 -DiskGB 10 -DiskStorageFormat Thin -NetworkName '<network>' -GuestId rhel9_64Guest" % name,
         "$spec = New-Object VMware.Vim.VirtualMachineConfigSpec",
         "$spec.Firmware = [VMware.Vim.GuestOsDescriptorFirmwareType]::efi",
         "$vm.ExtensionData.ReconfigVM($spec)",
@@ -717,7 +717,7 @@ def feide_registration_powercli_commands(values: Dict[str, str]) -> List[str]:
 def feide_registration_vboxmanage_commands(values: Dict[str, str]) -> List[str]:
     """Takes the form values; returns the VBoxManage commands, one per
     line, that create the VM in VirtualBox with the characteristics of
-    the virt-install command (4096 MB, 2 CPUs, a 40 GB disk, UEFI, a
+    the virt-install command (4096 MB, 2 CPUs, a 10 GB disk, UEFI, a
     bridged network card) and boot it from the ISO. The installer talks
     on the serial console, which the VM offers on TCP port 2023 of the
     machine that runs VirtualBox. <interface> stands for the network
@@ -729,7 +729,7 @@ def feide_registration_vboxmanage_commands(values: Dict[str, str]) -> List[str]:
     return [
         "VBoxManage createvm --name %s --ostype RedHat_64 --register" % name,
         "VBoxManage modifyvm %s --memory 4096 --cpus 2 --firmware efi --nic1 bridged --bridgeadapter1 '<interface>' --uart1 0x3F8 4 --uartmode1 tcpserver 2023" % name,
-        "VBoxManage createmedium disk --filename %s --size 40960 --format VDI" % disk,
+        "VBoxManage createmedium disk --filename %s --size 10240 --format VDI" % disk,
         "VBoxManage storagectl %s --name SATA --add sata" % name,
         "VBoxManage storageattach %s --storagectl SATA --port 0 --device 0 --type hdd --medium %s" % (name, disk),
         "VBoxManage storageattach %s --storagectl SATA --port 1 --device 0 --type dvddrive --medium %s" % (name, iso),

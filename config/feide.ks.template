@@ -39,7 +39,7 @@
 # Build the ISO (this template goes inside it, filled in):
 # sudo scripts/build_iso.py --release 9.8 --kickstart config/feide.ks.template --hostname feide.example.no --ip 192.0.2.10 --netmask 255.255.255.0 --gateway 192.0.2.1 --nameserver 192.0.2.53 --sshkey ~/.ssh/id_ed25519.pub --join-domain example.no --org-mail feide@example.no --account-pattern 'ab[0-9]{4}'
 # Roll, on the hypervisor:
-# /usr/bin/time /usr/bin/virt-install --name feide.example.no --memory 4096 --vcpus 2 --disk pool=default,size=40,format=qcow2 --cdrom /var/lib/libvirt/iso/AlmaLinux-9.8-feide-x86_64-boot.iso --os-variant almalinux9 --boot uefi --network bridge=br0,model=e1000 --graphics none --console pty,target_type=serial --wait=-1
+# /usr/bin/time /usr/bin/virt-install --name feide.example.no --memory 4096 --vcpus 2 --disk pool=default,size=10,format=qcow2 --cdrom /var/lib/libvirt/iso/AlmaLinux-9.8-feide-x86_64-boot.iso --os-variant almalinux9 --boot uefi --network bridge=br0,model=e1000 --graphics none --console pty,target_type=serial --wait=-1
 # After roll:
 # ssh -o StrictHostKeyChecking=accept-new alma@feide.example.no
 # Tear down, on the hypervisor:
@@ -70,7 +70,6 @@ zerombr
 clearpart --all --initlabel --disklabel=gpt
 part /boot/efi --fstype=efi --size=512
 part /boot --fstype=ext4 --size=1024
-part swap --size=4096
 part / --fstype=xfs --grow
 
 # Root account disabled
