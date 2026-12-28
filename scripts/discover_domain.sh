@@ -34,7 +34,7 @@
 #      configured to use. dig reports the resolver's IP in its SERVER
 #      line; a second reverse lookup turns that into a name. On a
 #      correctly set up AD network that resolver is a domain
-#      controller and its hostname carries the domain (dc01.vetinst.no).
+#      controller and its hostname carries the domain (dc01.example.no).
 #
 # In both cases the domain is the last two labels of the name.
 #
