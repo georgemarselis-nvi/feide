@@ -179,7 +179,7 @@ entrypoint_base_dn() {
 entrypoint_derive() {
     BASE_DN=$(entrypoint_base_dn "$DOMAIN")
     # Where feide_people.py searches Active Directory. The env file may narrow it
-    # to the OU that holds people (NVI: OU=Bruker,OU=VI,DC=vetinst,DC=no);
+    # to the OU that holds people (for example OU=People,DC=example,DC=no);
     # without it the whole domain is searched.
     AD_BASE_DN=${AD_BASE_DN:-$(echo "$BASE_DN" | /usr/bin/tr 'a-z' 'A-Z')}
     DC=$(echo "$DOMAIN" | /usr/bin/cut -d. -f1)
