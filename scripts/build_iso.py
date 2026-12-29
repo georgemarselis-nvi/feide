@@ -208,7 +208,7 @@
 #                              slapd closes a connection that has sent
 #                              nothing for this many seconds
 #                              (SLAPD_IDLE_TIMEOUT). 0 turns it off. Default
-#                              30. Optional
+#                              10. Optional
 #   --slapd-write-timeout <seconds>
 #                              slapd closes a connection whose client has
 #                              not read the answer for this many seconds
@@ -408,7 +408,7 @@ BUILD_ISO_USAGE = [
     "  --acme-eab-hmac-key-file <file>  File holding the External Account Binding HMAC key. Use it in place of --acme-eab-hmac-key, to keep the key off the command line",
     "",
     "Limit options:",
-    "  --slapd-idle-timeout <seconds>   Seconds to configure slapd to close an idle connection. Defaults to 30, 0 to disable",
+    "  --slapd-idle-timeout <seconds>   Seconds to configure slapd to close an idle connection. Defaults to 10, 0 to disable",
     "  --slapd-write-timeout <seconds>  Seconds to configure slapd to close a client connection with no ACK answer. Defaults to 30, 0 to disable",
     "  --connection-limit <number>      Limit the number of connections per second to reach LDAPS. Excess connections are dropped. Defaults to 100, no way to disable this",
     "",

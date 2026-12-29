@@ -102,7 +102,7 @@ prefill_env_usage() {
     echo "  --sikt-account <account>   SIKT_ACCOUNT" >&2
     echo "  --public-name <name>       LDAP_HOSTNAME, the public name of the proxy" >&2
     echo "  --smtp-host <host[:port]>  SMTP_HOST, the mail relay, as host or host:port" >&2
-    echo "  --slapd-idle-timeout <seconds>  SLAPD_IDLE_TIMEOUT, seconds before slapd closes a silent connection, 0 turns it off (default 30)" >&2
+    echo "  --slapd-idle-timeout <seconds>  SLAPD_IDLE_TIMEOUT, seconds before slapd closes a silent connection, 0 turns it off (default 10)" >&2
     echo "  --connection-limit <number>  CONNECTION_LIMIT, how many new connections a second reach 636, the rest are dropped, 1 or more (default 100)" >&2
     echo "  --slapd-write-timeout <seconds>  SLAPD_WRITE_TIMEOUT, seconds before slapd closes a connection whose client has not read the answer, 0 turns it off (default 30)" >&2
     echo "  --two-factor <on|off>      TWO_FACTOR, 'true' for on and 'false' for off (default on)" >&2

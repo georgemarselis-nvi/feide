@@ -50,7 +50,7 @@ threads                  ${SLAPD_THREADS}
 # Seconds before slapd closes a connection that has sent nothing. A
 # request that is being answered does not count as silent. Each close
 # is logged as "closed (idletimeout)". 0 turns it off.
-# SLAPD_IDLE_TIMEOUT comes from the env file, 30 when it is not set.
+# SLAPD_IDLE_TIMEOUT comes from the env file, 10 when it is not set.
 idletimeout              ${SLAPD_IDLE_TIMEOUT}
 
 # Seconds before slapd closes a connection whose client has not read

@@ -196,7 +196,7 @@ entrypoint_derive() {
     [[ "$TWO_FACTOR" == true || "$TWO_FACTOR" == false ]] || entrypoint_fail "TWO_FACTOR in $ENTRYPOINT_ENV_FILE is neither true nor false: $TWO_FACTOR"
     # Seconds before slapd closes a connection that has sent nothing; 0
     # turns it off. 30 when the env file does not set it.
-    SLAPD_IDLE_TIMEOUT="${SLAPD_IDLE_TIMEOUT:-30}"
+    SLAPD_IDLE_TIMEOUT="${SLAPD_IDLE_TIMEOUT:-10}"
     [[ "$SLAPD_IDLE_TIMEOUT" =~ ^[0-9]+$ ]] || entrypoint_fail "SLAPD_IDLE_TIMEOUT in $ENTRYPOINT_ENV_FILE is not an integer of 0 or more seconds: $SLAPD_IDLE_TIMEOUT"
     export SLAPD_IDLE_TIMEOUT
     # Seconds before slapd closes a connection whose client has not read
