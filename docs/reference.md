@@ -396,6 +396,11 @@ The host has no swap. slapd needs about 2 kB of memory per open connection,
 so even 500 connections a second will never eat through 4 GB of memory. If
 they do, increase the memory. An idle host uses about 700 MB.
 
+slapd closes a connection that has sent nothing for 10 seconds. With the
+limit of 100 new connections a second, no more than 1 000 idle connections
+are open at once. `--slapd-idle-timeout` of build_iso.py changes the 10
+seconds, and 0 turns the closing off.
+
 Core dumps are off, on the host and in the container: a process that
 crashes leaves no copy of its memory on disk.
 
