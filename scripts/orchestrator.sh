@@ -34,7 +34,7 @@
 #   DOMAIN                  discover_domain.sh, from the egress address
 #   NAVN                    brreg_lookup.sh, from DOMAIN
 #   ORGANISASJONSNUMMER     brreg_lookup.sh, from DOMAIN
-#   NOREDUORGSCHEMAVERSION  set by hand; defaults to 2.0 if absent
+#   NOREDUORGSCHEMAVERSION  set in the env file; defaults to 2.0 if absent
 #   AD_SERVER               from the _ldap._tcp.dc._msdcs SRV record of
 #                           DOMAIN; the first domain controller listed
 #   AD_OU_DN                the OU directly under the base DN of DOMAIN
@@ -43,7 +43,7 @@
 #                           without users are dropped, and the rest are
 #                           searched for the account. No OU or more than
 #                           one stops the run with the list, and
-#                           AD_OU_DN is then set by hand
+#                           AD_OU_DN is then set in the env file
 #   NOREDUORGACRONYM        ad_ou_acronym.sh, from AD_SERVER and AD_OU_DN
 #   AD_TLS                  how feide_people.py protects its connections
 #                           to AD: ldaps (port 636) or starttls (port
@@ -51,13 +51,13 @@
 #                           answers on 636, starttls otherwise
 #   ORG_MAIL                the organisation's FEIDE contact addresses,
 #                           comma separated; defaults to feide@DOMAIN
-#                           if not set by hand
+#                           if not set in the env file
 #   EDUPERSONAFFILIATION    the affiliations every person gets, space
 #                           separated; defaults to "member employee" if
 #                           absent
 #   FEIDE_PEOPLE_ACCOUNT_PATTERN
 #                           which account names are people; defaults to
-#                           .* (every account) if not set by hand
+#                           .* (every account) if not set in the env file
 #   SIKT_ACCOUNT            the AD account Sikt logs in with; defaults to
 #                           feide if absent. feide_people.py looks it up
 #                           at start and stops when it is missing,
@@ -72,11 +72,11 @@
 #                           the addresses Sikt's servers connect from,
 #                           space separated; defaults to the list Sikt
 #                           gave if absent
-#   AD_BASE_DN              optional, set by hand; where people are
+#   AD_BASE_DN              optional, set in the env file; where people are
 #                           searched in AD. Without it, the whole domain
 #   LDAP_HOSTNAME           the public name of the proxy; defaults to
 #                           feide.<DOMAIN> if absent
-#   SIKT_TEST_URL           optional, set by hand; Sikt's LDAP test tool
+#   SIKT_TEST_URL           optional, set in the env file; Sikt's LDAP test tool
 #                           API, called once at container start. Sikt
 #                           has no such API yet (feature request
 #                           registered 2026-11-10); unset, the check is
@@ -89,7 +89,7 @@
 #                           client certificate from the Active Directory
 #                           certificate authority); defaults to keytab
 #                           if absent
-#   AD_CLIENT_ACCOUNT       set by hand when AD_BIND_METHOD is
+#   AD_CLIENT_ACCOUNT       set in the env file when AD_BIND_METHOD is
 #                           certificate; the sAMAccountName the client
 #                           certificate is issued for
 #
@@ -97,7 +97,7 @@
 # with a message naming the variable to add. Nothing is asked for
 # interactively except brreg_lookup's own menu, which a run without a
 # terminal (the feide-orchestrator unit) answers with abort; NAVN and
-# ORGANISASJONSNUMMER are then set by hand or by prefill_env.sh.
+# ORGANISASJONSNUMMER are then set in the env file or by prefill_env.sh.
 #
 # The lookups in Active Directory (AD_OU_DN, NOREDUORGACRONYM) need a
 # Kerberos ticket. When none is valid and the machine keytab exists, the

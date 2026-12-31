@@ -1,15 +1,29 @@
 # config/env-template
 #
-# Every setting of /etc/feide/env, the file the FEIDE proxy reads at start.
-# scripts/orchestrator.sh fills in what it can look up and keeps what is
-# already there, so copy this file to /etc/feide/env, set the values
-# marked "set by hand" and run orchestrator.sh for the rest.
-# scripts/prefill_env.sh sets the values marked "set by hand" from the
-# command line; scripts/build_iso.py runs it at install time.
+# This file is the reference for /etc/feide/env: every setting of the
+# proxy, what it does and its default. Not every `scripts/build_iso.py`
+# setting is present, e.g. address and the SSH key; those are set on the
+# command line, see `scripts/build_iso.py --help`. This is also the file
+# to start from when you write /etc/feide/env by hand.
 #
-# Values are single quoted and on one line each; orchestrator.sh refuses
-# line breaks. An empty value means "not set". Where a default is given, an
-# empty value uses it.
+# How the values get into /etc/feide/env:
+#   1. You pass your values to `scripts/build_iso.py` as options, for
+#      example --org-mail 'xmas@give-heart.org'.
+#   2. `scripts/build_iso.py` stores them in the kickstart on the ISO.
+#   3. During the installation of the host the kickstart runs
+#      `scripts/prefill_env.sh`, which writes them into /etc/feide/env.
+#   4. Every time the host boots, `scripts/orchestrator.sh` looks up
+#      whatever is still missing and writes that in as well.
+#
+# To write /etc/feide/env by hand, start from a copy of this file on your
+# host:
+# sudo install -m 0600 /opt/feide-in-a-box/config/env-template /etc/feide/env
+# Then, fill in accordingly. Finally, run `scripts/orchestrator.sh` for
+# feide-in-a-box to run checks and fill the rest.
+#
+# Every setting sits on a line of its own, with its value in single
+# quotes. If you leave a value empty, its default will be used. No in-line
+# comments are accepted.
 #
 # Copyright (C) 2026 Norwegian Veterinary Institute (Veterinærinstituttet)
 # Author: George Marselis <george.marselis@vetinst.no>
@@ -26,101 +40,202 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
-
-# The organisation
-
-# Domain of the organisation; orchestrator.sh finds it from the egress
-# address (discover_domain.sh).
+#
+##### Organization settings
+#
+# The domain of your organization, for example 'example.no'. Equivalent to
+# --join-domain. Left empty, `scripts/orchestrator.sh` looks it up from
+# the public DNS address of the host (discover_domain.sh).
 DOMAIN=''
-# Name and organisation number from the Brønnøysund register;
-# orchestrator.sh looks them up from DOMAIN (brreg_lookup.sh).
+#
+# The legal name and the organization number of your organization, as the
+# Brønnøysund register reports them. You set them with --org-name and
+# --organization. If they are left unset, `scripts/orchestrator.sh` tries
+# to fill them in by using the DOMAIN value to look them up in Brønnøysund
+# using `scripts/brreg_lookup.sh`.
+#
 NAVN=''
 ORGANISASJONSNUMMER=''
-# The OU in Active Directory whose name is the acronym of the
-# organisation; orchestrator.sh takes the one OU directly under the base
-# DN, Domain Controllers left out, and stops when there is not exactly
-# one; then set it by hand. orchestrator.sh reads NOREDUORGACRONYM from it.
-AD_OU_DN=''
-NOREDUORGACRONYM=''
-# Version of the norEdu* schema; default 2.0.
+#
+# The version of the norEdu schema. The default is 2.0.
 NOREDUORGSCHEMAVERSION='2.0'
-# FEIDE contact addresses of the organisation, comma separated. Defaults
-# to feide@DOMAIN when left empty.
+#
+# The addresses FEIDE uses to contact your organization, separated by
+# commas, for example 'queen@will.rock.you,xmas@give-heart.org'.
+# You set them with --org-mail. If left unset, 'feide@DOMAIN' is used.
+# Note: personal preference is to put the email of the helpdesk for
+# your organization.
 ORG_MAIL=''
-# Public name of the proxy; default feide.<DOMAIN>.
+#
+# The public DNS name of the proxy, the one Sikt uses to connect.
+# Differentiated from the host name because you might have two sets of
+# DNS servers. Use --public-name to set. If not set,
+# `scripts/build_iso.py` assigns the value of --hostname. If you leave
+# LDAP_HOSTNAME empty, `scripts/orchestrator.sh` uses 'feide.<DOMAIN>'.
 LDAP_HOSTNAME=''
-
-# Active Directory
-
-# First domain controller in the _ldap._tcp.dc._msdcs SRV record of DOMAIN;
-# orchestrator.sh finds it.
+#
+# The mail relay of your organization, as host or host:port,
+# e.g. smtp.example.no:587. The port defaults to 25.
+# Used for alerting and receiving reports from `scripts/feide_scanner.py`.
+# Set with --smtp-host. Left empty, scanning and reports are disabled.
+# v1.5 feature.
+SMTP_HOST=''
+#
+##### Active Directory settings
+#
+# The AD domain controller the proxy should talk to. Left empty,
+# `scripts/orchestrator.sh` reads the _ldap._tcp.dc._msdcs SRV
+# record of DOMAIN and uses the first DC from the results.
 AD_SERVER=''
-# ldaps (port 636) or starttls (port 389, then StartTLS); orchestrator.sh
-# picks ldaps when AD_SERVER answers on 636, starttls otherwise. Empty
-# means ldaps.
-AD_TLS=''
-# Optional, set by hand: where people are searched in Active Directory,
-# for example OU=People,DC=example,DC=no. Empty means the whole domain.
+#
+# How the proxy encrypts its connection to the domain controller:
+#   ldaps     the connection is encrypted from the start, on port 636
+#   starttls  the connection starts on port 389 and switches to
+#             encryption before anything is sent over it
+# `scripts/orchestrator.sh` tries port 636 on AD_SERVER first. If the
+# connection fails, it sets the value to 'starttls', without testing port
+# 389.
+# There is no option to use an unencrypted connection or an anonymous
+# bind.
+# Defaults to 'ldaps'.
+AD_TLS='ldaps'
+#
+# Narrows where the proxy looks for accounts in your Active Directory
+# domain, for example OU=People,DC=example,DC=no. The Sikt account must
+# be under that DN, as well. Left empty, the proxy searches the whole
+# domain. Other domains of a forest are not searched.
+# Not set by an option: edit /etc/feide/env on the host, if you got a
+# peculiar base DN.
 AD_BASE_DN=''
-# keytab (the machine keytab of a host joined to the domain) or certificate
-# (a client certificate from the Active Directory certificate authority);
-# default keytab.
+#
+# The mechanism the proxy uses to log in to Active Directory. With 'keytab'
+# it uses the Kerberos machine keytab of the host that joined the domain.
+# With 'certificate' it uses a client certificate issued and validated by
+# the CA used by Active Directory. Defaults to 'keytab'.
 AD_BIND_METHOD='keytab'
-# Set by hand when AD_BIND_METHOD is certificate: the sAMAccountName the
-# client certificate is issued for.
+#
+# Used only when AD_BIND_METHOD is 'certificate': the sAMAccountName the
+# client certificate is issued for. It is a guard against the details of
+# the client certificate changing: after the login the proxy asks Active
+# Directory which account it is logged in as and stops when the answer is
+# not this account.
+# Edit /etc/feide/env on the host to set it. Left empty, it is not used.
 AD_CLIENT_ACCOUNT=''
-# Set by hand: true makes feide_people.py accept a domain controller
-# certificate with a key under 2048 bits, which the TLS library refuses
-# otherwise ("EE certificate key too weak"); an ALARM line is logged at
-# every start while it is true. Default false. Set it back to false when
-# the domain controller has a new certificate.
+#
+# Allow/not allow the proxy to accept a domain controller certificate with
+# a key under 2048 bits. In Linux, the TLS library refuses such a key,
+# throwing "EE certificate key too weak". If true, the proxy accepts the
+# certificate but logs an ALARM line when starting.
+# Set with --allow-weak-dc-key. The default is 'false'.
+# NOTE: if you make use of this setting, please upgrade your Domain
+# Controller certificate. There is no reason in 2027 to NOT use a
+# certificate with a 4096-bit key.
 AD_ALLOW_WEAK_KEY='false'
-# Set by hand, or by build_iso.py --two-factor: false disables FEIDE
-# second factor authentication. Default true.
-TWO_FACTOR='true'
-# Set by hand, or by build_iso.py --slapd-idle-timeout: slapd closes a
-# connection that has sent nothing for this many seconds. 0 turns it
-# off. Default 10.
+#
+##### Connection settings
+#
+# Tell slapd to close an idle connection after N seconds. Set it with
+# --slapd-idle-timeout. Default is 10 seconds, 0 disables this feature.
 SLAPD_IDLE_TIMEOUT='10'
-# Set by hand, or by build_iso.py --slapd-write-timeout: slapd closes a
-# connection whose client has not read the answer for this many
-# seconds. 0 turns it off. Default 30.
+#
+# Tell slapd to close a connection whose client has not read an answer
+# for N seconds. Set it with --slapd-write-timeout. Default is 30 seconds,
+# 0 disables this feature.
 SLAPD_WRITE_TIMEOUT='30'
-# Set by hand, or by build_iso.py --connection-limit: how many new
-# connections a second reach 636. The rest are dropped while the flood
-# lasts, with a WARNING line in the log. 1 or more; the limit cannot be
-# turned off. Default 100.
+#
+# Set a limit how many new connections a second reach port 636. The rest
+# are dropped. When the limit is reached, the log gets a WARNING line:
+# "Limit of <N> new connections a second reached on 636". Set with
+# --connection-limit.
+# The effect here is to prevent a bad actor trying to SYN flood slapd.
+# Values range from 1 to 65535, with the default set to 100. Adjust as
+# needed but keep in mind that slapd is very economical with its
+# connection management.
+# This option cannot be turned off.
+#   WARNING: This option cannot replace a reputable firewall doing deep
+#   packet inspection and intrusion detection and alarming.
 CONNECTION_LIMIT='100'
-
-# People
-
-# Which account names are people, a comma separated list of regular
-# expressions. The whole sAMAccountName must match one of them, case
-# ignored, for example ab[0-9]{4},13jane. Defaults to .* (every account)
-# when left empty.
-FEIDE_PEOPLE_ACCOUNT_PATTERN=''
-# The affiliations every person gets, space separated; default
-# member employee.
-EDUPERSONAFFILIATION=''
-
-# Sikt
-
-# The Active Directory account Sikt logs in with; default feide. It must
-# be under AD_BASE_DN, enabled and matched by no rule of the ignore file;
-# feide_people.py looks it up at start and stops otherwise.
-SIKT_ACCOUNT=''
-# uid=<SIKT_ACCOUNT>,ou=people,<base DN>; orchestrator.sh builds it.
-SIKT_BIND_DN=''
-# Addresses the servers of Sikt connect from, space separated;
-# orchestrator.sh fills in the list Sikt gave.
-FEIDE_PEOPLE_SIKT_ADDRESSES=''
-# true answers requests from any address, for testing during development;
-# each request from outside FEIDE_PEOPLE_SIKT_ADDRESSES is logged as an
-# ALARM. Default false; prefill_env.sh --debug sets it to true. Must be
-# false in production.
+#
+##### Account settings
+#
+# List of regular expressions, separated by commas, representing the local
+# policy for account patterns, if any. The intent is to publish only those
+# accounts which should have FEIDE access, while disabling artifact accounts
+# such as meeting rooms and printers, living in AD.
+# Matched against `sAMAccountName`, case insensitive. Partial usernames do
+# not match: 'ab' does not match 'ab1234'.
+#   Example: 'ab[0-9]{4},13jane,karin\.nordmenn'
+# Set with --account-pattern. Left empty, '.*' is used, which means every
+# account on your AD domain will be publishable to FEIDE.
+FEIDE_PEOPLE_ACCOUNT_PATTERN='.*'
+#
+# FEIDE requires that every person gets an "affiliation", which is the
+# role the person holds within their organization, in broad categories.
+# Applications which use FEIDE use the attribute to decide what a
+# person can do, e.g. a service that lets employees in and keeps students
+# out.
+# Multiple values are accepted, separated by spaces. The full range is:
+# member student employee faculty staff affiliate alum library-walk-in
+# They form a hierarchy: an employee is always a member as well, so
+# 'employee' is never set without 'member'. That is why the default is
+# 'member employee'. 'faculty' is an employee who teaches or does
+# research, 'staff' is an employee who does not.
+# In feide-in-a-box, every person gets the same values, because no
+# situation has come up yet where this is not enough.
+# NOTE: If you are confused, do not worry: details are hard to come by.
+# Set with --affiliation.
+# Left empty, 'member employee' is used.
+EDUPERSONAFFILIATION='member employee'
+#
+# Enable/disable use of 2FA for FEIDE. FEIDE has multiple 2FA options
+# available, including SMS, BankID and using your own in-house solution.
+# You must get in touch with Sikt to enable that part and configure
+# which mechanism to use.
+# Set with --two-factor. Default is 'true'.
+TWO_FACTOR='true'
+#
+##### Sikt settings
+#
+# The Active Directory account Sikt logs in with. The account must be
+# under AD_BASE_DN and be enabled. `scripts/feide_people.py` uses this
+# value when starting. Set with --sikt-account. Defaults to 'feide'.
+#
+# Warning: the 'feide' value is a requirement from Sikt. It is provided
+# here in case you are doing some funky mapping and aliasing in your AD.
+#
+SIKT_ACCOUNT='feide'
+#
+# The addresses of the Sikt servers, separated by commas. Filled in by
+# `scripts/orchestrator.sh`. Here, it serves as a placeholder and/or in
+# case the servers change address unexpectedly.
+FEIDE_PEOPLE_SIKT_ADDRESSES='13.49.2.131,13.49.86.217,13.49.194.146,18.192.97.158,18.193.183.248,18.198.58.80,2a05:d016:15b:5a00::/56,2a05:d014:909:ad00::/56'
+#
+# Disable the guard that only Sikt servers get an answer. If set 'false',
+# the proxy refuses every request from an address outside
+# FEIDE_PEOPLE_SIKT_ADDRESSES. Set to 'true', it answers requests from
+# any address and logs each one from outside the list as an ALARM.
+# Also automatically set when --debug is set.
+# WARNING: This setting should be 'false' in production: if Sikt is limiting
+# the access their LDAP servers have, why are you not doing the same?
 DISABLE_SIKT_ADDRESS_CHECKING='false'
-# Optional, set by hand: the API of the LDAP connection test tool of Sikt,
-# called once at start. Sikt has no such API yet; empty skips the check.
+#
+##### Experimental settings
+#
+# I asked Sikt for an API with which their test tool can be made to
+# initiate an LDAP connection back to your own server. If Sikt comes
+# through with this, the feature will be used once at start.
+# The purpose is two-fold: one, we get an external test that we are
+# functional and two, we detect when Sikt is unavailable (and therefore
+# we can make an announcement locally that FEIDE is having issues).
+# Future expansion, Sikt has no such API, yet, so leave it empty.
+# Currently, the code is there but with no SIKT_TEST_URL value set
+# the check is skipped. No option sets this value.
+# Used as social pressure to Sikt to implement the API :D
+# If you need to use it, edit /etc/feide/env on the host and let me
+# know if you run into trouble.
 SIKT_TEST_URL=''
-# The account the test tool searches for; default feide.
+#
+# The account the LDAP test tool of Sikt searches for when the proxy
+# calls it through SIKT_TEST_URL. Used only when SIKT_TEST_URL is set.
+# The default is 'feide'.
 SIKT_TEST_ACCOUNT='feide'

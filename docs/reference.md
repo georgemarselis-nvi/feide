@@ -190,7 +190,7 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
   "member employee". Read more:
   https://docs.feide.no/developer_saml/attributes/edupersonaffiliation.html
 - The norEdu schema file states no version of its own, so norEduOrgSchemaVersion
-  is set by hand in the env file (NOREDUORGSCHEMAVERSION, currently 2.0) and used for the
+  is set in the env file (NOREDUORGSCHEMAVERSION, currently 2.0) and used for the
   organisation entry at startup.
 - No text from a request reaches Active Directory. The proxy fetches people with
   a fixed filter and evaluates the filter Sikt sent itself. An account name taken from a
@@ -593,7 +593,7 @@ that is missing on the virtual machine stops the start.
   virtual machine (domain, organisation number, Active Directory server, Sikt
   addresses and the rest). The entrypoint refuses to start if any value is
   missing. config/env-template lists every setting with a comment: copy it
-  to /etc/feide/env, set the values marked "set by hand" and run
+  to /etc/feide/env, fill in what you know and run
   orchestrator.sh for the rest.
 - /var/lib/gssproxy/feide: the directory with the socket of gssproxy,
   used for the Kerberos bind to Active Directory when AD_BIND_METHOD in
