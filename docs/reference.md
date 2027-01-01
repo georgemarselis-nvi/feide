@@ -319,8 +319,9 @@ sudo augenrules --load
 command the form printed.
 
 9. Put the certificate of the public name and its key in place. The key is
-owned by `ldap` and only `ldap` reads it. To start with a test certificate,
-follow [test_certificate.md](test_certificate.md).
+owned by `ldap` and only `ldap` reads it. To install them by hand or to
+start with a test certificate, follow
+[install_certificates.md](install_certificates.md).
 
 ```
 /etc/pki/tls/certs/feide.crt
