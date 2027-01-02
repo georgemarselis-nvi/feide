@@ -74,113 +74,126 @@ fields which are not needed.
 
 You run both commands as part of the steps below.
 
-### The steps in order
+### Setting up the host by hand
 
-These are the steps the ISO does for you, for a host of the Red Hat family
-that already runs Docker with the Compose plugin. Run them in this order.
+In this section we describe the steps the ISO does for you. The proxy
+requires a Red Hat family host which already runs Docker with the Compose
+plugin installed. The steps can also help you in case you need to set up
+the host by hand:
 
-1. Install the packages the scripts need:
+1. On the host, install the packages the scripts need:
 
 ```
 /usr/bin/sudo /usr/bin/dnf install -y git realmd sssd-ad sssd-tools adcli krb5-workstation gssproxy udica bind-utils jq gnutls-utils
 ```
 
-2. Clone the repository into `/opt/feide`:
+2. On the host, clone the repository into `/opt/feide` and change to that
+directory:
 
 ```
 /usr/bin/sudo /usr/bin/git clone https://github.com/georgemarselis-nvi/feide /opt/feide
-```
-
-```
 cd /opt/feide
 ```
 
-3. Create the two users the container runs as, with the same numbers on the
-host. slapd runs as `ldap` (55) and the proxy as `feide-in-a-box` (636):
+3. Create the two users the container needs to run. The host and the
+container should share the uid and the gid of these accounts. The accounts
+are `ldap` (uid=55) for `/usr/sbin/slapd` and `feide-in-a-box` (636) for
+the proxy. Also, create the settings directory under `/etc`:
 
 ```
-/usr/bin/sudo /usr/sbin/groupadd -r -g 55 ldap
-```
-
-```
-/usr/bin/sudo /usr/sbin/useradd -r -u 55 -g 55 -d /var/lib/ldap -s /sbin/nologin -c "LDAP User" ldap
-```
-
-```
+/usr/bin/sudo /usr/sbin/groupadd -r -g 55  ldap
+/usr/bin/sudo /usr/sbin/useradd  -r -u 55  -g 55 -d /var/lib/ldap -s /sbin/nologin -c "LDAP User" ldap
 /usr/bin/sudo /usr/sbin/groupadd -r -g 636 feide-in-a-box
-```
-
-```
-/usr/bin/sudo /usr/sbin/useradd -r -u 636 -g 636 -d / -s /sbin/nologin -c "FEIDE-in-a-box proxy" feide-in-a-box
-```
-
-```
+/usr/bin/sudo /usr/sbin/useradd  -r -u 636 -g 636 -d / -s /sbin/nologin -c "FEIDE-in-a-box proxy" feide-in-a-box
 /usr/bin/sudo /usr/bin/mkdir -p /etc/feide
 ```
 
-4. Join the host to Active Directory with the `scripts/join_domain.sh` command
-the form printed. The join leaves the machine keytab at `/etc/krb5.keytab`.
+4. Join the host to Active Directory with `scripts/join_domain.sh`. Give it
+the join account and your domain. It asks for the password of the account:
 
-5. Set up gssproxy, which does the Kerberos work for the container so the
+```
+/usr/bin/sudo /opt/feide/scripts/join_domain.sh --join-user <join user> <domain>
+```
+
+The join creates the machine keytab at `/etc/krb5.keytab`. If the join
+account has only RC4 keys, add `--add-rc4`.
+
+5. Use `scripts/prefill_env.sh` to fill in `/etc/feide/env` with the values
+you know. Each option sets one value. What you do not know, like the org
+number, you can leave for step 6, where `scripts/orchestrator.sh` will do
+its best to look it up:
+
+```
+/usr/bin/sudo /opt/feide/scripts/prefill_env.sh --domain example.no --organization 123456789 --org-name 'Example AS' --ad-ou-dn 'OU=XYZ,DC=example,DC=no' --org-mail feide@example.no --account-pattern 'ab[0-9]{4}' --affiliation 'member employee' --sikt-account feide --public-name feide.example.no --smtp-host smtp.example.no:587 --slapd-idle-timeout 10 --slapd-write-timeout 30 --connection-limit 100 --two-factor on /etc/feide/env
+```
+
+If you need more help, `/opt/feide/scripts/prefill_env.sh --help` has a
+short guide. Also, `config/env-template` has a detailed explanation of every
+value.
+
+Two options you need to be careful of:
+
+- `--allow-weak-dc-key` accepts a domain controller certificate with a key
+  under 2048 bits. Some domain controllers may still carry an LDAPS
+  certificate with a 1024-bit key. The TLS library of a current Red Hat
+  host will refuse the certificate, on the basis that it is
+  cryptographically weak. In this case, the proxy could not connect to the
+  domain controllers at all. This option drops the security of the host
+  temporarily until those certificates are replaced.
+- `--debug` is there to help you figure out connectivity issues from the
+  host to Sikt and the domain controllers. `--debug` disables the guard
+  that only Sikt servers get an answer back from the proxy. Be careful to
+  not run a `--debug` session in production.
+
+6. Fill in the rest of `/etc/feide/env`. `scripts/orchestrator.sh` finds
+the name and the number of your organization in Brønnøysundregisteret, the
+domain controller in DNS and the Organizational Unit in Active Directory,
+along with any other missing values. It also fetches and installs the
+certificate of the CA of your Active Directory installation into
+`/etc/pki/tls/certs/ad-ca.crt`. It requires the keytab from step 4:
+
+```
+/usr/bin/sudo /opt/feide/scripts/orchestrator.sh /etc/feide/env
+```
+
+If it cannot figure out any values, it exits and prints the settings to add
+to `/etc/feide/env`. Edit the value for the setting and run the command
+again. After a successful run, `scripts/orchestrator.sh` prints a summary
+of the values.
+
+7. Set up gssproxy, which does the Kerberos work for the container so the
 keytab stays on the host:
 
 ```
-/usr/bin/sudo /usr/bin/install -o root -g root -m 0644 config/gssproxy.conf /etc/gssproxy/80-feide.conf
-```
-
-```
-/usr/bin/sudo /usr/bin/mkdir -p /var/lib/gssproxy/feide
-```
-
-```
+/usr/bin/sudo /usr/bin/install      -o root -g root -m 0644 config/gssproxy.conf /etc/gssproxy/80-feide.conf
+/usr/bin/sudo /usr/bin/mkdir       -p /var/lib/gssproxy/feide
 /usr/bin/sudo /usr/sbin/restorecon -R /etc/gssproxy /var/lib/gssproxy
+/usr/bin/sudo /usr/bin/systemctl   enable  gssproxy.service
+/usr/bin/sudo /usr/bin/systemctl   restart gssproxy.service
 ```
 
-```
-/usr/bin/sudo /usr/bin/systemctl enable gssproxy.service
-```
-
-```
-/usr/bin/sudo /usr/bin/systemctl restart gssproxy.service
-```
-
-6. Turn SELinux on in Docker and load the policy of the container. If you
+8. Turn SELinux on in Docker and load the policy of the container. If you
 already have an `/etc/docker/daemon.json`, add `"selinux-enabled": true` to it
 and skip the first command:
 
 ```
-/usr/bin/sudo /usr/bin/install -D -o root -g root -m 0644 config/docker_daemon.json /etc/docker/daemon.json
-```
-
-```
+/usr/bin/sudo /usr/bin/install   -D -o root -g root -m 0644 config/docker_daemon.json /etc/docker/daemon.json
 /usr/bin/sudo /usr/sbin/semodule -i config/feide_container.cil /usr/share/udica/templates/base_container.cil /usr/share/udica/templates/net_container.cil
-```
-
-```
 /usr/bin/sudo /usr/bin/systemctl restart docker.service
 ```
 
-7. Record every use of Docker in the audit log, so shell access to the
+9. Record every use of Docker in the audit log, so shell access to the
 container is visible:
 
 ```
-/usr/bin/sudo /usr/bin/install -o root -g root -m 0600 config/feide_audit.rules /etc/audit/rules.d/feide.rules
-```
-
-```
+/usr/bin/sudo /usr/bin/install     -o root -g root -m 0600 config/feide_audit.rules /etc/audit/rules.d/feide.rules
 /usr/bin/sudo /usr/sbin/restorecon -R /etc/audit/rules.d
-```
-
-```
 /usr/bin/sudo /usr/sbin/augenrules --load
 ```
 
-8. Write your values into `/etc/feide/env` with the `scripts/prefill_env.sh`
-command the form printed.
-
-9. Put the certificate of the public name and its key in place. The key is
-owned by `ldap` and only `ldap` reads it. To install them by hand or to
-start with a test certificate, follow
+10. Put the certificate that has the public name of the host and its key in
+place. The key is owned by `ldap` and only `ldap` should read it. For
+instructions on how to install them by hand, follow
 [install_certificates.md](install_certificates.md).
 
 ```
@@ -188,17 +201,10 @@ start with a test certificate, follow
 /etc/pki/tls/private/feide.key
 ```
 
-10. Build the image:
+11. Build the image:
 
 ```
 /usr/bin/sudo /usr/bin/docker compose build
-```
-
-11. Let `scripts/orchestrator.sh` look up the rest of the values in Active
-Directory and fetch the certificate of its Certificate Authority:
-
-```
-/usr/bin/sudo /opt/feide/scripts/orchestrator.sh /etc/feide/env
 ```
 
 12. Start the container:
@@ -209,38 +215,49 @@ Directory and fetch the certificate of its Certificate Authority:
 
 ## During the installation
 
-An ISO that asks for anything at install time makes the installer treat the
-installation as interactive. That is the case when the AD join password, the
-domain or the join user was not given to build_iso.py. The installer then
-waits for 'b' to begin and for ENTER at the end. The host reboots only
-after that ENTER.
+Normally, you should pass the AD join password with `--join-password` to
+`scripts/build_iso.py` because the generated ISO will then be fully
+automated. Missing information during installation will make the installer
+treat the installation as interactive. If you do not want traces of the
+join password on the command line, you can either type
+```
+history 10; history -d <line where you typed the join password>
+```
+
+or skip passing the join user and password and type them during the anaconda
+installation in module 5, then enter any missing information. The installer
+will attempt to join the host to your AD domain. Then press 'b' to exit
+module 5 and 's' to start the installation. At the end the installer waits
+for ENTER. The host reboots only after that ENTER.
 
 An ISO built with `--join-domain`, `--join-user` and `--join-password` runs
-through and reboots on its own. The password is then in plain text in the ISO.
+through and reboots on its own. The password is saved in plain text in the
+ISO. You should delete the ISO after the host installation.
 
 ## After the installation
 
 Be mindful of the ISOs you build. An ISO holds every value given to
-build_iso.py in plain text, the join password and the EAB HMAC key included.
-build_iso.py writes it readable by root only. Keep it that way, do not copy
-it to shared storage and delete it when the host is up.
+`scripts/build_iso.py` in plain text, the join password, join user and the
+EAB HMAC key included. While `scripts/build_iso.py` protects the details by
+making them root-readable only, it is still not advisable to copy the ISO
+to any shared storage. In fact, you should delete it once the host is up.
 
 With KVM/QEMU, `virt-install` empties the CD drive of the host when
 the installation ends, so nothing has to be detached. Delete the ISO and
-refresh the pool it was in. The form prints both commands with the name of
-the pool; `<release>` is the AlmaLinux release the ISO was built for and
-`<pool>` the pool of `/var/lib/libvirt/iso`.
+refresh the pool it was in. It is easily regenerated in less than 5 minutes,
+anyway, so nothing special is lost:
 
 ```
-/usr/bin/sudo /usr/bin/rm /var/lib/libvirt/iso/AlmaLinux-<release>-feide-x86_64-boot.iso
+feide_iso=$(/usr/bin/sudo /usr/bin/find /var/lib/libvirt/iso -name 'AlmaLinux-*-feide-x86_64-boot.iso' -print -quit)
+feide_pool=$(/usr/bin/sudo /usr/bin/virsh vol-pool "${feide_iso}")
+/usr/bin/sudo /usr/bin/find /var/lib/libvirt/iso -name 'AlmaLinux-*-feide-x86_64-boot.iso' -print -delete
+/usr/bin/sudo /usr/bin/virsh pool-refresh "${feide_pool}"
+unset feide_iso feide_pool
 ```
 
-```
-/usr/bin/sudo /usr/bin/virsh pool-refresh <pool>
-```
-
-On another hypervisor, or on a physical machine, take the ISO out of the
-drive yourself before you delete it.
+If you use the form, it will print both commands you need to remove the ISO
+and refresh the pool. On another hypervisor or on a physical machine make
+sure to eject the ISO out of the drive and then delete it.
 
 ## Memory and disk
 
@@ -374,7 +391,7 @@ missing on the host stops the start.
   socket and nothing in the container can read the keytab. The kickstart
   installs gssproxy and its configuration and creates the `feide-in-a-box`
   user, with user ID 636 as in the image. To do the same by hand, follow
-  steps 3 and 5 of [The steps in order](#the-steps-in-order).
+  steps 3 and 7 of [Setting up the host by hand](#setting-up-the-host-by-hand).
 - `/etc/pki/tls/certs/feide.crt` and `/etc/pki/tls/private/feide.key` are
   the public certificate with its chain and the key for the LDAPS name.
   slapd reads the key as the `ldap` user of the container, so on the host
@@ -416,8 +433,8 @@ the host is relabelled.
 
 Docker applies SELinux to containers only when `/etc/docker/daemon.json`
 says so. `config/docker_daemon.json` is that file. The kickstart installs
-it and loads the policy. To do the same by hand, follow step 6 of
-[The steps in order](#the-steps-in-order).
+it and loads the policy. To do the same by hand, follow step 8 of
+[Setting up the host by hand](#setting-up-the-host-by-hand).
 
 The policy was made with udica and corrected against the audit log. A
 change to the code can give the container something new to reach, which
@@ -456,7 +473,7 @@ started in the container with docker exec, a shell included:
 ```
 
 The kickstart installs both. To install the audit rules by hand, follow
-step 7 of [The steps in order](#the-steps-in-order).
+step 9 of [Setting up the host by hand](#setting-up-the-host-by-hand).
 
 ### The ignore file
 
@@ -831,26 +848,39 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
 
 ### Implementation
 
-- Two-factor authentication is on by default. set `build_iso.py --two-factor off`, or
-  TWO_FACTOR='false' in the env file, turns it off.
-- Some attributes have no source in Active Directory. `eduPersonAffiliation` is one:
-  The proxy hardwires every person to carry the same two values, member and employee.
-  If there is a need for different values, edit the env file or file an issue on github.
+- The two-factor authentication setting is on by default, even if you have
+  not configured it on the FEIDE portal side. Set
+  `build_iso.py --two-factor off` or TWO_FACTOR='false' in the env file to
+  turn it off. With it off, the proxy sends neither of the two attributes
+  below. With the setting on, it sends both for each person:
+  - `norEduPersonAuthnMethod` tells FEIDE that the person gets the code by
+    SMS, on the number in `mobile`.
+  - `norEduPersonServiceAuthnLevel` tells FEIDE to ask the person for a
+    second factor on every service.
+- FEIDE requires some attributes that the default Active Directory LDAP
+  schema does not have. The proxy hardwires these values to avoid altering
+  Active Directory. `eduPersonAffiliation` is one: Every person carries the
+  same two values, member and employee. If there is a need for different
+  values, edit the env file or file an issue on GitHub.
   Roles stack: an employee is "member employee", an office worker
   "member employee staff", a teacher "member employee faculty".
   `build_iso.py --affiliation` sets the list for everybody. Defaults to
   "member employee". Read more:
   https://docs.feide.no/developer_saml/attributes/edupersonaffiliation.html
-- The norEdu schema file states no version of its own, so norEduOrgSchemaVersion
-  is set in the env file (NOREDUORGSCHEMAVERSION, currently 2.0) and used for the
-  organization entry at startup.
-- No text from a request reaches Active Directory. The proxy fetches people with
-  a fixed filter and evaluates the filter Sikt sent itself. An account name taken from a
-  request (a uid in a filter, a search base or a bind DN) is accepted only when it
-  holds letters, digits, ".", "-" and "\_" and matches the account pattern; it is
-  then rebuilt from the character list of the program. Only the rebuilt name
-  is sent to Active Directory. The bind password is the one value passed on as
-  sent, since Active Directory has to check it as is.
+- `norEduOrgSchemaVersion` is another hardwired value. The norEdu schema
+  file states no version of its own. Unfortunately, FEIDE requires a
+  version number for the schema. So the proxy sets it to `2.0`
+  (`NOREDUORGSCHEMAVERSION` in the env file) and uses it to fix this
+  unfortunate contradiction.
+- No text from a request reaches Active Directory directly. This is also an
+  explicit design decision: no external input is passed on as-is.
+  The proxy fetches people with a fixed filter and evaluates the filter Sikt
+  sent itself. An account name taken from a request (a uid in a filter, a
+  search base or a bind DN) is accepted only when it holds letters, digits,
+  ".", "-" and "\_" and matches the account pattern; it is then rebuilt from
+  the character list of the program. Only the rebuilt name is sent to Active
+  Directory. The bind password is the one value passed on as sent, since
+  Active Directory has to check the exact value.
 
 [^1]: A unit is a part of an organization with a Brønnøysundregisteret
 number of its own, such as one school of a kommune.
