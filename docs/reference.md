@@ -831,12 +831,11 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
 
 ### Implementation
 
-- Two-factor authentication is on by default. `build_iso.py --two-factor off`, or
+- Two-factor authentication is on by default. set `build_iso.py --two-factor off`, or
   TWO_FACTOR='false' in the env file, turns it off.
-- Some attributes have no source in Active Directory. eduPersonAffiliation is one:
-  every person carries the same two values, member and employee, so nothing
-  per user needs storing. Values like this are set in the env file and
-  written into the configuration template at startup.
+- Some attributes have no source in Active Directory. `eduPersonAffiliation` is one:
+  The proxy hardwires every person to carry the same two values, member and employee.
+  If there is a need for different values, edit the env file or file an issue on github.
   Roles stack: an employee is "member employee", an office worker
   "member employee staff", a teacher "member employee faculty".
   `build_iso.py --affiliation` sets the list for everybody. Defaults to
@@ -848,10 +847,10 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
 - No text from a request reaches Active Directory. The proxy fetches people with
   a fixed filter and evaluates the filter Sikt sent itself. An account name taken from a
   request (a uid in a filter, a search base or a bind DN) is accepted only when it
-  holds letters, digits, ".", "-" and "_" and matches the account pattern; it is
+  holds letters, digits, ".", "-" and "\_" and matches the account pattern; it is
   then rebuilt from the character list of the program. Only the rebuilt name
   is sent to Active Directory. The bind password is the one value passed on as
-  sent, since Active Directory has to check it.
+  sent, since Active Directory has to check it as is.
 
 [^1]: A unit is a part of an organization with a Brønnøysundregisteret
 number of its own, such as one school of a kommune.
