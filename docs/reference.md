@@ -1,15 +1,24 @@
 # Reference: operation and requirements
 
-*feide-in-a-box* is an OpenLDAP proxy in a container that presents Active
-Directory to FEIDE with the
+*feide-in-a-box* is a prêt-à-porter solution for the users of an
+organization to access FEIDE. It is an OpenLDAP proxy in a container that
+presents Active Directory to FEIDE with the
 [norEdu schema](https://docs.feide.no/reference/schema/noredu/).
 
-The installer creates an ISO which you then boot to run the proxy. You can
-also run the Docker side independently but it needs a bit of manual care.
-Future feature: Kubernetes.
+It sports a text form (`scripts/register_org_with_sikt.py`) made with
+ncurses which runs in your terminal. It helps you both with the pain of
+first joining FEIDE and with installing this proxy: it looks up what it
+can, asks you for the rest and prints the commands needed for you to run.
 
-In this document, "host" is the machine that runs the container, in most
-cases a Virtual Machine (VM). "Hypervisor" is the machine that runs the host.
+The installer (`scripts/build_iso.py`) creates an ISO which you then boot to
+run the proxy. You can also run the Docker side independently, with a bit of
+manual care. Future feature: Kubernetes.
+
+In this document:
+- "host" is the machine that runs the container, in most cases a Virtual
+  Machine (VM).
+- "Hypervisor" is the machine that runs the host.
+- "The proxy" or "proxy" refers to *feide-in-a-box*.
 
 ## Prerequisites
 
@@ -63,7 +72,7 @@ cases a Virtual Machine (VM). "Hypervisor" is the machine that runs the host.
 - Someone with the FEIDE administrator role in the FEIDE customer portal
   to point FEIDE at the new catalog.
 
-## What if I have my own docker host set up?
+## What if I have my own Docker host set up?
 
 `scripts/register_org_with_sikt.py` can also serve a host that already runs
 Docker, without needing to build the ISO. Fill in the information, set
@@ -107,7 +116,7 @@ synchronized:
 /usr/bin/sudo /usr/bin/hostnamectl hostname --pretty feide
 ```
 
-If you got have naming scheme, substitute accordingly.
+If you have another naming scheme, substitute accordingly.
 
 4. Make sure the host uses DNS servers that can resolve your Active
 Directory domain. The scripts find the domain controllers through DNS SRV
@@ -181,8 +190,8 @@ its best to look it up or use the default:
 /usr/bin/sudo /opt/feide/scripts/prefill_env.sh --domain example.no --organization 123456789 --org-name 'Example AS' --ad-ou-dn 'OU=XYZ,DC=example,DC=no' --org-mail feide@example.no --account-pattern 'ab[0-9]{4}' --affiliation 'member employee' --sikt-account feide --public-name feide.example.no --smtp-host smtp.example.no:587 --slapd-idle-timeout 10 --slapd-write-timeout 30 --connection-limit 100 --two-factor on /etc/feide/env
 ```
 
-If you need more help, `/opt/feide/scripts/prefill_env.sh --help` or read
-the man page. Also, `config/env-template` has a detailed explanation of
+If you need more help, run `/opt/feide/scripts/prefill_env.sh --help` or
+read the man page. Also, `config/env-template` has a detailed explanation of
 every option and value.
 
 Two options you need to be careful of:
@@ -306,7 +315,7 @@ EAB HMAC key included. While `scripts/build_iso.py` protects the details by
 making them root-readable only, it is still not advisable to copy the ISO
 to any shared storage. In fact, you should delete it once the host is up.
 
-With KVM/QEMU, `virt-install` empties the CD drive of the host when
+With QEMU/KVM, `virt-install` empties the CD drive of the host when
 the installation ends, so nothing has to be detached. Delete the ISO and
 refresh the pool it was in. It is easily regenerated in less than 5 minutes,
 anyway, so nothing special is lost:
@@ -845,8 +854,9 @@ part to install or run the proxy but it is a good idea to skim through.
 
 ### Active Directory constraints
 
-The FEIDE proxy holds no user data of its own. Every user attribute is read live from
-Active Directory, so the rules below are Active Directory rules, not proxy rules.
+The FEIDE proxy holds no user data of its own. Every user attribute is read
+live from Active Directory, so the rules below are Active Directory rules,
+not proxy rules.
 
 - Active Directory on premises is required. The proxy reads it over LDAP and
   binds with Kerberos. A bind with a client certificate exists in the code
@@ -896,8 +906,8 @@ Active Directory, so the rules below are Active Directory rules, not proxy rules
 - In a stock Active Directory the owner of an account can change its own info,
   mobile and telephoneNumber. The ignore rules and the SMS second factor rest
   on those three attributes, so check who can write them in your directory.
-- Data that breaks the validator rules is fixed in Active Directory, never worked
-  around in the proxy.
+- Data that breaks the validator rules is fixed in Active Directory, never
+  worked around in the proxy.
 - Active Directory carries no eduPerson or inetOrgPerson classes. Active
   Directory can hold the username in cn and a surname-first displayName
   ("Nordmann, Ola"). FEIDE requires displayName and cn to hold the name as
