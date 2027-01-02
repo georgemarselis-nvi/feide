@@ -1,9 +1,16 @@
 # Reference: operation and requirements
 
-*feide-in-a-box* is a prêt-à-porter solution for the users of an
-organization to access FEIDE. It is an OpenLDAP proxy in a container that
-presents Active Directory to FEIDE with the
-[norEdu schema](https://docs.feide.no/reference/schema/noredu/).
+*feide-in-a-box* is a secure, prêt-à-porter solution for the users of an
+organization to access FEIDE. It is made for organizations with Active
+Directory on premises or with a proxy to Azure which want to join FEIDE
+for the first time or want to leave Feidehotell. It is an OpenLDAP proxy
+in a container, running on a host in your own network, next to your domain
+controllers, that presents Active Directory to FEIDE with the
+[norEdu schema](https://docs.feide.no/reference/schema/noredu/). It is
+designed to be installed from an ISO in 30 minutes or less and to have your
+users access FEIDE services instantly from the moment you boot it, give or
+take the bureaucracy it takes to switch LDAP servers in the FEIDE portal or
+Feidehotell.
 
 It sports a text form (`scripts/register_org_with_sikt.py`) made with
 ncurses which runs in your terminal. It helps you both with the pain of
@@ -858,10 +865,12 @@ The FEIDE proxy holds no user data of its own. Every user attribute is read
 live from Active Directory, so the rules below are Active Directory rules,
 not proxy rules.
 
-- Active Directory on premises is required. The proxy reads it over LDAP and
+- Active Directory on premises is required, or a proxy to Azure which
+  answers LDAP and Kerberos. The proxy reads the directory over LDAP and
   binds with Kerberos. A bind with a client certificate exists in the code
-  and is not supported yet. Entra ID speaks Graph, OIDC and SAML and offers
-  neither.
+  and is not supported yet. Entra ID by itself speaks Graph, OIDC and SAML
+  and offers neither. The proxy cannot accept a push from Entra ID: it only
+  reads.
 - The proxy connects to Active Directory over LDAPS (636), or over StartTLS
   on 389 when AD_TLS in the env file is starttls. orchestrator.sh sets AD_TLS:
   ldaps when the domain controller answers on 636, starttls otherwise. With
