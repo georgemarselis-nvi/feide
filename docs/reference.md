@@ -79,7 +79,10 @@ You run both commands as part of the steps below.
 In this section we describe the steps the ISO does for you. The proxy
 requires a Red Hat family host which already runs Docker with the Compose
 plugin installed. The steps can also help you in case you need to set up
-the host by hand:
+the host by hand. While the proxy itself does not require root to run,
+setting up the host does, which is why most commands below start with
+`/usr/bin/sudo`. The same goes for creating the ISO and booting the host,
+at least in a default QEMU/KVM setup:
 
 1. On the host, install the packages the scripts need:
 
@@ -87,24 +90,28 @@ the host by hand:
 /usr/bin/sudo /usr/bin/dnf install -y git realmd sssd-ad sssd-tools adcli krb5-workstation gssproxy udica bind-utils jq gnutls-utils
 ```
 
-2. Kerberos needs the clock of the host in sync with your domain
-controllers. Set your time server in `/etc/chrony.conf`, restart the service
-and check that the clock is synchronized:
+2. We need Kerberos for the keytab and Kerberos needs the clock of the host
+in sync with your domain controllers. Set your time server in
+`/etc/chrony.conf`, restart the service and check that the clock is
+synchronized:
 
 ```
 /usr/bin/sudo /usr/bin/systemctl restart chronyd.service
-/usr/bin/timedatectl
+/usr/bin/timedatectl status
 ```
 
 3. Set the fully qualified domain name of the host as its hostname:
 
 ```
-/usr/bin/sudo /usr/bin/hostnamectl set-hostname feide.example.no
+/usr/bin/sudo /usr/bin/hostnamectl hostname --static feide.example.no
+/usr/bin/sudo /usr/bin/hostnamectl hostname --pretty feide
 ```
 
-4. Make sure the host uses DNS servers that know your Active Directory
-domain. The join and the scripts find the domain controllers through DNS.
-Check that the host finds them:
+If you got have naming scheme, substitute accordingly.
+
+4. Make sure the host uses DNS servers that can resolve your Active
+Directory domain. The scripts find the domain controllers through DNS SRV
+records. Check that the host can resolve them:
 
 ```
 /usr/bin/dig +short -t SRV _kerberos._tcp.example.no
@@ -118,10 +125,10 @@ directory:
 cd /opt/feide
 ```
 
-6. Create the two users the container needs to run. The host and the
-container should share the uid and the gid of these accounts. The accounts
-are `ldap` (uid=55) for `/usr/sbin/slapd` and `feide-in-a-box` (636) for
-the proxy. Also, create the settings directory under `/etc`:
+6. On the host, create the two users the container needs to run. The host
+and the container should share the uid and the gid of these accounts. The
+accounts are `ldap` (uid=55) for `/usr/sbin/slapd` and `feide-in-a-box`
+(uid=636) for the proxy. Also, create the settings directory under `/etc`:
 
 ```
 /usr/bin/sudo /usr/sbin/groupadd -r -g 55  ldap
@@ -131,40 +138,62 @@ the proxy. Also, create the settings directory under `/etc`:
 /usr/bin/sudo /usr/bin/mkdir -p /etc/feide
 ```
 
-7. Join the host to Active Directory with `scripts/join_domain.sh`. Give it
-the join account and your domain. It asks for the password of the account:
+7. Join the host to your Active Directory with `scripts/join_domain.sh`.
+Pass the join account and your domain. It will ask for the password of
+the join account:
 
 ```
 /usr/bin/sudo /opt/feide/scripts/join_domain.sh --join-user <join user> <domain>
 ```
 
-The join creates the machine keytab at `/etc/krb5.keytab`. If the join
-account has only RC4 keys, add `--add-rc4`: `scripts/join_domain.sh`
-will alter the crypto policy temporarily for the host to join the domain
-and then restore the policy the host had, without the need for a reboot.
+The join creates the machine keytab at `/etc/krb5.keytab`. Should you
+get this error
+
+```
+realm: Couldn't authenticate as <join user>@EXAMPLE.NO: KDC has no support for encryption type
+```
+
+the join was rejected because the join account does not have AES keys. You
+can either ask your Windows system administrator to correct the issue (it
+is a checkbox in the account tab) or you can join using the weaker RC4
+keys by passing `--add-rc4` to `scripts/join_domain.sh`:
+
+```
+/usr/bin/sudo /opt/feide/scripts/join_domain.sh --add-rc4 --join-user <join user> <domain>
+```
+
+`scripts/join_domain.sh` will alter the crypto policy temporarily so the
+host can join the domain and then restore the policy the host had, without
+the need for a reboot.
+
+A warning if you choose to correct the key of the join account: clicking the
+checkbox alone is not enough. The password of the join account has to be
+reset after the checkbox is set, because Active Directory creates the AES
+keys only when the password changes. You can reset it with the same password,
+though.
 
 8. Use `scripts/prefill_env.sh` to fill in `/etc/feide/env` with the values
 you know. Each option sets one value. What you do not know, like the org
 number, you can leave for step 9, where `scripts/orchestrator.sh` will do
-its best to look it up:
+its best to look it up or use the default:
 
 ```
 /usr/bin/sudo /opt/feide/scripts/prefill_env.sh --domain example.no --organization 123456789 --org-name 'Example AS' --ad-ou-dn 'OU=XYZ,DC=example,DC=no' --org-mail feide@example.no --account-pattern 'ab[0-9]{4}' --affiliation 'member employee' --sikt-account feide --public-name feide.example.no --smtp-host smtp.example.no:587 --slapd-idle-timeout 10 --slapd-write-timeout 30 --connection-limit 100 --two-factor on /etc/feide/env
 ```
 
-If you need more help, `/opt/feide/scripts/prefill_env.sh --help` has a
-short guide. Also, `config/env-template` has a detailed explanation of every
-option and value.
+If you need more help, `/opt/feide/scripts/prefill_env.sh --help` or read
+the man page. Also, `config/env-template` has a detailed explanation of
+every option and value.
 
 Two options you need to be careful of:
 
 - `--allow-weak-dc-key` accepts a domain controller certificate with a key
-  under 2048 bits. Some domain controllers may still carry an LDAPS
-  certificate with a 1024-bit key. The TLS library of a current Red Hat
-  host will refuse the certificate, on the basis that it is
-  cryptographically weak. In this case, the proxy will not connect to the
-  domain controllers at all. This option temporarily drops the security
-  of the host until those certificates can be replaced.
+  under 2048 bits. Some domain controllers may carry an LDAPS certificate
+  with a 1024-bit key. The TLS library of a current Red Hat host will
+  refuse the certificate, on the basis that it is cryptographically weak.
+  In this case, the proxy will not connect to the domain controllers at
+  all. This option temporarily drops the level of certificate security
+  of the host until those certificates can be replaced. Reroll afterwards.
 - `--debug` is there to help you figure out connectivity issues from the
   host to Sikt and the domain controllers. `--debug` disables the built-in
   guard where only Sikt servers get an answer back from the proxy. Be careful
@@ -183,16 +212,17 @@ will find:
 /usr/bin/sudo /opt/feide/scripts/orchestrator.sh /etc/feide/env
 ```
 
-If it cannot figure out any values, it exits and prints the settings to add
-to `/etc/feide/env`. Edit the value for the setting and run the command
-again. After a successful run, `scripts/orchestrator.sh` prints a summary
-of the values for inspection.
+If it cannot figure out one or more values, it will exit and print the
+settings to add to `/etc/feide/env`. Edit the value for the setting and
+run the command again. After a successful run, `scripts/orchestrator.sh`
+prints a summary of the values for inspection. If you catch a mistake,
+re-edit `/etc/feide/env` and re-run the command.
 
 10. On the host, set up `/usr/sbin/gssproxy`. It will do the Kerberos work
 for the container:
 
 ```
-/usr/bin/sudo /usr/bin/install      -o root -g root -m 0644 config/gssproxy.conf /etc/gssproxy/80-feide.conf
+/usr/bin/sudo /usr/bin/install     -o root -g root -m 0644 config/gssproxy.conf /etc/gssproxy/80-feide.conf
 /usr/bin/sudo /usr/bin/mkdir       -p /var/lib/gssproxy/feide
 /usr/bin/sudo /usr/sbin/restorecon -R /etc/gssproxy /var/lib/gssproxy
 /usr/bin/sudo /usr/bin/systemctl   enable  gssproxy.service
@@ -209,8 +239,11 @@ and skip the first command:
 /usr/bin/sudo /usr/bin/systemctl restart docker.service
 ```
 
-12. Record every use of Docker in the audit log, so shell access to the
-container is visible:
+The proxy will run if SELinux in Docker is not enabled. However, this is
+**highly NOT recommended.**
+
+12. On the host, you should record every use of Docker in the audit log,
+so shell access to the container is visible:
 
 ```
 /usr/bin/sudo /usr/bin/install     -o root -g root -m 0600 config/feide_audit.rules /etc/audit/rules.d/feide.rules
@@ -218,9 +251,9 @@ container is visible:
 /usr/bin/sudo /usr/sbin/augenrules --load
 ```
 
-13. Put the certificate that has the public name of the host and its key in
-place. The key is owned by `ldap` and only `ldap` should read it. For
-instructions on how to install them by hand, follow
+13. Generate a certificate for the primary DNS entry of the host and install
+it and its key in place. The key is owned by `ldap` and only `ldap` should
+read it. For instructions on how to install them by hand, follow
 [install_certificates.md](install_certificates.md).
 
 ```
@@ -228,17 +261,21 @@ instructions on how to install them by hand, follow
 /etc/pki/tls/private/feide.key
 ```
 
-14. Build the image:
+14. Build the Docker image:
 
 ```
+cd /opt/feide
 /usr/bin/sudo /usr/bin/docker compose build
 ```
 
 15. Start the container:
 
 ```
-/usr/bin/sudo /usr/bin/docker compose up -d
+/usr/bin/sudo /usr/bin/docker compose up --detach
 ```
+
+The proxy during first startup takes about 10 seconds to start and about 15
+to respond to the first LDAP query.
 
 ## During the installation
 
