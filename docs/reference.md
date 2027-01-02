@@ -10,7 +10,7 @@ controllers, that presents Active Directory to FEIDE with the
 designed to be installed from an ISO in 30 minutes or less and to have your
 users access FEIDE services instantly from the moment you boot it, give or
 take the bureaucracy it takes to switch LDAP servers in the FEIDE portal or
-Feidehotell.
+Feidehotell. It can most likely work on the cloud but it has not been tested.
 
 It sports a text form (`scripts/register_org_with_sikt.py`) made with
 ncurses which runs in your terminal. It helps you both with the pain of
