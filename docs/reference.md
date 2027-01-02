@@ -87,7 +87,30 @@ the host by hand:
 /usr/bin/sudo /usr/bin/dnf install -y git realmd sssd-ad sssd-tools adcli krb5-workstation gssproxy udica bind-utils jq gnutls-utils
 ```
 
-2. On the host, clone the repository into `/opt/feide` and change to that
+2. Kerberos needs the clock of the host in sync with your domain
+controllers. Set your time server in `/etc/chrony.conf`, restart the service
+and check that the clock is synchronized:
+
+```
+/usr/bin/sudo /usr/bin/systemctl restart chronyd.service
+/usr/bin/timedatectl
+```
+
+3. Set the fully qualified domain name of the host as its hostname:
+
+```
+/usr/bin/sudo /usr/bin/hostnamectl set-hostname feide.example.no
+```
+
+4. Make sure the host uses DNS servers that know your Active Directory
+domain. The join and the scripts find the domain controllers through DNS.
+Check that the host finds them:
+
+```
+/usr/bin/dig +short -t SRV _kerberos._tcp.example.no
+```
+
+5. On the host, clone the repository into `/opt/feide` and change to that
 directory:
 
 ```
@@ -95,7 +118,7 @@ directory:
 cd /opt/feide
 ```
 
-3. Create the two users the container needs to run. The host and the
+6. Create the two users the container needs to run. The host and the
 container should share the uid and the gid of these accounts. The accounts
 are `ldap` (uid=55) for `/usr/sbin/slapd` and `feide-in-a-box` (636) for
 the proxy. Also, create the settings directory under `/etc`:
@@ -108,7 +131,7 @@ the proxy. Also, create the settings directory under `/etc`:
 /usr/bin/sudo /usr/bin/mkdir -p /etc/feide
 ```
 
-4. Join the host to Active Directory with `scripts/join_domain.sh`. Give it
+7. Join the host to Active Directory with `scripts/join_domain.sh`. Give it
 the join account and your domain. It asks for the password of the account:
 
 ```
@@ -120,9 +143,9 @@ account has only RC4 keys, add `--add-rc4`: `scripts/join_domain.sh`
 will alter the crypto policy temporarily for the host to join the domain
 and then restore the policy the host had, without the need for a reboot.
 
-5. Use `scripts/prefill_env.sh` to fill in `/etc/feide/env` with the values
+8. Use `scripts/prefill_env.sh` to fill in `/etc/feide/env` with the values
 you know. Each option sets one value. What you do not know, like the org
-number, you can leave for step 6, where `scripts/orchestrator.sh` will do
+number, you can leave for step 9, where `scripts/orchestrator.sh` will do
 its best to look it up:
 
 ```
@@ -131,7 +154,7 @@ its best to look it up:
 
 If you need more help, `/opt/feide/scripts/prefill_env.sh --help` has a
 short guide. Also, `config/env-template` has a detailed explanation of every
-value.
+option and value.
 
 Two options you need to be careful of:
 
@@ -139,20 +162,22 @@ Two options you need to be careful of:
   under 2048 bits. Some domain controllers may still carry an LDAPS
   certificate with a 1024-bit key. The TLS library of a current Red Hat
   host will refuse the certificate, on the basis that it is
-  cryptographically weak. In this case, the proxy could not connect to the
-  domain controllers at all. This option drops the security of the host
-  temporarily until those certificates are replaced.
+  cryptographically weak. In this case, the proxy will not connect to the
+  domain controllers at all. This option temporarily drops the security
+  of the host until those certificates can be replaced.
 - `--debug` is there to help you figure out connectivity issues from the
-  host to Sikt and the domain controllers. `--debug` disables the guard
-  that only Sikt servers get an answer back from the proxy. Be careful to
-  not run a `--debug` session in production.
+  host to Sikt and the domain controllers. `--debug` disables the built-in
+  guard where only Sikt servers get an answer back from the proxy. Be careful
+  to not run a `--debug` session in production.
 
-6. Fill in the rest of `/etc/feide/env`. `scripts/orchestrator.sh` finds
-the name and the number of your organization in Brønnøysundregisteret, the
-domain controller in DNS and the Organizational Unit in Active Directory,
-along with any other missing values. It also fetches and installs the
+9. Fill in the rest of `/etc/feide/env` by running `scripts/orchestrator.sh`.
+It requires the keytab from step 7. It also fetches and installs the
 certificate of the CA of your Active Directory installation into
-`/etc/pki/tls/certs/ad-ca.crt`. It requires the keytab from step 4:
+`/etc/pki/tls/certs/ad-ca.crt`. Along with any other missing values, it
+will find:
+  - the name and the number of your organization in Brønnøysundregisteret
+  - the domain controller in DNS
+  - the Organizational Unit in Active Directory
 
 ```
 /usr/bin/sudo /opt/feide/scripts/orchestrator.sh /etc/feide/env
@@ -161,10 +186,10 @@ certificate of the CA of your Active Directory installation into
 If it cannot figure out any values, it exits and prints the settings to add
 to `/etc/feide/env`. Edit the value for the setting and run the command
 again. After a successful run, `scripts/orchestrator.sh` prints a summary
-of the values.
+of the values for inspection.
 
-7. Set up gssproxy, which does the Kerberos work for the container so the
-keytab stays on the host:
+10. On the host, set up `/usr/sbin/gssproxy`. It will do the Kerberos work
+for the container:
 
 ```
 /usr/bin/sudo /usr/bin/install      -o root -g root -m 0644 config/gssproxy.conf /etc/gssproxy/80-feide.conf
@@ -174,7 +199,7 @@ keytab stays on the host:
 /usr/bin/sudo /usr/bin/systemctl   restart gssproxy.service
 ```
 
-8. Turn SELinux on in Docker and load the policy of the container. If you
+11. Turn SELinux on in Docker and load the policy of the container. If you
 already have an `/etc/docker/daemon.json`, add `"selinux-enabled": true` to it
 and skip the first command:
 
@@ -184,7 +209,7 @@ and skip the first command:
 /usr/bin/sudo /usr/bin/systemctl restart docker.service
 ```
 
-9. Record every use of Docker in the audit log, so shell access to the
+12. Record every use of Docker in the audit log, so shell access to the
 container is visible:
 
 ```
@@ -193,7 +218,7 @@ container is visible:
 /usr/bin/sudo /usr/sbin/augenrules --load
 ```
 
-10. Put the certificate that has the public name of the host and its key in
+13. Put the certificate that has the public name of the host and its key in
 place. The key is owned by `ldap` and only `ldap` should read it. For
 instructions on how to install them by hand, follow
 [install_certificates.md](install_certificates.md).
@@ -203,13 +228,13 @@ instructions on how to install them by hand, follow
 /etc/pki/tls/private/feide.key
 ```
 
-11. Build the image:
+14. Build the image:
 
 ```
 /usr/bin/sudo /usr/bin/docker compose build
 ```
 
-12. Start the container:
+15. Start the container:
 
 ```
 /usr/bin/sudo /usr/bin/docker compose up -d
@@ -393,7 +418,7 @@ missing on the host stops the start.
   socket and nothing in the container can read the keytab. The kickstart
   installs gssproxy and its configuration and creates the `feide-in-a-box`
   user, with user ID 636 as in the image. To do the same by hand, follow
-  steps 3 and 7 of [Setting up the host by hand](#setting-up-the-host-by-hand).
+  steps 6 and 10 of [Setting up the host by hand](#setting-up-the-host-by-hand).
 - `/etc/pki/tls/certs/feide.crt` and `/etc/pki/tls/private/feide.key` are
   the public certificate with its chain and the key for the LDAPS name.
   slapd reads the key as the `ldap` user of the container, so on the host
@@ -435,7 +460,7 @@ the host is relabelled.
 
 Docker applies SELinux to containers only when `/etc/docker/daemon.json`
 says so. `config/docker_daemon.json` is that file. The kickstart installs
-it and loads the policy. To do the same by hand, follow step 8 of
+it and loads the policy. To do the same by hand, follow step 11 of
 [Setting up the host by hand](#setting-up-the-host-by-hand).
 
 The policy was made with udica and corrected against the audit log. A
@@ -475,7 +500,7 @@ started in the container with docker exec, a shell included:
 ```
 
 The kickstart installs both. To install the audit rules by hand, follow
-step 9 of [Setting up the host by hand](#setting-up-the-host-by-hand).
+step 12 of [Setting up the host by hand](#setting-up-the-host-by-hand).
 
 ### The ignore file
 
