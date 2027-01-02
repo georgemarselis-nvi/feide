@@ -116,7 +116,9 @@ the join account and your domain. It asks for the password of the account:
 ```
 
 The join creates the machine keytab at `/etc/krb5.keytab`. If the join
-account has only RC4 keys, add `--add-rc4`.
+account has only RC4 keys, add `--add-rc4`: `scripts/join_domain.sh`
+will alter the crypto policy temporarily for the host to join the domain
+and then restore the policy the host had, without the need for a reboot.
 
 5. Use `scripts/prefill_env.sh` to fill in `/etc/feide/env` with the values
 you know. Each option sets one value. What you do not know, like the org
