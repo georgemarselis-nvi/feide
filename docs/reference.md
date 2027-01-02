@@ -1,6 +1,6 @@
 # Reference: operation and requirements
 
-*feide-in-a-box* is a secure, prêt-à-porter solution for the users of an
+*feide-in-a-box* is a secure prêt-à-porter solution for the users of an
 organization to access FEIDE. It is made for organizations with Active
 Directory on premises or with a proxy to Azure which want to join FEIDE
 for the first time or want to leave Feidehotell. It is an OpenLDAP proxy
